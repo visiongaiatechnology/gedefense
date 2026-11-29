@@ -204,17 +204,19 @@ pub fn gedefense_persistence_file_open(ctx: LsmContext) -> i32 {
 /// database and only turns foreign libraries into findings.
 #[lsm(hook = "mmap_file")]
 pub fn gedefense_persistence_mmap(ctx: LsmContext) -> i32 {
-    let Some((prot_arg, previous_slot)) = mmap_abi() else {
+    if mmap_abi().is_none() {
         // A different `security_mmap_file` ABI cannot be indexed safely: fail
         // open, count the structural failure and emit nothing.
         increment_counter(&PERSIST_GUARD_READ_FAILURES);
         return 0;
-    };
-    let previous: i32 = ctx.arg(previous_slot as usize);
+    }
+    // Compile-time constant slots (validated above) avoid scalar-offset pointer
+    // arithmetic on PTR_TO_CTX rejected by the Linux 7.3 BPF verifier.
+    let previous: i32 = ctx.arg(4);
     if previous != 0 {
         return previous;
     }
-    let _ = try_persistence_mmap(&ctx, prot_arg);
+    let _ = try_persistence_mmap(&ctx, 2);
     0
 }
 
@@ -228,7 +230,7 @@ pub fn gedefense_persistence_ptrace(ctx: LsmContext) -> i32 {
         increment_counter(&PERSIST_GUARD_READ_FAILURES);
         return 0;
     };
-    let previous: i32 = ctx.arg(abi.previous_slot as usize);
+    let previous: i32 = ctx.arg(gedefense_common::PERSIST_PTRACE_NARGS_EXPECTED as usize);
     if previous != 0 {
         return previous;
     }

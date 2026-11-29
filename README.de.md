@@ -1,14 +1,14 @@
 <div align="center">
 
-<img width="320" alt="GeDefense Linux 6.3.0 — GeDefense Vasili Edition" src="docs/assets/vasiliedit.png" />
+<img width="320" alt="GeDefense Linux 6.3.1 — GeDefense Vasili Edition (Community Edition · CE)" src="docs/assets/vasiliedit.png" />
 
-# VGT GeDefense Linux `6.3.0` — *GeDefense Vasili Edition*
+# VGT GeDefense Linux `6.3.1` — *GeDefense Vasili Edition (Community Edition · CE)*
 ### Souveräne lokale Linux Security Fabric & Anti-Spyware Defense — Your Entenprise System
 
 [![License](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
-[![Version](https://img.shields.io/badge/Version-6.3.0-orange?style=for-the-badge)](RELEASE-NOTES.md)
-[![Edition](https://img.shields.io/badge/Edition-GeDefense_Vasili_Edition-ff6f61?style=for-the-badge)](RELEASE-NOTES.md)
-[![Status](https://img.shields.io/badge/Status-Public_Beta_v6.3.0-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
+[![Version](https://img.shields.io/badge/Version-6.3.1-orange?style=for-the-badge)](RELEASE-NOTES.md)
+[![Edition](https://img.shields.io/badge/Edition-Vasili_Edition_%C2%B7_CE-ff6f61?style=for-the-badge)](#13--lizenzierung--editionen)
+[![Status](https://img.shields.io/badge/Status-Public_Beta_v6.3.1-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
 [![Platform](https://img.shields.io/badge/Platform-Linux_x86__64-lightgrey?style=for-the-badge&logo=linux)](docs/INSTALLATION.md)
 [![Data Plane](https://img.shields.io/badge/Data_Plane-Rust_eBPF%2FXDP%2FLSM-red?style=for-the-badge&logo=rust)](docs/ARCHITECTURE.md)
 [![Control Plane](https://img.shields.io/badge/Control_Plane-Go_1.27-00ADD8?style=for-the-badge&logo=go)](docs/ARCHITECTURE.md)
@@ -29,8 +29,8 @@
 
 <br />
 
-⬇️ **Offizielle v6.3.0 Installer & Nachweise:**  
-[**OneClick-Installer (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run.sha256) · [**Desktop Tray (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/GeDefense-6.3.0-Desktop-OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/GeDefense-6.3.0-Desktop-OneClick.run.sha256) · [**Quellarchiv (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_Source.zip) · [**Release v6.3.0**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.3.0) · [**Benchmarks (`6.3.0`)**](benchmarks/vgt-hardred-6.3.0/)
+⬇️ **Offizielle v6.3.1 Installer & Nachweise:**  
+[**OneClick-Installer (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run.sha256) · [**Desktop Tray (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run.sha256) · [**Quellarchiv (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_Source.zip) · [**Release v6.3.1**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.3.1) · [**Benchmarks (`6.3.0`)**](benchmarks/vgt-hardred-6.3.0/)
 
 <br />
 
@@ -45,23 +45,24 @@
 | Bereich | Inhalt | Link |
 |---|---|---|
 | 02 · **Executive Overview** | Souveräne Linux Security Fabric & Produktionsreife | [Überblick](#02--executive-overview) |
-| 03 · **Neu in 6.3.0** | `AP-0`–`AP-9` Anti-Spyware, Kernelschutz & Refactoring | [Anti-Spyware-Doku](docs/ANTISPYWARE.md) |
+| 03 · **Neu in 6.3.1** | Rolling-Distro-/Kernel-7.3-Härtung & `AP-0`–`AP-9` Anti-Spyware | [Release Notes](RELEASE-NOTES.md) · [Anti-Spyware-Doku](docs/ANTISPYWARE.md) |
 | 04 · **Kernfunktionen** | XDP-Netzwerk, L7-WAF, XDR, Ransomware-Vault, Evidenz | [Kernfunktionen](#04--kernfunktionen) |
 | 05 · **Sicherheitsarchitektur** | 7-Stufen-Vertrauensdomänen, Datenflüsse & Isolationsbarriere | [Architektur-Übersicht](docs/ARCHITECTURE.md) |
 | 06 · **Benchmark-Ergebnisse** | HardRed `1.2` (`94,95`), ARES `1.2`, Anti-Spyware `S16–S20` & HardRed `1.3` (`90,09`) | [Benchmark-Paket](benchmarks/vgt-hardred-6.3.0/) |
 | 07 · **Verifikation & Evidenz** | Testberichte, Dashboards, CSV/SARIF/OCSF & lokale Audits | [Verifikation](#07--verifikation--evidenz) |
 | 08 · **Installation** | Systemanforderungen, signierte `.run`-Installer & Rollback | [Installationshandbuch](docs/INSTALLATION.md) |
 | 09 · **Konfiguration & Betrieb** | `Observe`, `Canary`, `Enforce`, `Degraded` & Emergency Stop | [Konfigurationshandbuch](docs/CONFIGURATION.md) |
-| 10 · **Sicherheitsmodell & Grenzen** | Vertrauensgrenzen, Voraussetzungen & verifizierte `6.3.0`-Grenzen | [Sicherheitsmodell](docs/SECURITY-MODEL.md) |
+| 10 · **Sicherheitsmodell & Grenzen** | Vertrauensgrenzen, Voraussetzungen & verifizierte `6.3.x`-Grenzen | [Sicherheitsmodell](docs/SECURITY-MODEL.md) |
 | 11 · **Entwickler- & Forschungsressourcen** | Vollständiger Dokumentations-Index & GeDefense-Ökosystem | [Entwicklerhandbuch](docs/DEVELOPER-GUIDE.md) |
-| 12 · **Release-Historie** | Kompakte Versionshistorie (`6.3.0` → `1.0.0`) | [CHANGELOG.md](CHANGELOG.md) |
-| 13 · **Lizenz & Attribution** | `AGPL-3.0-only` & Drittanbieter-Lizenzen | [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) |
+| 12 · **Release-Historie** | Kompakte Versionshistorie (`6.3.1` → `1.0.0`) | [CHANGELOG.md](CHANGELOG.md) |
+| 13 · **Lizenzierung & Editionen** | **CE** (`AGPL-3.0-only`, Heim/Privat), **Business** & **Mil** (nach Absprache) | [Lizenzierung & Editionen](#13--lizenzierung--editionen) |
+| 14 · **Attribution & Drittanbieter** | Verwendete Open-Source-Bibliotheken & Datensatz-Lizenzen | [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) |
 
 ---
 
 ## 02 · Executive Overview
 
-**GeDefense Linux `6.3.0`** ist eine **lokal souveräne Linux Security Fabric** — kernelnahe Netzwerkverteidigung per eBPF/XDP, native Go-Layer-7-WAF-Inspektion, Host-Behavioral-XDR, 10-stufiger Anti-Spyware- und Anti-Rootkit-Schutz (`AP-0`–`AP-9`), reversible Sysctl-Härtung (Compare-and-Set) und ein Ed25519-signiertes Forensik-Ledger in einem System — **ohne Cloud-Control-Plane**.
+**GeDefense Linux `6.3.1` (*GeDefense Vasili Edition · CE*)** ist eine **lokal souveräne Linux Security Fabric** — kernelnahe Netzwerkverteidigung per eBPF/XDP, native Go-Layer-7-WAF-Inspektion, Host-Behavioral-XDR, 10-stufiger Anti-Spyware- und Anti-Rootkit-Schutz (`AP-0`–`AP-9`), reversible Sysctl-Härtung (Compare-and-Set) und ein Ed25519-signiertes Forensik-Ledger in einem System — **ohne Cloud-Control-Plane**.
 
 ```text
 Konventionelle Sicherheits-Stacks (iptables + auditd + fail2ban + WAF-Proxy + Cloud-SIEM)
@@ -69,7 +70,7 @@ Konventionelle Sicherheits-Stacks (iptables + auditd + fail2ban + WAF-Proxy + Cl
   Config-as-Trust         -> einzelne Muster erzeugen False-Positive-Lockouts
   Cloud-Telemetrie        -> sensible Hostdaten und Zugangsdaten verlassen die Maschine
 
-VGT GeDefense Linux 6.3.0
+VGT GeDefense Linux 6.3.1 (Vasili Edition · CE)
   Rust no_std eBPF/XDP + BPF-LSM   -> droppt Pakete & blockt unbefugte Syscalls im Kernel
   Static-PIE musl Core (UID 0)     -> immun gegen LD_PRELOAD, pidfd-Isolation, AES-GCM Vault
   Loopback Go Control Plane (0 Cap)-> XDR/SBC-Korrelation, L7 AlertOnly WAF, FIM, TUF-Feeds
@@ -77,12 +78,12 @@ VGT GeDefense Linux 6.3.0
 ```
 
 > [!IMPORTANT]
-> **Public-Beta-Status & Zielhost-Qualifikation (`6.3.0`):**  
-> GeDefense Linux `6.3.0` befindet sich weiterhin in der aktiven **Public Beta** (öffentliche Erprobungs- und Qualifikationsphase; siehe [`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)). Jedes Release liefert kryptografische Provenance (`SHA256SUMS`, SPDX SBOM, signiertes Manifest/Index), bestandene Go-/Rust-Testsuiten, das 10-stufige statische Sicherheitsaudit und verifizierte HardRed-`1.2`/`1.3`- sowie ARES-Auswertungen (`PASS`). Auf dem Zielsystem startet GeDefense immer sicher im Modus `observe`; vor Aktivierung von `enforce` müssen Zielkernel (`lsm=...,bpf`), NIC-XDP-Modus, Systemd-Units, IPC und die Management-Allowlist qualifiziert sowie [`SECURITY.md`](SECURITY.md) geprüft werden.
+> **Public-Beta-Status & Zielhost-Qualifikation (`6.3.1`):**  
+> GeDefense Linux `6.3.1` (*Vasili Edition · CE*) baut auf dem verifizierten `6.3.0`-Stand auf ([`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)) und ergänzt gezielte Fixes für Arch/Rolling-Distros, den Linux-7.3-BPF-Verifier und `systemd 262`. Jedes Release liefert kryptografische Provenance (`SHA256SUMS`, SPDX SBOM, signiertes Manifest/Index), bestandene Go-/Rust-Testsuiten und das 10-stufige Sicherheitsaudit. Auf dem Zielsystem startet GeDefense immer sicher im Modus `observe`; vor Aktivierung von `enforce` müssen Zielkernel (`lsm=...,bpf`), NIC-XDP-Modus, Systemd-Units, IPC und die Management-Allowlist qualifiziert sowie [`SECURITY.md`](SECURITY.md) geprüft werden.
 
 ---
 
-## 03 · Neu in `6.3.0`
+## 03 · Neu in `6.3.1`
 
 ### 🛡️ Advanced Anti-Spyware & Anti-Rootkit Protection (`AP-0` – `AP-9`)
 
@@ -226,11 +227,11 @@ bash scripts/validate.sh
 **Voraussetzungen:** Linux `x86_64`, `systemd`, `apt`/`dnf`/`pacman`/`zypper`, `libargon2.so.1`, eBPF/XDP-fähiger Kernel (`lsm=...,bpf` empfohlen für volle BPF-LSM-Erzwingung).
 
 ```bash
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run.sha256
-sha256sum --check VGT_GeDefense_V6_6.3.0_OneClick.run.sha256
-chmod 0700 VGT_GeDefense_V6_6.3.0_OneClick.run
-sudo ./VGT_GeDefense_V6_6.3.0_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
+sha256sum --check VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
+chmod 0700 VGT_GeDefense_V6_6.3.1_OneClick.run
+sudo ./VGT_GeDefense_V6_6.3.1_OneClick.run
 ```
 
 > 📘 **Desktop-Tray-`.run`, Source-Build, Dateipfade & Rollback:** [`docs/INSTALLATION.md`](docs/INSTALLATION.md)
@@ -289,7 +290,8 @@ GeDefense startet konservativ in **`observe`** und steuert aktive Abwehr strikt 
 
 | Release | Datum | Meilenstein-Zusammenfassung | Details |
 |---|---|---|---|
-| **`v6.3.0`** *(Aktuell)* | `2026-11-26` | `AP-0`–`AP-9` Anti-Spyware, 5-Wellen-Refactoring, Kernel-/Pool-Fixes, HardRed `1.2` (`94,95`) & `1.3` (`90,09 · PASS`) + ARES `1.3` | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| **`v6.3.1`** *(Aktuell)* | `2026-11-29` | *Vasili Edition · CE*, Arch/Rolling-`pacman`- & Usrmerge-Schutz, Linux-7.3-BPF-Verifier-Fix, `systemd 262`, Qt6-ABI-Prüfung, Lizenzmodell | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| `v6.3.0` | `2026-11-26` | `AP-0`–`AP-9` Anti-Spyware, 5-Wellen-Refactoring, Kernel-/Pool-Fixes, HardRed `1.2` (`94,95`) & `1.3` (`90,09 · PASS`) + ARES `1.3` | [`docs/V6.3.0-RELEASE.md`](docs/V6.3.0-RELEASE.md) · [`docs/V6.3.0-VERIFICATION.md`](docs/V6.3.0-VERIFICATION.md) |
 | `v6.2.1` | `2026-11-23` | `MALWARE_DENIED_INODES` BPF-LSM-Lock, Kernel Behavioral XDR, Worker-Pool-Isolation (`94,73 · PASS`) | [`docs/V6.2.1-RELEASE.md`](docs/V6.2.1-RELEASE.md) |
 | `v6.2.0` | `2026-11-22` | `FAN_CLOSE_WRITE` Vault, Titan Exec Gate `untrusted`, eBPF RansomSensor (`86,16 · PASS`) | [`docs/V6.2.0-RELEASE.md`](docs/V6.2.0-RELEASE.md) |
 | `v6.1.0` – `v6.1.2` | `2026-11-18..20` | Module A–E (Exposure, WorkerGuard, TLS, LPE, Edge), isolierter `capture-helper`, Kernel 7.3 BTF | [`docs/V6.1.2-HOTFIX.md`](docs/V6.1.2-HOTFIX.md) |
@@ -297,9 +299,23 @@ GeDefense startet konservativ in **`observe`** und steuert aktive Abwehr strikt 
 
 ---
 
-## 13 · Lizenz & Attribution
+## 13 · Lizenzierung & Editionen
 
-GeDefense Linux steht unter **`AGPL-3.0-only`** ([`LICENSE`](LICENSE)). Enthaltenen Drittanbieter-Bibliotheken und öffentlichen Datensätzen gelten ihre jeweiligen eigenen Lizenzen (vollständige Texte in [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md)):
+**GeDefense Linux — *GeDefense Vasili Edition*** steht in drei klar abgegrenzten Editionen für private, unternehmerische und behördliche Einsatzszenarien zur Verfügung:
+
+| Edition | Zielgruppe & Einsatzbereich | Lizenz / Konditionen | Preis |
+|---|---|---|---|
+| **CE — Community Edition** *(Vasili Edition)* | **Heimanwendungen:** für **alle privaten Computer und privaten Server** (sowie Community-/Open-Source-Nutzung) | **`AGPL-3.0-only`** ([`LICENSE`](LICENSE)) — vollständige Open-Source-Engine ohne künstliche Funktionssperren | **Kostenlos (`0 €`)** |
+| **Business Edition** | **Unternehmen & kommerzielle Infrastrukturen:** wird **bei Bedarf individuell auf das Business angepasst und erweitert** (Integration, Support, SLA ohne AGPL-Copyleft-Bindung) | Kommerzielle Lizenzvereinbarung (VGT) | **Preis nach Absprache** |
+| **Mil Edition** | **Behörden, öffentlicher Sektor & sicherheitskritische / Air-Gapped-Infrastrukturen** mit projektspezifischen Sicherheits- und Compliance-Anforderungen | Individueller Behörden-/Projektvertrag | **Preis nach Absprache** |
+
+> 📬 **Anfragen für Business & Mil:** Über **VisionGaiaTechnology (VGT)** ([visiongaiatechnology.de](https://visiongaiatechnology.de)) für Anforderungsanalyse, individuelle Erweiterungen und Lizenzkonditionen.
+
+---
+
+## 14 · Attribution & Drittanbieter
+
+GeDefense Linux CE steht unter **`AGPL-3.0-only`** ([`LICENSE`](LICENSE)). Enthaltenen Drittanbieter-Bibliotheken und öffentlichen Datensätzen gelten ihre jeweiligen eigenen Lizenzen (vollständige Texte in [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md)):
 
 | Komponente / Datensatz | Quelle | Lizenz |
 |---|---|---|

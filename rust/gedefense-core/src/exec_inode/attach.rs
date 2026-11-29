@@ -79,24 +79,40 @@ impl ExecInodeCore {
         // gate can only match a fully published map, never a half-loaded one.
         core.populate_default_trust();
         core.populate_self_daemon_inodes();
-        // A gate that resolved no credential reader is NOT armed: on a minimal
-        // host without any known auth binary every credential read would be
-        // denied (a login lockout through the back door). Fail-open with
-        // `enabled=0:offsets=1` and the documented comm fallback instead.
+        // Pre-flight lockout protection (FORENSIC 6.3.0 HF2 / Prevention #2):
+        // Require BOTH a credential reader in `trusted_entries` AND at least one
+        // host authentication verifier (`unix_chkpwd` / `polkit-agent-helper-1`).
+        // Otherwise PAM/sudo/Polkit/SDDM auth would be denied while only GeDefense's
+        // own binaries resolved.
         let has_credential_reader = core
             .trusted_entries
             .values()
             .any(|flags| flags & EXEC_INODE_ALLOW_CRED_READ != 0);
+        let has_host_auth_verifier = [
+            "/usr/sbin/unix_chkpwd",
+            "/usr/bin/unix_chkpwd",
+            "/sbin/unix_chkpwd",
+            "/usr/lib/polkit-1/polkit-agent-helper-1",
+            "/usr/libexec/polkit-agent-helper-1",
+            "/usr/lib/policykit-1/polkit-agent-helper-1",
+        ]
+        .iter()
+        .filter_map(|p| resolve_executable_identity(Path::new(p)).ok())
+        .any(|(dev, ino)| {
+            core.trusted_entries
+                .get(&exec_inode_key(dev, ino))
+                .is_some_and(|flags| flags & EXEC_INODE_ALLOW_CRED_READ != 0)
+        });
         match btf_offsets::resolve_vmlinux_exec_inode_offsets() {
             Ok(resolved) => {
                 core.publish_offsets(&resolved)?;
                 core.offsets_ok = true;
-                if has_credential_reader {
+                if has_credential_reader && has_host_auth_verifier {
                     core.write_state(true)?;
                     core.armed = true;
                 } else {
                     eprintln!(
-                        "GeDefense exec-inode gate not armed: no trusted credential reader could be resolved from the default path contract; staying fail-open (comm fallback) instead of denying every credential read"
+                        "GeDefense exec-inode gate not armed: host auth verifier (unix_chkpwd/polkit) not resolved from the default path contract; staying fail-open (comm fallback) instead of locking out host authentication"
                     );
                     core.armed = false;
                 }

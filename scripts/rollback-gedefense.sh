@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# GeDefense Linux Rollback & Qt6/Systemlib-ABI Verification Utility
+set -Eeuo pipefail
+
+readonly BASE="/opt/vgt/gedefense"
+readonly CURRENT="${BASE}/current"
+readonly PREVIOUS="${BASE}/previous"
+readonly PKGLIST_SNAPSHOT="/var/tmp/pre-gedefense-pkglist.txt"
+
+log(){ printf '[gedefense-rollback] %s\n' "$*"; }
+warn(){ printf '[gedefense-rollback] WARN: %s\n' "$*" >&2; }
+
+stop_gedefense_units(){
+  local unit
+  for unit in "$@"; do
+    systemctl is-active --quiet "$unit" 2>/dev/null || systemctl is-failed --quiet "$unit" 2>/dev/null || continue
+    systemctl stop "$unit" 2>/dev/null || true
+  done
+}
+
+snapshot_packages(){
+  if command -v pacman >/dev/null 2>&1; then
+    pacman -Q > "$PKGLIST_SNAPSHOT"
+    chmod 0644 "$PKGLIST_SNAPSHOT"
+    log "Saved pacman package snapshot to $PKGLIST_SNAPSHOT"
+  else
+    log "pacman not present; skipping Arch package snapshot."
+  fi
+}
+
+check_abi(){
+  local failures=0
+  if command -v pacman >/dev/null 2>&1; then
+    local qt6_base pkg ver
+    qt6_base=$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | cut -d- -f1 | cut -d. -f1-2 || true)
+    if [[ -n $qt6_base ]]; then
+      for pkg in qt6-svg qt6-tools qt6-declarative qt6-wayland; do
+        ver=$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' | cut -d- -f1 | cut -d. -f1-2 || true)
+        if [[ -n $ver && $ver != "$qt6_base" ]]; then
+          warn "Qt6 minor-version skew detected: qt6-base=${qt6_base} vs ${pkg}=${ver} (run 'sudo pacman -Syu')"
+          failures=$((failures + 1))
+        fi
+      done
+    fi
+  fi
+  if command -v ldd >/dev/null 2>&1; then
+    local bin
+    for bin in /usr/bin/sddm /usr/bin/kwin_wayland /usr/local/bin/gedefense-tray "${CURRENT}/bin/gedefense-control" "${CURRENT}/bin/gedefense-access"; do
+      [[ -x $bin ]] || continue
+      if ldd "$bin" 2>/dev/null | grep -q 'not found'; then
+        warn "Missing dynamic library dependency in ${bin}:"
+        ldd "$bin" 2>/dev/null | grep 'not found' >&2 || true
+        failures=$((failures + 1))
+      fi
+    done
+  fi
+  if (( failures == 0 )); then
+    log "Qt6/Systemlib ABI check PASS (no missing libraries or Qt6 minor skew detected)."
+    return 0
+  fi
+  warn "Qt6/Systemlib ABI check detected ${failures} issue(s); remediate before rebooting."
+  return 1
+}
+
+perform_rollback(){
+  [[ ${EUID:-0} -eq 0 ]] || { warn "Rollback requires root."; exit 1; }
+  [[ -L $PREVIOUS && -d $PREVIOUS ]] || { warn "No previous release symlink found at $PREVIOUS."; exit 1; }
+  local prev_target
+  prev_target=$(readlink -f -- "$PREVIOUS")
+  log "Rolling back GeDefense current release -> $prev_target"
+  stop_gedefense_units gedefense-access.service gedefense-observe.service gedefense-control.service gedefense-capture-helper.service gedefense-core.service gedefense-cell-helper.service
+  ln -sfn -- "$prev_target" "$CURRENT"
+  systemctl daemon-reload
+  systemctl start gedefense-bpffs.service gedefense-core.service gedefense-capture-helper.service gedefense-control.service gedefense-access.service || true
+  log "Rollback complete."
+  check_abi || true
+}
+
+usage(){
+  cat <<'USAGE'
+Usage: rollback-gedefense.sh [--snapshot | --check-abi | --rollback]
+  --snapshot   Capture current pacman package versions before install/upgrade
+  --check-abi  Verify Qt6 minor-version consistency and ldd shared libraries
+  --rollback   Stop active units cleanly and switch /opt/vgt/gedefense/current -> previous
+USAGE
+}
+
+case ${1:-} in
+  --snapshot) snapshot_packages ;;
+  --check-abi) check_abi ;;
+  --rollback) perform_rollback ;;
+  -h|--help|'') usage ;;
+  *) usage >&2; exit 2 ;;
+esac

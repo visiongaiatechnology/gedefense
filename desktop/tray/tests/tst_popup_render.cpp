@@ -42,6 +42,7 @@
 #include <QSystemTrayIcon>
 #include <QTest>
 #include <QTextDocument>
+#include <QTimeZone>
 
 using gedefense::ActiveAlert;
 using gedefense::StatusPayload;
@@ -83,7 +84,7 @@ bool containsInjectedMarkup(const QString& text)
 
 QDateTime timestamp(int year, int month, int day, int hour, int minute, int second)
 {
-    return QDateTime(QDate(year, month, day), QTime(hour, minute, second), Qt::UTC);
+    return QDateTime(QDate(year, month, day), QTime(hour, minute, second), QTimeZone::utc());
 }
 
 StatusPayload basePayload(StatusState state, const QString& reason)

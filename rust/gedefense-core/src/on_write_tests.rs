@@ -188,7 +188,10 @@ fn event_paths_are_only_stable_for_open_files() {
     let file = File::open("/dev/null").expect("dev null");
     let live = file.as_raw_fd();
     assert!(event_file_path(live).is_some());
-    let closed = unsafe { libc::dup(live) };
+    // Allocate the duplicate descriptor at FD >= 512 so parallel Rust unit-test
+    // threads opening low FDs cannot reuse `closed` between `close_quiet` and
+    // `event_file_path` (FORENSIC_REPORT 6.3.0 Hotfix 10).
+    let closed = unsafe { libc::fcntl(live, libc::F_DUPFD_CLOEXEC, 512) };
     assert!(closed >= 0);
     close_quiet(closed);
     assert!(event_file_path(closed).is_none());

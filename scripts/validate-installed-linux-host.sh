@@ -94,7 +94,7 @@ with open(status_path, 'r', encoding='utf-8') as handle:
     doc = json.load(handle)
 assert doc.get('core_connected') is True, doc
 core_parts = str(doc.get('core_mode') or '').split('+')
-assert core_parts[0] in {'native', 'generic'} and all(p == 'bpf-lsm-cell' or p.startswith(('titan-exec:', 'lockdown:')) for p in core_parts[1:]), doc
+assert core_parts[0] in {'native', 'generic'} and all(p in {'styx-rx', 'bpf-lsm-cell'} or p.startswith(('titan-exec:', 'lockdown:')) for p in core_parts[1:]), doc
 policy = doc.get('policy') or {}
 assert policy.get('verified') is True, policy
 coverage = doc.get('coverage') or {}

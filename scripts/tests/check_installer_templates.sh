@@ -283,6 +283,20 @@ server_installer_hardening_gate(){
   check 'install -d -o root -g gedefense -m 0750 /run/gedefense-scan' "installer does not pre-create /run/gedefense-scan (0750 root:gedefense)"
   check 'install -d -o gedefense -g gedefense-desktop -m 2750 /run/gedefense' "installer does not pre-create /run/gedefense (2750 gedefense:gedefense-desktop)"
   check 'install -d -o gedefense -g gedefense -m 0775 /sys/fs/cgroup/vgt-cells' "installer does not pre-create /sys/fs/cgroup/vgt-cells before gedefense-cell-helper starts"
+  check 'stop_gedefense_units' "server installer lacks systemd-262-safe unit stop helper"
+  forbid 'python3 - <<' "server installer still uses pipe-stdin-overwriting python3 heredoc"
+  if grep -Eq '^\s*(sudo\s+)?pacman\s+-[a-zA-Z]*S[a-zA-Z]*y([^u]|$)' "$template"; then
+    echo "FAIL: server installer still uses partial-upgrade pacman -Sy" >&2
+    failures=$((failures + 1))
+  else
+    echo "PASS: server installer avoids partial-upgrade pacman -Sy"
+  fi
+  if grep -Eq '^\s*(sudo\s+)?pacman\s+-[a-zA-Z]*S[a-zA-Z]*y([^u]|$)' "$ROOT/scripts/desktop-oneclick-header.sh"; then
+    echo "FAIL: desktop installer still uses partial-upgrade pacman -Sy" >&2
+    failures=$((failures + 1))
+  else
+    echo "PASS: desktop installer avoids partial-upgrade pacman -Sy"
+  fi
   if (( failures > 0 )); then
     echo "FAIL: server installer hardening gate ($failures finding(s))" >&2
     return 1

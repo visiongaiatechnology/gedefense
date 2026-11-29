@@ -91,13 +91,16 @@ fn trusted_comm_list_respects_the_task_name_abi() {
         assert!(name.len() < 16, "trusted comm too long: {name}");
         assert!(
             name.bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.')),
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'+')),
             "trusted comm alphabet: {name}"
         );
         assert!(seen.insert(*name), "duplicate trusted comm: {name}");
     }
     // The package-manager/compiler/build FP guard must be present.
-    for required in ["apt", "apt-get", "dpkg", "tar", "cargo", "rustc", "ld", "make"] {
+    for required in [
+        "apt", "apt-get", "dpkg", "pacman", "dnf", "rpm", "zypper", "go", "tar", "cargo", "rustc",
+        "ld", "make", "gcc", "g++", "cmake", "ninja", "git",
+    ] {
         assert!(TRUSTED_COMMS.contains(&required), "missing exemption {required}");
     }
     for name in POOL_SERVICE_COMMS {

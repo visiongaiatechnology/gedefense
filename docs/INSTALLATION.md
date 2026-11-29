@@ -1,4 +1,4 @@
-# GeDefense Linux 6.3.0 — Installation Guide
+# GeDefense Linux 6.3.1 — GeDefense Vasili Edition (CE) Installation Guide
 
 > **Canonical Sources:** [`../ONECLICK-INSTALL.md`](../ONECLICK-INSTALL.md) · [`../OPERATIONS.md`](../OPERATIONS.md) · [`../TOOLCHAINS.lock`](../TOOLCHAINS.lock) · [`../RELEASE-KEYS.md`](../RELEASE-KEYS.md)
 
@@ -16,44 +16,44 @@
 
 ---
 
-## 2. Recommended: Verified One-Click Installer (`v6.3.0`)
+## 2. Recommended: Verified One-Click Installer (`v6.3.1`)
 
 Always download artifacts alongside their `.sha256` sidecars and verify integrity before running privileged installation:
 
 ```bash
-# 1. Download v6.3.0 release installer & checksum
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run.sha256
+# 1. Download v6.3.1 release installer & checksum
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
 
 # 2. Verify archive digest and inspect options non-destructively
-sha256sum --check VGT_GeDefense_V6_6.3.0_OneClick.run.sha256
-chmod 0700 VGT_GeDefense_V6_6.3.0_OneClick.run
-./VGT_GeDefense_V6_6.3.0_OneClick.run --help
+sha256sum --check VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
+chmod 0700 VGT_GeDefense_V6_6.3.1_OneClick.run
+./VGT_GeDefense_V6_6.3.1_OneClick.run --help
 
 # 3. Install interactively (verifies embedded Ed25519 release index + manifest offline before extraction)
-sudo ./VGT_GeDefense_V6_6.3.0_OneClick.run
+sudo ./VGT_GeDefense_V6_6.3.1_OneClick.run
 ```
 
 ### Desktop Tray Client (Linux Workstation · Optional)
 
 ```bash
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/GeDefense-6.3.0-Desktop-OneClick.run
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/GeDefense-6.3.0-Desktop-OneClick.run.sha256
-sha256sum --check GeDefense-6.3.0-Desktop-OneClick.run.sha256
-chmod 0700 GeDefense-6.3.0-Desktop-OneClick.run
-sudo ./GeDefense-6.3.0-Desktop-OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run.sha256
+sha256sum --check GeDefense-6.3.1-Desktop-OneClick.run.sha256
+chmod 0700 GeDefense-6.3.1-Desktop-OneClick.run
+sudo ./GeDefense-6.3.1-Desktop-OneClick.run
 ```
 
 ---
 
-## 3. Source Archive Installation (`GeDefense-6.3.0-OneClick.run` / `Source.zip`)
+## 3. Source Archive Installation (`GeDefense-6.3.1-OneClick.run` / `Source.zip`)
 
 ```bash
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_Source.zip
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_Source.zip.sha256
-sha256sum --check VGT_GeDefense_V6_6.3.0_Source.zip.sha256
-unzip VGT_GeDefense_V6_6.3.0_Source.zip
-cd VGT_GeDefense_V6_6.3.0
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_Source.zip
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_Source.zip.sha256
+sha256sum --check VGT_GeDefense_V6_6.3.1_Source.zip.sha256
+unzip VGT_GeDefense_V6_6.3.1_Source.zip
+cd VGT_GeDefense_V6_6.3.1
 ```
 
 ---
@@ -86,6 +86,7 @@ curl --fail http://127.0.0.1:9844/readyz
 # 3. Verify BPF LSM availability for AP-1..AP-5 & Titan Exec Gate
 cat /sys/kernel/security/lsm
 
-# Rollback to prior verified immutable release if host qualification fails
-sudo /opt/vgt/gedefense/current/scripts/rollback-beta.sh
+# Verify Qt6/Systemlib ABI & rollback to prior verified immutable release if host qualification fails
+sudo /opt/vgt/gedefense/current/scripts/rollback-gedefense.sh --check-abi
+sudo /opt/vgt/gedefense/current/scripts/rollback-gedefense.sh --rollback
 ```

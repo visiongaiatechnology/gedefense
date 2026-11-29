@@ -217,6 +217,37 @@ self_test() {
     printf 'SELF-TEST PASS: Ed25519 release signature and payload checksum valid, desktop source and notices present\n'
 }
 
+ALLOW_SYSTEM_UPGRADE="${GEDEFENSE_ALLOW_SYSTEM_UPGRADE:-0}"
+
+check_qt6_abi_drift() {
+    local drift=0
+    if command -v pacman >/dev/null 2>&1; then
+        local base_ver pkg pkg_ver
+        base_ver=$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | cut -d- -f1 | cut -d. -f1-2 || true)
+        if [[ -n $base_ver ]]; then
+            for pkg in qt6-svg qt6-tools qt6-declarative qt6-wayland; do
+                pkg_ver=$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' | cut -d- -f1 | cut -d. -f1-2 || true)
+                if [[ -n $pkg_ver && $pkg_ver != "$base_ver" ]]; then
+                    printf '[GeDefense desktop] WARNUNG: Qt6-ABI-Drift erkannt: qt6-base=%s vs %s=%s (Partial Upgrade pruefen: pacman -Syu!)\n' "$base_ver" "$pkg" "$pkg_ver" >&2
+                    drift=1
+                fi
+            done
+        fi
+    fi
+    if command -v ldd >/dev/null 2>&1; then
+        local bin
+        for bin in /usr/local/bin/gedefense-tray /usr/bin/sddm; do
+            [[ -x $bin ]] || continue
+            if ldd "$bin" 2>/dev/null | grep -q 'not found'; then
+                printf '[GeDefense desktop] WARNUNG: Fehlende Shared Library bei %s (ABI/Partial-Upgrade pruefen):\n' "$bin" >&2
+                ldd "$bin" 2>/dev/null | grep 'not found' >&2 || true
+                drift=1
+            fi
+        done
+    fi
+    (( drift == 0 )) || log "WARNUNG: Qt6/Systemlib-ABI-Drift erkannt; vor einem Reboot 'pacman -Syu' pruefen (kein stiller Abbruch)."
+}
+
 install_packages() {
     if command -v apt-get >/dev/null 2>&1; then
         apt-get update >>"$LOG_FILE" 2>&1
@@ -226,7 +257,20 @@ install_packages() {
         dnf install -y gcc gcc-c++ make cmake ninja-build qt6-qtbase-devel qt6-qtsvg-devel \
             qt6-qttools-devel qt6-linguist >>"$LOG_FILE" 2>&1
     elif command -v pacman >/dev/null 2>&1; then
-        pacman -Sy --noconfirm --needed base-devel cmake ninja qt6-base qt6-svg qt6-tools >>"$LOG_FILE" 2>&1
+        local -a req_pkgs=(base-devel cmake ninja qt6-base qt6-svg qt6-tools)
+        local -a missing_pkgs=()
+        local pkg
+        for pkg in "${req_pkgs[@]}"; do
+            pacman -Q "$pkg" >/dev/null 2>&1 || missing_pkgs+=("$pkg")
+        done
+        if (( ${#missing_pkgs[@]} == 0 )); then
+            log "Arch/pacman: Alle Qt6/Build-Pakete bereits installiert (kein pacman-Aufruf)."
+        elif [[ $ALLOW_SYSTEM_UPGRADE == "1" ]]; then
+            # Never perform a partial sync-without-upgrade on Arch/pacman (protects Qt6/SDDM ABI).
+            pacman -Syu --noconfirm --needed "${missing_pkgs[@]}" >>"$LOG_FILE" 2>&1
+        else
+            fail "Fehlende Arch-Pakete (${missing_pkgs[*]}). Zur Vermeidung eines Partial Upgrades (Qt6-ABI-Bruch) wird kein isoliertes Repo-Sync-Install ausgeführt. Bitte zuerst 'sudo pacman -Syu --needed ${missing_pkgs[*]}' ausführen oder '--allow-system-upgrade' übergeben."
+        fi
     elif command -v zypper >/dev/null 2>&1; then
         zypper --non-interactive install gcc gcc-c++ make cmake ninja qt6-base-devel qt6-svg-devel \
             qt6-tools-devel qt6-linguist-devel >>"$LOG_FILE" 2>&1
@@ -251,6 +295,7 @@ install_desktop() {
     cmake --build "$INSTALL_BUILD" >>"$LOG_FILE" 2>&1
     cmake --install "$INSTALL_BUILD" --prefix /usr/local >>"$LOG_FILE" 2>&1
     command -v gedefense-tray >/dev/null 2>&1 || fail "gedefense-tray was not installed"
+    check_qt6_abi_drift
     if command -v update-desktop-database >/dev/null 2>&1; then
         update-desktop-database /usr/local/share/applications >>"$LOG_FILE" 2>&1 || true
     fi
@@ -264,6 +309,7 @@ install_desktop() {
 
 case ${1:-} in
     --self-test) self_test ;;
+    --allow-system-upgrade) ALLOW_SYSTEM_UPGRADE=1; install_desktop ;;
     --help | -h) usage ;;
     '') install_desktop ;;
     *) usage >&2; exit 2 ;;

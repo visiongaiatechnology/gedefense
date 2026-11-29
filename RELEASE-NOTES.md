@@ -1,6 +1,16 @@
 # Release Notes
 
-## 6.3.0 — 2026-11-26 — GeDefense Vasili Edition (Anti-Spyware `AP-0`–`AP-9`, Kernel Resilience, Refactoring & HardRed 1.3 Validation) *(Current release)*
+## 6.3.1 — 2026-11-29 — GeDefense Vasili Edition (Community Edition / CE) *(Current release)*
+
+**`6.3.1` is a reliability, rolling-distro (Arch/Fedora/openSUSE), and Linux-7.3 compatibility release on top of `6.3.0`.** It keeps the *GeDefense Vasili Edition* branding while formally designating the open-source distribution as **CE — Community Edition** (`AGPL-3.0-only`, free for home use, private PCs/servers, and open-source deployments), alongside custom **Business** and **Mil** editions on request.
+
+### Key Fixes & Improvements
+- **Arch / Rolling-Distro & Qt6 ABI Safety:** Replaced `pacman -Sy` in all installers with read-only `pacman -Q` checks + fail-closed `--allow-system-upgrade` (`pacman -Syu`), added `scripts/rollback-gedefense.sh` with `--check-abi` (`qt6-*` minor-version alignment & `ldd` check), and enforced a static audit ban on partial-upgrade `pacman -Sy` calls.
+- **Host Auth & Universal Build Exemptions (`AP-1` / Ransomware):** Added `/usr/bin/*` usrmerge paths + Polkit/SDDM/KScreenLocker/GDM/sshd PAM helpers to `AUTH_EXEC_PATHS`, added `unix_chkpwd`/Polkit pre-flight verification before arming `exec_inode` gate, expanded `SYSTEM_RANSOM_PATHS` & `TRUSTED_COMMS` (`pacman`, `dnf`, `rpm`, `zypper`, `go`/`compile`/`link`/`cgo`/`asm`, `gcc`/`g++`/`clang`/`cmake`/`ninja`/`tar`/`zstd`), and ensured the kernel ransomware sensor stays disarmed in `observe` mode.
+- **Linux 7.3 BPF Verifier, `systemd 262`, Qt6 & Flaky-Test Fixes:** Switched persistence LSM hooks to compile-time constant `ctx.arg` slots after ABI checks, added `stop_gedefense_units()` for `systemd 262`, added `+styx-rx` to installer/validator `core_mode` checks, fixed `python3 -c` stdin pipe parsing in upgrade hooks, replaced `Qt::UTC` with `QTimeZone::utc()`, fixed UTF-8 mojibake in `generate_tls()`, added musl target detection in `build_rust_stack()`, and fixed `on_write_tests.rs` FD reuse (`F_DUPFD_CLOEXEC, 512`).
+- **Artifacts:** `VGT_GeDefense_V6_6.3.1_*`, `GeDefense-6.3.1-*`.
+
+## 6.3.0 — 2026-11-26 — GeDefense Vasili Edition (Anti-Spyware `AP-0`–`AP-9`, Kernel Resilience, Refactoring & HardRed 1.3 Validation)
 
 **6.3.0 is the current Anti-Spyware, eBPF Rootkit-Defense, and Architectural Refactoring release.** Building on `6.2.1`, it introduces the ten coordinated Anti-Spyware & Kernel-Resilience planes (`AP-0`–`AP-9`), executes the 5-wave clean structural modularization across Go control/gateway, WebUI, Rust core/eBPF, and 10-stage security audits, and adds post-release stability fixes (`cross_view` 15-char `BPF_OBJ_NAME_LEN` matching, `persistenceBenignRootProcRead` non-attach procfs status triage, multi-CPU `sec_crit` SMP skew tolerance, dynamic local-host `StyX` mask exclusion, and pooled PHP-FPM panel worker isolation). Full specification: [`docs/ANTISPYWARE.md`](docs/ANTISPYWARE.md) · Benchmark dossier: [`benchmarks/vgt-hardred-6.3.0/`](benchmarks/vgt-hardred-6.3.0/).
 

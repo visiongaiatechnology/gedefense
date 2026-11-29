@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# VGT GeDefense 6.3.0 Universal Linux One-Click Installer
+# VGT GeDefense 6.3.1 Universal Linux One-Click Installer
 set -Eeuo pipefail
 umask 0077
 
-readonly SETUP_VERSION="6.3.0"
-readonly PRODUCT_VERSION="6.3.0"
+readonly SETUP_VERSION="6.3.1"
+readonly PRODUCT_VERSION="6.3.1"
 readonly PAYLOAD_SHA256="__PAYLOAD_SHA256__"
 readonly CONTROL_SHA256="__CONTROL_SHA256__"
 readonly ACCESS_SHA256="__ACCESS_SHA256__"
@@ -84,7 +84,9 @@ WORK=""
 TRUST_WORK=""
 PAYLOAD=""
 BUILD_ROOT=""
+CORE_BUILT_BIN=""
 CELL_HELPER_BIN=""
+ALLOW_SYSTEM_UPGRADE="${GEDEFENSE_ALLOW_SYSTEM_UPGRADE:-0}"
 ACTIVATING=0
 BACKUP_DIR=""
 OLD_CURRENT=""
@@ -146,13 +148,21 @@ restore_backup_path(){
   fi
 }
 
+stop_gedefense_units(){
+  local unit
+  for unit in "$@"; do
+    systemctl is-active --quiet "$unit" 2>/dev/null || systemctl is-failed --quiet "$unit" 2>/dev/null || continue
+    systemctl stop "$unit" 2>/dev/null || true
+  done
+}
+
 rollback(){
   local rc=${1:-$?}
   trap - ERR
   if (( ACTIVATING == 1 )); then
     set +e
     log "Aktivierung fehlgeschlagen. Automatischer Rollback beginnt."
-    systemctl stop gedefense-access.service gedefense-control.service "${CAPTURE_HELPER_UNIT}" gedefense-core.service "${CELL_HELPER_UNIT}" 2>/dev/null || true
+    stop_gedefense_units gedefense-access.service gedefense-observe.service gedefense-control.service "${CAPTURE_HELPER_UNIT}" gedefense-core.service "${CELL_HELPER_UNIT}"
 
     for unit in gedefense-bpffs.service gedefense-core.service gedefense-capture-helper.service gedefense-control.service gedefense-access.service gedefense-cell-helper.service; do
       rm -rf -- "/etc/systemd/system/${unit}.d"
@@ -371,9 +381,10 @@ parse_args(){
   for argument in "$@"; do
     case $argument in
       --allow-downgrade) ALLOW_DOWNGRADE=1 ;;
+      --allow-system-upgrade) ALLOW_SYSTEM_UPGRADE=1 ;;
       --chameleon) ENABLE_CHAMELEON=1 ;;
       -h|--help)
-        printf 'VGT GeDefense %s installer\n\nOptions:\n  --allow-downgrade  explicit recovery downgrade (still blocked below the release floor)\n  --chameleon        enable opt-in Chameleon Identity Mode with neutral local installation names\n  --help\n' "$PRODUCT_VERSION"
+        printf 'VGT GeDefense %s installer\n\nOptions:\n  --allow-downgrade       explicit recovery downgrade (still blocked below the release floor)\n  --allow-system-upgrade  allow full pacman -Syu when missing Arch dependencies require install\n  --chameleon             enable opt-in Chameleon Identity Mode with neutral local installation names\n  --help\n' "$PRODUCT_VERSION"
         exit 0 ;;
       *) fail "Unknown argument: $argument" ;;
     esac
@@ -402,7 +413,20 @@ install_build_dependencies(){
   elif have yum; then
     yum install -y ca-certificates curl gcc gcc-c++ make pkgconfig clang llvm elfutils-libelf-devel zlib-devel libargon2 git python3 iproute coreutils tar gzip openssl >>"$LOG_FILE" 2>&1
   elif have pacman; then
-    pacman -Sy --needed --noconfirm ca-certificates curl base-devel pkgconf clang llvm libelf zlib argon2 git python iproute2 coreutils tar gzip openssl polkit >>"$LOG_FILE" 2>&1
+    local -a req_pkgs=(ca-certificates curl base-devel pkgconf clang llvm libelf zlib argon2 git python iproute2 coreutils tar gzip openssl polkit)
+    local -a missing_pkgs=()
+    local pkg
+    for pkg in "${req_pkgs[@]}"; do
+      pacman -Q "$pkg" >/dev/null 2>&1 || missing_pkgs+=("$pkg")
+    done
+    if (( ${#missing_pkgs[@]} == 0 )); then
+      log "Arch/pacman: Alle benötigten Abhängigkeiten bereits installiert (kein pacman-Aufruf)."
+    elif [[ $ALLOW_SYSTEM_UPGRADE == "1" ]]; then
+      # Never perform a partial sync-without-upgrade on Arch/pacman (protects Qt6/glibc ABI).
+      pacman -Syu --needed --noconfirm "${missing_pkgs[@]}" >>"$LOG_FILE" 2>&1
+    else
+      fail "Fehlende Arch-Pakete (${missing_pkgs[*]}). Zur Vermeidung eines Partial Upgrades wird kein isoliertes Repo-Sync-Install ausgeführt. Bitte zuerst 'sudo pacman -Syu --needed ${missing_pkgs[*]}' ausführen oder '--allow-system-upgrade' übergeben."
+    fi
   elif have zypper; then
     zypper --non-interactive install ca-certificates curl gcc gcc-c++ make pkg-config clang llvm-devel libelf-devel zlib-devel libargon2-1 git python3 iproute2 coreutils tar gzip openssl polkit pkexec >>"$LOG_FILE" 2>&1
   else
@@ -902,10 +926,18 @@ build_rust_stack(){
   cargo +"$RUST_NIGHTLY_TOOLCHAIN" build --locked --manifest-path "$BUILD_ROOT/rust/Cargo.toml" -p gedefense-ebpf --release --target bpfel-unknown-none -Z build-std=core >>"$LOG_FILE" 2>&1
   log "Kompiliere privilegierten Rust Response Broker."
   cargo +"$RUST_STABLE_TOOLCHAIN" test --locked --manifest-path "$BUILD_ROOT/rust/Cargo.toml" -p gedefense-common -p gedefense-core >>"$LOG_FILE" 2>&1
-  cargo +"$RUST_STABLE_TOOLCHAIN" build --locked --manifest-path "$BUILD_ROOT/rust/Cargo.toml" -p gedefense-core --release >>"$LOG_FILE" 2>&1
+  if rustup +"$RUST_STABLE_TOOLCHAIN" target list --installed 2>/dev/null | grep -qx 'x86_64-unknown-linux-musl'; then
+    log "Baue static-PIE musl Core-Binary (LD_PRELOAD-resistent)."
+    RUSTFLAGS='-C target-feature=+crt-static' cargo +"$RUST_STABLE_TOOLCHAIN" build --locked --manifest-path "$BUILD_ROOT/rust/Cargo.toml" -p gedefense-core --release --target x86_64-unknown-linux-musl >>"$LOG_FILE" 2>&1
+    CORE_BUILT_BIN="$BUILD_ROOT/rust/target/x86_64-unknown-linux-musl/release/gedefense-core"
+  else
+    log "Hinweis: x86_64-unknown-linux-musl Target nicht lokal installiert; kompiliere gedefense-core gegen Host-glibc."
+    cargo +"$RUST_STABLE_TOOLCHAIN" build --locked --manifest-path "$BUILD_ROOT/rust/Cargo.toml" -p gedefense-core --release >>"$LOG_FILE" 2>&1
+    CORE_BUILT_BIN="$BUILD_ROOT/rust/target/release/gedefense-core"
+  fi
   [[ -s "$BUILD_ROOT/rust/target/bpfel-unknown-none/release/gedefense-ebpf" ]] || fail "eBPF-Artefakt fehlt."
-  [[ -x "$BUILD_ROOT/rust/target/release/gedefense-core" ]] || chmod 0755 "$BUILD_ROOT/rust/target/release/gedefense-core"
-  [[ $("$BUILD_ROOT/rust/target/release/gedefense-core" --version) == "$PRODUCT_VERSION" ]] || fail "Rust-Core-Version ist falsch."
+  [[ -x "$CORE_BUILT_BIN" ]] || chmod 0755 "$CORE_BUILT_BIN"
+  [[ $("$CORE_BUILT_BIN" --version) == "$PRODUCT_VERSION" ]] || fail "Rust-Core-Version ist falsch."
   # POINT 2: prebuilt trust mode ships a hash-bound helper in the payload; source
   # trust mode builds it from the signed source tree (same cargo invocation
   # discipline as core/eBPF, --locked against the payload Cargo.lock).
@@ -965,7 +997,7 @@ stage_release(){
   install -d -o root -g root -m 0755 "$staging/bin" "$staging/libexec" "$staging/lib/gedefense" "$staging/share" "$staging/share/integration/nginx"
   install -o root -g root -m 0755 "$PAYLOAD/bin/gedefense-control" "$staging/bin/gedefense-control"
   install -o root -g root -m 0755 "$PAYLOAD/bin/gedefense-access" "$staging/bin/gedefense-access"
-  install -o root -g root -m 0755 "$BUILD_ROOT/rust/target/release/gedefense-core" "$staging/libexec/gedefense-core"
+  install -o root -g root -m 0755 "$CORE_BUILT_BIN" "$staging/libexec/gedefense-core"
   # POINT 2: the helper is prebuilt in the signed payload or built from the
   # signed source payload above; it is never rebuilt from untrusted input.
   install -o root -g root -m 0755 "$CELL_HELPER_BIN" "$staging/libexec/gedefense-cell-helper"
@@ -1022,11 +1054,11 @@ generate_tls(){
     install -o root -g gedefense -m 0644 "${ACCESS_DIR}/access.crt" "$CERT_FILE"
   fi
   if tls_identity_compatible; then
-    log "Bestehende kompatible TLS-IdentitÃ¤t wird Ã¼bernommen."
+    log "Bestehende kompatible TLS-Identität wird übernommen."
   else
     rm -f -- "$CERT_FILE" "$TLS_KEY_FILE"
     "$RELEASE/bin/gedefense-access" --generate-self-signed --public-host="${PUBLIC_HOST}:${PUBLIC_PORT}" --tls-cert="$CERT_FILE" --tls-key="$TLS_KEY_FILE"
-    tls_identity_compatible || fail "Neu erzeugte TLS-IdentitÃ¤t ist ungÃ¼ltig."
+    tls_identity_compatible || fail "Neu erzeugte TLS-Identität ist ungültig."
   fi
   chown root:gedefense "$CERT_FILE"; chmod 0644 "$CERT_FILE"
   install -o gedefense-access -g gedefense-access -m 0644 "$CERT_FILE" "${ACCESS_DIR}/access.crt"
@@ -1047,7 +1079,7 @@ capture_pre_upgrade_status(){
   raw=$(curl -fsS --max-time 3 -H "Authorization: Bearer $tok" "http://127.0.0.1:${BACKEND_PORT}/api/v1/status" 2>/dev/null || true)
   [[ -n $raw ]] || return 0
   local parsed
-  parsed=$(printf '%s' "$raw" | python3 - <<'PY'
+  parsed=$(printf '%s' "$raw" | python3 -c '
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -1060,7 +1092,7 @@ kstate = str(rel.get("kernel_policy_state") or "").strip().lower()
 pq = "1" if rel.get("policy_quarantined") else "0"
 perr = str(pol.get("error") or "").replace("\t", " ").replace("\n", " ").strip()
 print(f"{phase}\t{kstate}\t{pq}\t{perr}")
-PY
+'
   ) || true
   if [[ -n $parsed ]]; then
     IFS=$'\t' read -r PRE_UPGRADE_PHASE PRE_UPGRADE_KERNEL_POLICY_STATE PRE_UPGRADE_POLICY_QUARANTINED PRE_UPGRADE_POLICY_ERROR <<< "$parsed"
@@ -1087,7 +1119,7 @@ backup_activation_state(){
   # Quiesce running services before snapshotting state or overwriting config/baseline
   # so policy.json, policy.json.floor and policy.json.lastgood share one consistent generation
   # and the previous daemon never fires spurious xdr degraded events on gedefense.toml writes.
-  systemctl stop gedefense-access.service gedefense-observe.service gedefense-control.service "${CAPTURE_HELPER_UNIT}" gedefense-core.service "${CELL_HELPER_UNIT}" 2>/dev/null || true
+  stop_gedefense_units gedefense-access.service gedefense-observe.service gedefense-control.service "${CAPTURE_HELPER_UNIT}" gedefense-core.service "${CELL_HELPER_UNIT}"
   backup_path "$CONFIG_FILE" config.toml
   backup_path "$BASELINE_FILE" xdr-baseline.json
   backup_path "$MALWARE_HASH_FILE" malware-hashes.sha256
@@ -1191,7 +1223,7 @@ reconcile_post_upgrade_posture(){
   raw=$(curl -fsS --max-time 5 -H "Authorization: Bearer $token" "http://127.0.0.1:${BACKEND_PORT}/api/v1/status" 2>/dev/null || true)
   [[ -n $raw ]] || return 0
 
-  info=$(printf '%s' "$raw" | python3 - <<'PY'
+  info=$(printf '%s' "$raw" | python3 -c '
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -1209,7 +1241,7 @@ print("\t".join([
     "1" if rel.get("emergency_stop") else "0",
     str(fim.get("health") or "").strip().upper(),
 ]))
-PY
+'
   ) || return 0
   IFS=$'\t' read -r phase kstate pq perr core_ok em_stop fim_health <<< "$info"
 
@@ -1238,7 +1270,7 @@ PY
   for _ in $(seq 1 18); do
     raw=$(curl -fsS --max-time 5 -H "Authorization: Bearer $token" "http://127.0.0.1:${BACKEND_PORT}/api/v1/status" 2>/dev/null || true)
     [[ -n $raw ]] || break
-    info=$(printf '%s' "$raw" | python3 - <<'PY'
+    info=$(printf '%s' "$raw" | python3 -c '
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -1257,7 +1289,7 @@ print("\t".join([
     str(fim.get("health") or "").strip().upper(),
     str(prot.get("summary") or "").replace("\t", " ").replace("\n", " ").strip(),
 ]))
-PY
+'
     ) || break
     IFS=$'\t' read -r phase kstate pq pol_verified fs_verified fim_health prot_summary <<< "$info"
     if [[ $phase != "degraded" || $pq == 1 || $kstate != "verified-enforce" ]]; then
@@ -1302,7 +1334,7 @@ PY
 
 activate_release(){
   archive_old_latch
-  systemctl stop gedefense-access.service gedefense-observe.service gedefense-control.service "${CAPTURE_HELPER_UNIT}" gedefense-core.service "${CELL_HELPER_UNIT}" 2>/dev/null || true
+  stop_gedefense_units gedefense-access.service gedefense-observe.service gedefense-control.service "${CAPTURE_HELPER_UNIT}" gedefense-core.service "${CELL_HELPER_UNIT}"
   rm -f -- "$PREVIOUS"
   if [[ -n $OLD_CURRENT ]]; then ln -s -- "$OLD_CURRENT" "$PREVIOUS"; fi
   rm -f -- "$CURRENT"; ln -s -- "$RELEASE" "$CURRENT"
@@ -1360,7 +1392,7 @@ activate_release(){
   local token status
   token=$(tr -d '\r\n' < "$TOKEN_FILE")
   status=$(curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:${BACKEND_PORT}/api/v1/status)
-  printf '%s\n' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["core_connected"] is True, d; parts=str(d.get("core_mode") or "").split("+"); assert parts[0] in ("native","generic") and all(p=="bpf-lsm-cell" or p.startswith(("titan-exec:","lockdown:")) for p in parts[1:]), d; print("authenticated core/xdp status:",d["core_mode"])' | tee -a "$LOG_FILE"
+  printf '%s\n' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["core_connected"] is True, d; parts=str(d.get("core_mode") or "").split("+"); assert parts[0] in ("native","generic") and all(p in ("styx-rx","bpf-lsm-cell") or p.startswith(("titan-exec:","lockdown:")) for p in parts[1:]), d; print("authenticated core/xdp status:",d["core_mode"])' | tee -a "$LOG_FILE"
   "$CURRENT/bin/gedefense-access" --listen="127.0.0.1:0" --backend="http://127.0.0.1:${BACKEND_PORT}" --public-host="${PUBLIC_HOST}:${PUBLIC_PORT}" --password-file="$PASSWORD_FILE" --session-key-file="$SESSION_KEY_FILE" --backend-token-file="$TOKEN_FILE" --tls-cert="$CERT_FILE" --tls-key="$TLS_KEY_FILE" --self-test-backend | tee -a "$LOG_FILE"
   systemctl start gedefense-access.service
   for _ in $(seq 1 40); do curl -fsS --cacert "$CERT_FILE" --resolve "${PUBLIC_HOST}:${PUBLIC_PORT}:127.0.0.1" "https://${PUBLIC_HOST}:${PUBLIC_PORT}/gateway/livez" >/dev/null 2>&1 && break; sleep .5; done

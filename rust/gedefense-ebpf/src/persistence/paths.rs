@@ -107,6 +107,7 @@ pub(crate) struct TaskOffsets {
 
 /// `task_struct.pid`/`tgid` offsets for the ptrace record.
 #[derive(Clone, Copy)]
+#[allow(dead_code)]
 pub(crate) struct PtraceAbi {
     pub(crate) child_arg: u32,
     pub(crate) mode_arg: u32,
@@ -194,7 +195,12 @@ pub(crate) fn file_open_abi_ok() -> bool {
             == Some(PERSIST_FILE_OPEN_NARGS_EXPECTED)
 }
 
-/// `mmap_file` LSM ABI validation: returns `(prot_arg_slot, previous_verdict_slot)`.
+const PERSIST_MMAP_NARGS_EXPECTED: u32 = 4;
+const PERSIST_MMAP_PROT_ARG_EXPECTED: u32 = 2;
+
+/// `mmap_file` LSM ABI validation: requires the canonical Linux `security_mmap_file`
+/// arity (`nargs = 4`, `file = 0`, `prot = 2`, chained verdict = `4`) so callers
+/// index `ctx.arg` with compile-time constants only (Linux 7.3 verifier-safe).
 #[inline(always)]
 pub(crate) fn mmap_abi() -> Option<(u32, u32)> {
     if !offsets_table_ok() {
@@ -204,17 +210,12 @@ pub(crate) fn mmap_abi() -> Option<(u32, u32)> {
     let file_arg = persistence_offset(PERSIST_OFF_MMAP_FILE_ARG)?;
     let prot_arg = persistence_offset(PERSIST_OFF_MMAP_PROT_ARG)?;
     let previous = persistence_offset(PERSIST_OFF_MMAP_PREV)?;
-    // `security_mmap_file(struct file *file, unsigned long reqprot,
-    //  unsigned long prot, unsigned long flags)`: the file argument is slot 0,
-    // `prot` is two slots before the chained verdict and the verdict slot is the
-    // argument count. Any other arity is a different kernel ABI: fail open.
-    if nargs >= 3
-        && nargs <= 8
+    if nargs == PERSIST_MMAP_NARGS_EXPECTED
         && file_arg == PERSIST_MMAP_FILE_ARG
-        && prot_arg.saturating_add(2) == nargs
-        && previous == nargs
+        && prot_arg == PERSIST_MMAP_PROT_ARG_EXPECTED
+        && previous == PERSIST_MMAP_NARGS_EXPECTED
     {
-        Some((prot_arg, previous))
+        Some((PERSIST_MMAP_PROT_ARG_EXPECTED, PERSIST_MMAP_NARGS_EXPECTED))
     } else {
         None
     }

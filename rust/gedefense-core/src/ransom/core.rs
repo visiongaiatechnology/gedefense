@@ -94,11 +94,11 @@ impl RansomCore {
         };
         core.populate_trusted_comm()?;
         core.attach_kprobes(ebpf);
-        // Fail-safe default for the endpoint P1 mitigation: arm as soon as at
-        // least one kprobe is attached and launch the <= 10 ms ringbuf watcher
-        // so non-trusted groups are frozen immediately via SIGSTOP without
-        // waiting for the control plane's 100 ms IPC drain tick.
-        let armed_at_load = core.attached;
+        // Start disarmed (`armed=0`) until `gedefense-control` verifies policy
+        // posture and explicitly transitions out of `observe` (`canary` /
+        // `enforce`) via `RANSOM_SET 1`, preventing premature SIGSTOP freezes
+        // during host upgrades or observe-only operation (FORENSIC 6.3.0 HF3).
+        let armed_at_load = false;
         core.set_armed(armed_at_load)?;
         if core.attached {
             if let Some(ring) = core._events.take() {

@@ -343,6 +343,23 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import re, sys
 root=Path(sys.argv[1])
+bad=[]
+# Ban `pacman -Sy` without `u` (partial upgrade causes Arch/Qt6/glibc ABI breakage).
+pat=re.compile(r'(?m)^\s*(?:sudo\s+)?pacman\s+-[a-zA-Z]*S[a-zA-Z]*y(?![a-zA-Z]*u)\b')
+for path in sorted((root/'scripts').rglob('*.sh')):
+    text=path.read_text(encoding='utf-8')
+    for m in pat.finditer(text):
+        line=text.count('\n',0,m.start())+1
+        bad.append(f'{path.relative_to(root)}:{line}: {m.group(0).strip()}')
+if bad:
+    raise SystemExit('forbidden partial-upgrade pacman -Sy invocation found:\n'+'\n'.join(bad))
+PY
+pass 'no partial-upgrade pacman -Sy invocations in shell installers or scripts'
+
+python3 - "$ROOT" <<'PY'
+from pathlib import Path
+import re, sys
+root=Path(sys.argv[1])
 text=(root/'gedefense.toml').read_text(encoding='utf-8')
 for line in text.splitlines():
     stripped=line.strip()

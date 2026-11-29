@@ -1,16 +1,16 @@
 <div align="center">
 
-<img width="320" alt="GeDefense Linux 6.3.0 — GeDefense Vasili Edition" src="docs/assets/vasiliedit.png" />
+<img width="320" alt="GeDefense Linux 6.3.1 — GeDefense Vasili Edition (Community Edition · CE)" src="docs/assets/vasiliedit.png" />
 
-# VGT GeDefense Linux `6.3.0` — *GeDefense Vasili Edition*
+# VGT GeDefense Linux `6.3.1` — *GeDefense Vasili Edition (Community Edition · CE)*
 ### 本地主权型 Linux 安全织网与反间谍防御系统 — Your Entenprise System
 
 <sub>*(注：“Entenprise” 源自德语 “Ente” [鸭子]，致敬 VGT 吉祥物 Sir Quacksec 🦆)*</sub>
 
 [![License](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
-[![Version](https://img.shields.io/badge/Version-6.3.0-orange?style=for-the-badge)](RELEASE-NOTES.md)
-[![Edition](https://img.shields.io/badge/Edition-GeDefense_Vasili_Edition-ff6f61?style=for-the-badge)](RELEASE-NOTES.md)
-[![Status](https://img.shields.io/badge/Stage-Public_Beta_v6.3.0-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
+[![Version](https://img.shields.io/badge/Version-6.3.1-orange?style=for-the-badge)](RELEASE-NOTES.md)
+[![Edition](https://img.shields.io/badge/Edition-Vasili_Edition_%C2%B7_CE-ff6f61?style=for-the-badge)](#13--许可与版本体系)
+[![Status](https://img.shields.io/badge/Stage-Public_Beta_v6.3.1-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
 [![Platform](https://img.shields.io/badge/Platform-Linux_x86__64-lightgrey?style=for-the-badge&logo=linux)](docs/INSTALLATION.md)
 [![Data Plane](https://img.shields.io/badge/Data_Plane-Rust_eBPF%2FXDP%2FLSM-red?style=for-the-badge&logo=rust)](docs/ARCHITECTURE.md)
 [![Control Plane](https://img.shields.io/badge/Control_Plane-Go_1.27-00ADD8?style=for-the-badge&logo=go)](docs/ARCHITECTURE.md)
@@ -31,8 +31,8 @@
 
 <br />
 
-⬇️ **官方 v6.3.0 安装程序与证据归档：**  
-[**OneClick 安装程序 (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run.sha256) · [**Desktop Tray (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/GeDefense-6.3.0-Desktop-OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/GeDefense-6.3.0-Desktop-OneClick.run.sha256) · [**源码归档 (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_Source.zip) · [**v6.3.0 发布页**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.3.0) · [**基准测试结果 (`6.3.0`)**](benchmarks/vgt-hardred-6.3.0/)
+⬇️ **官方 v6.3.1 安装程序与证据归档：**  
+[**OneClick 安装程序 (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run.sha256) · [**Desktop Tray (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run.sha256) · [**源码归档 (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_Source.zip) · [**v6.3.1 发布页**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.3.1) · [**基准测试结果 (`6.3.0`)**](benchmarks/vgt-hardred-6.3.0/)
 
 <br />
 
@@ -47,23 +47,24 @@
 | 章节 | 内容概览 | 文档链接 |
 |---|---|---|
 | 02 · **执行摘要** | 本地主权 Linux 安全织网与生产就绪状态 | [总览](#02--执行摘要-executive-overview) |
-| 03 · **6.3.0 核心更新** | `AP-0`–`AP-9` 反间谍防御、内核防护、重构与性能提升 | [反间谍技术规范](docs/ANTISPYWARE.md) |
+| 03 · **6.3.1 核心更新** | Arch/滚动发行版、Linux 7.3 BPF 校验及 `AP-0`–`AP-9` 反间谍防御 | [发布说明](RELEASE-NOTES.md) · [反间谍技术规范](docs/ANTISPYWARE.md) |
 | 04 · **核心能力** | XDP 网络、L7 WAF、主机 XDR、勒索隔离库、证据链 | [核心能力](#04--核心能力) |
 | 05 · **安全架构** | 7 层架构、4 信任域隔离、数据流与 Web 证据屏障 | [架构概览](docs/ARCHITECTURE.md) |
 | 06 · **基准测试结果** | HardRed `1.2` (`94.95`)、ARES `1.2`、反间谍 `S16–S20` 与 HardRed `1.3` (`90.09`) | [基准测试数据包](benchmarks/vgt-hardred-6.3.0/) |
 | 07 · **验证与原始证据** | 测试报告、交互式面板、CSV/SARIF/OCSF 与本地安全审计 | [验证指南](#07--验证与原始证据) |
 | 08 · **安装指南** | 环境要求、签名 `.run` 安装包校验与版本回滚 | [安装文档](docs/INSTALLATION.md) |
 | 09 · **配置与运维** | `Observe`、`Canary`、`Enforce`、`Degraded` 与紧急急停 | [配置手册](docs/CONFIGURATION.md) |
-| 10 · **安全模型与边界** | 信任假设、内核前置要求与经验证的 `6.3.0` 限制 | [安全模型](docs/SECURITY-MODEL.md) |
+| 10 · **安全模型与边界** | 信任假设、内核前置要求与经验证的 `6.3.x` 限制 | [安全模型](docs/SECURITY-MODEL.md) |
 | 11 · **开发与研究资源** | 完整文档索引与 GeDefense 跨平台生态 | [开发者指南](docs/DEVELOPER-GUIDE.md) |
-| 12 · **版本历史** | 精简版本时间线 (`6.3.0` → `1.0.0`) | [CHANGELOG.md](CHANGELOG.md) |
-| 13 · **开源许可与署名** | `AGPL-3.0-only` 与第三方组件及数据集声明 | [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) |
+| 12 · **版本历史** | 精简版本时间线 (`6.3.1` → `1.0.0`) | [CHANGELOG.md](CHANGELOG.md) |
+| 13 · **许可与版本体系** | **CE** (`AGPL-3.0-only` 家庭与个人主机/服务器)、**Business** 与 **Mil**（按需定制报价） | [许可与版本体系](#13--许可与版本体系) |
+| 14 · **第三方署名声明** | 随附开源组件与公开数据集许可声明 | [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) |
 
 ---
 
 ## 02 · 执行摘要 (Executive Overview)
 
-**GeDefense Linux `6.3.0`** 是一套**本地主权优先的 Linux 安全织网系统**，将内核级 eBPF/XDP 网络过滤、原生 Go 七层 WAF 检测、主机行为 XDR、十层反间谍与反 Rootkit 防护 (`AP-0`–`AP-9`)、可逆 Compare-and-Set 内核参数加固以及 Ed25519 签名取证账本融为一体——**完全不依赖任何云端控制平面**。
+**GeDefense Linux `6.3.1` (*GeDefense Vasili Edition · CE*)** 是一套**本地主权优先的 Linux 安全织网系统**，将内核级 eBPF/XDP 网络过滤、原生 Go 七层 WAF 检测、主机行为 XDR、十层反间谍与反 Rootkit 防护 (`AP-0`–`AP-9`)、可逆 Compare-and-Set 内核参数加固以及 Ed25519 签名取证账本融为一体——**完全不依赖任何云端控制平面**。
 
 ```text
 传统拼装式安全栈（iptables + auditd + fail2ban + 反向代理 WAF + 云 SIEM）
@@ -71,7 +72,7 @@
   配置即信任     -> 误报规则直接导致业务锁死
   云端遥测       -> 主机敏感上下文与凭据外流
 
-VGT GeDefense Linux 6.3.0
+VGT GeDefense Linux 6.3.1 (Vasili Edition · CE)
   Rust no_std eBPF/XDP + BPF-LSM  -> 在内核态直接丢弃恶意流量并拦截越权系统调用
   Static-PIE musl Core (UID 0)    -> 免疫 LD_PRELOAD，pidfd 进程树遏制，AES-GCM 隔离库
   Loopback Go 控制面 (零权限)     -> XDR/SBC 图关联、AlertOnly WAF、FIM、TUF 规则签名
@@ -79,12 +80,12 @@ VGT GeDefense Linux 6.3.0
 ```
 
 > [!IMPORTANT]
-> **公开测试版 (Public Beta) 与目标主机资格声明 (`6.3.0`)：**  
-> GeDefense Linux `6.3.0` 目前仍处于活跃的 **Public Beta（公开测试）** 阶段（详见 [`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)）。每次发布均附带可验证的构建溯源（`SHA256SUMS`、SPDX SBOM、Ed25519 签名清单与索引）、Go/Rust 自动化测试、10 阶段静态安全审计以及完整的 HardRed `1.2` / `1.3` 与 ARES 实测结果（`PASS`）。部署到目标主机时系统默认以 `observe` 安全模式启动；启用 `enforce` 前必须完成目标内核 (`lsm=...,bpf`)、网卡 XDP 模式、systemd/IPC 及管理白名单验证，并审阅 [`SECURITY.md`](SECURITY.md)。
+> **公开测试版 (Public Beta) 与目标主机资格声明 (`6.3.1`)：**  
+> GeDefense Linux `6.3.1` (*Vasili Edition · CE*) 在已验证的 `6.3.0` 基线（[`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)）之上重点修复了 Arch/滚动发行版兼容性、Linux 7.3 BPF 校验器与 `systemd 262` 问题。每次发布均附带可验证的构建溯源（`SHA256SUMS`、SPDX SBOM、Ed25519 签名清单与索引）、Go/Rust 自动化测试与 10 阶段静态安全审计。部署到目标主机时系统默认以 `observe` 安全模式启动；启用 `enforce` 前必须完成目标内核 (`lsm=...,bpf`)、网卡 XDP 模式、systemd/IPC 及管理白名单验证，并审阅 [`SECURITY.md`](SECURITY.md)。
 
 ---
 
-## 03 · `6.3.0` 核心更新
+## 03 · `6.3.1` 核心更新
 
 ### 🛡️ 高级反间谍与反 Rootkit 防护体系 (`AP-0` – `AP-9`)
 
@@ -223,11 +224,11 @@ bash scripts/validate.sh
 **环境要求：** Linux `x86_64`、`systemd`、`apt`/`dnf`/`pacman`/`zypper`、`libargon2.so.1`，支持 eBPF/XDP 的内核（推荐启用 `lsm=...,bpf` 以开启完整 BPF-LSM 强制防护）。
 
 ```bash
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.0/VGT_GeDefense_V6_6.3.0_OneClick.run.sha256
-sha256sum --check VGT_GeDefense_V6_6.3.0_OneClick.run.sha256
-chmod 0700 VGT_GeDefense_V6_6.3.0_OneClick.run
-sudo ./VGT_GeDefense_V6_6.3.0_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
+sha256sum --check VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
+chmod 0700 VGT_GeDefense_V6_6.3.1_OneClick.run
+sudo ./VGT_GeDefense_V6_6.3.1_OneClick.run
 ```
 
 > 📘 **桌面托盘安装包、源码构建、目录布局与回滚：** [`docs/INSTALLATION.md`](docs/INSTALLATION.md)
@@ -286,7 +287,8 @@ GeDefense 启动后默认停留在安全的 **`observe`** 模式，并通过晋�
 
 | 版本 | 日期 | 核心里程碑 | 详情 |
 |---|---|---|---|
-| **`v6.3.0`** *(当前版本)* | `2026-11-26` | `AP-0`–`AP-9` 反间谍防护、5 波架构重构、内核与工作池稳定性修复、HardRed `1.2` (`94.95`) / `1.3` (`90.09 · PASS`) + ARES `1.3` | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| **`v6.3.1`** *(当前版本)* | `2026-11-29` | *Vasili Edition · CE*、Arch/滚动版防部分升级与 usrmerge 加固、Linux 7.3 BPF 校验修复、`systemd 262`、Qt6 ABI 检查、版本许可体系 | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| `v6.3.0` | `2026-11-26` | `AP-0`–`AP-9` 反间谍防护、5 波架构重构、内核与工作池稳定性修复、HardRed `1.2` (`94.95`) / `1.3` (`90.09 · PASS`) + ARES `1.3` | [`docs/V6.3.0-RELEASE.md`](docs/V6.3.0-RELEASE.md) · [`docs/V6.3.0-VERIFICATION.md`](docs/V6.3.0-VERIFICATION.md) |
 | `v6.2.1` | `2026-11-23` | `MALWARE_DENIED_INODES` 内核锁、内核行为 XDR、服务工作池隔离 (`94.73 · PASS`) | [`docs/V6.2.1-RELEASE.md`](docs/V6.2.1-RELEASE.md) |
 | `v6.2.0` | `2026-11-22` | `FAN_CLOSE_WRITE` 隔离库、Titan `untrusted` 模式、eBPF RansomSensor (`86.16 · PASS`) | [`docs/V6.2.0-RELEASE.md`](docs/V6.2.0-RELEASE.md) |
 | `v6.1.0` – `v6.1.2` | `2026-11-18..20` | 模块 A–E（暴露面/WorkerGuard/TLS/LPE/Edge）、隔离抓包助手、Kernel 7.3 BTF | [`docs/V6.1.2-HOTFIX.md`](docs/V6.1.2-HOTFIX.md) |
@@ -294,9 +296,23 @@ GeDefense 启动后默认停留在安全的 **`observe`** 模式，并通过晋�
 
 ---
 
-## 13 · 开源许可与第三方署名
+## 13 · 许可与版本体系
 
-GeDefense Linux 采用 **`AGPL-3.0-only`** 开源协议（见 [`LICENSE`](LICENSE)）。随附的第三方组件与公开数据集均独立适用其各自许可条款（完整声明见 [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md)）：
+**GeDefense Linux — *GeDefense Vasili Edition*** 提供三种清晰划分的版本授权，满足家庭个人、商业企业及政府机构等不同场景需求：
+
+| 版本 | 适用对象与使用范围 | 许可协议 | 价格 |
+|---|---|---|---|
+| **CE — Community Edition** *(Vasili Edition)* | **家庭与个人用途：** 适用于**所有个人电脑及私人服务器**（以及开源社区学习与部署） | **`AGPL-3.0-only`**（[`LICENSE`](LICENSE)）— 完整核心安全功能，无任何人为阉割 | **免费 (`0 €`)** |
+| **Business Edition** | **企业与商业基础设施：** **按需为企业进行个性化定制与功能扩展**（商业部署集成、SLA 与专属技术支持，不受 AGPL 传染条款限制） | VGT 商业许可协议 | **价格面议** |
+| **Mil Edition** | **政府监管部门、军政机关及高安全/物理隔离 (Air-Gapped) 关键基础设施** | 专属高安全与定制合规合同 | **价格面议** |
+
+> 📬 **Business 与 Mil 商务/机构咨询：** 请通过 [visiongaiatechnology.de](https://visiongaiatechnology.de) 联系 **VisionGaiaTechnology (VGT)** 获取定制扩展方案与报价。
+
+---
+
+## 14 · 第三方署名声明
+
+GeDefense Linux CE 采用 **`AGPL-3.0-only`** 开源协议（见 [`LICENSE`](LICENSE)）。随附的第三方组件与公开数据集均独立适用其各自许可条款（完整声明见 [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md)）：
 
 | 组件 / 数据集 | 来源 | 许可证 |
 |---|---|---|

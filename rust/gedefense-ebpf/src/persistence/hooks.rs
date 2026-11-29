@@ -112,7 +112,7 @@ pub(crate) fn try_persistence_file_open(ctx: &LsmContext) -> Option<()> {
 }
 
 #[inline(always)]
-pub(crate) fn try_persistence_mmap(ctx: &LsmContext, prot_arg: u32) -> Option<()> {
+pub(crate) fn try_persistence_mmap(ctx: &LsmContext, _prot_arg: u32) -> Option<()> {
     if !persistence_armed() {
         return None;
     }
@@ -125,7 +125,7 @@ pub(crate) fn try_persistence_mmap(ctx: &LsmContext, prot_arg: u32) -> Option<()
     }
     let file: u64 = ctx.arg(0);
     let (dev, ino) = file_identity(file, &offsets)?;
-    let prot: u64 = ctx.arg(prot_arg as usize);
+    let prot: u64 = ctx.arg(2);
     increment_counter(&PERSIST_GUARD_MMAP_EVENTS);
     emit_persistence_event(
         dev,
@@ -143,12 +143,12 @@ pub(crate) fn try_persistence_ptrace(ctx: &LsmContext, abi: &PtraceAbi) -> Optio
     if !persistence_armed() {
         return None;
     }
-    let child: u64 = ctx.arg(abi.child_arg as usize);
+    let child: u64 = ctx.arg(gedefense_common::PERSIST_PTRACE_CHILD_ARG as usize);
     if child == 0 {
         increment_counter(&PERSIST_GUARD_READ_FAILURES);
         return None;
     }
-    let mode: u32 = ctx.arg(abi.mode_arg as usize);
+    let mode: u32 = ctx.arg(gedefense_common::PERSIST_PTRACE_MODE_ARG as usize);
     let child_tgid: u32 = match titan_probe(child, abi.task.tgid) {
         Some(tgid) => tgid,
         None => {

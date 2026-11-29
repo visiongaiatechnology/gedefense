@@ -368,13 +368,21 @@ func (e *XDREngine) Run(ctx context.Context) {
 			if runtime.XDREnabled && e.ransomCore != nil && !now.Before(ransomStatusRetryAfter) {
 				status, statusErr := e.ransomCore.RansomStatus()
 				e.consumeRansomStatus(status, statusErr, now)
-				if statusErr == nil && !status.Armed && !e.ransomArmedRequested {
-					e.ransomArmedRequested = true
-					if err := e.ransomCore.RansomSet(true); err != nil {
-						e.ransomArmedRequested = false
-						e.ransomMu.Lock()
-						e.ransomStatusErr = boundedStyxText(err)
-						e.ransomMu.Unlock()
+				if statusErr == nil {
+					enforcementMode, xdrMode := e.state.Modes()
+					wantArmed := !strings.EqualFold(strings.TrimSpace(enforcementMode), "observe") ||
+						(!strings.EqualFold(strings.TrimSpace(xdrMode), "observe") && strings.TrimSpace(xdrMode) != "")
+					if status.Armed != wantArmed {
+						e.ransomArmedRequested = wantArmed
+						if err := e.ransomCore.RansomSet(wantArmed); err != nil {
+							e.ransomArmedRequested = !wantArmed
+							e.ransomMu.Lock()
+							e.ransomStatusErr = boundedStyxText(err)
+							e.ransomMu.Unlock()
+						} else {
+							status.Armed = wantArmed
+							e.consumeRansomStatus(status, nil, now)
+						}
 					}
 				}
 				ransomStatusRetryAfter = now.Add(10 * time.Second)
