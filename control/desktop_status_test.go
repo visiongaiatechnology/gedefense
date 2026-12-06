@@ -213,12 +213,16 @@ func desktopRoundTrip(t *testing.T, path, request string) (string, error) {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(5 * time.Second))
-	if _, err := conn.Write([]byte(request)); err != nil {
-		return "", err
+	_, writeErr := conn.Write([]byte(request))
+	line, readErr := bufio.NewReader(conn).ReadString('\n')
+	if line != "" {
+		return line, nil
 	}
-	line, err := bufio.NewReader(conn).ReadString('\n')
-	if err != nil && line == "" {
-		return "", err
+	if writeErr != nil {
+		return "", writeErr
+	}
+	if readErr != nil {
+		return "", readErr
 	}
 	return line, nil
 }
