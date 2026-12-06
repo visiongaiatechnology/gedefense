@@ -3,6 +3,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -177,5 +178,53 @@ func TestL7FindingsEndpoint(t *testing.T) {
 	}
 	if finding.BodySHA256 != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" {
 		t.Fatalf("unexpected body SHA256: %s", finding.BodySHA256)
+	}
+}
+
+func TestL7FindingsEndpointReturnsNewestFirstAcrossCap(t *testing.T) {
+	cfg, state, policy, release := betaReleaseFixture(t)
+	token := "0123456789abcdef0123456789abcdef"
+	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, token)
+
+	base := time.Now().UTC().Add(-time.Hour)
+	for i := 0; i < 65; i++ {
+		state.AddIncident(XDRIncident{
+			ID:         fmt.Sprintf("inc-l7-seq-%03d", i),
+			Time:       base.Add(time.Duration(i) * time.Second),
+			Severity:   "high",
+			Score:      90,
+			RequestID:  fmt.Sprintf("req-seq-%03d", i),
+			HTTPMethod: "GET",
+			HTTPHost:   "example.org",
+			HTTPPath:   fmt.Sprintf("/p/%d", i),
+			Decision:   "deny-http",
+			Action:     "deny-request",
+		})
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/l7/findings?limit=10", nil)
+	req.Host = "127.0.0.1"
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	server.http.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var res struct {
+		Findings []struct {
+			ID        string `json:"id"`
+			RequestID string `json:"request_id"`
+		} `json:"findings"`
+		Total int `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if res.Total != 10 || len(res.Findings) != 10 {
+		t.Fatalf("expected 10 newest findings, got total=%d len=%d", res.Total, len(res.Findings))
+	}
+	if res.Findings[0].ID != "inc-l7-seq-064" || res.Findings[9].ID != "inc-l7-seq-055" {
+		t.Fatalf("expected newest-first inc-l7-seq-064..055, got first=%s last=%s", res.Findings[0].ID, res.Findings[9].ID)
 	}
 }

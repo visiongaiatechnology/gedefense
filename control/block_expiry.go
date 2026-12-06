@@ -58,7 +58,7 @@ func reconcileExpiredNetworkBlocks(
 				})
 				continue
 			}
-			if err := core.Delete(block.Target); err != nil {
+			if err := coreDeleteContainment(core, block.Target); err != nil {
 				state.RestoreBlock(block)
 				deferredErrs = append(deferredErrs, fmt.Errorf("delete expired block %s: %w", block.Target, err))
 				state.AddEvent(Event{
@@ -85,7 +85,7 @@ func reconcileExpiredNetworkBlocks(
 					rollbackErrs = append(rollbackErrs, fmt.Errorf("restore enforced block %s: kernel core unavailable", block.Target))
 					continue
 				}
-				if rollbackErr := core.Add(block.Target); rollbackErr != nil {
+				if rollbackErr := coreAddContainment(core, block.Target); rollbackErr != nil {
 					rollbackErrs = append(rollbackErrs, fmt.Errorf("restore enforced block %s: %w", block.Target, rollbackErr))
 				}
 			}

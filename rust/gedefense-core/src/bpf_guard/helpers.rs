@@ -1,8 +1,8 @@
 use super::*;
 
-/// Packs the `BPF_GUARD_STATE` word (epoch low 32 bits | armed | magic | ABI).
-pub(crate) fn encode_state_word(epoch: u64, armed: bool) -> u64 {
-    bpf_guard_state_word(epoch as u32, armed)
+/// Packs the `BPF_GUARD_STATE` word (epoch low 32 bits | armed | enforce | magic | ABI).
+pub(crate) fn encode_state_word(epoch: u64, armed: bool, enforce: bool) -> u64 {
+    bpf_guard_state_word_with_enforce(epoch as u32, armed, enforce)
 }
 
 /// Random epoch. `/dev/urandom` preferred; a clock-mixed fallback keeps the

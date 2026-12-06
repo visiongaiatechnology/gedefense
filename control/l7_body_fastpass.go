@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/url"
 	"strings"
+	"sync"
 )
 
 const (
@@ -136,6 +137,22 @@ var l7FastPassMarkers = []string{
 	"eicar-standard",
 }
 
+// l7FastPassDetector is a process-wide singleton: the regex set is immutable
+// after construction, and compiling it per request was a CPU-DoS amplifier on
+// large bodies (FIND-009).
+var (
+	l7FastPassDetectorOnce sync.Once
+	l7FastPassDetector     *l7PatternDetector
+	l7FastPassDetectorErr  error
+)
+
+func l7SharedFastPassDetector() (*l7PatternDetector, error) {
+	l7FastPassDetectorOnce.Do(func() {
+		l7FastPassDetector, l7FastPassDetectorErr = newL7PatternDetector()
+	})
+	return l7FastPassDetector, l7FastPassDetectorErr
+}
+
 // l7RawBodyFindings scans a large body in bounded raw windows. It deliberately
 // performs no decode expansion: the fast pass exists to catch direct payloads
 // quickly, not to replace the normal pipeline.
@@ -144,6 +161,9 @@ func l7RawBodyFindings(body []byte) []L7Finding {
 		maxWindowsPerMarker = 4
 		maxTotalWindows     = 64
 	)
+	// Work exclusively on the case-folded copy: strings.ToLower may change the
+	// byte length for non-ASCII input (U+0130 etc.), so indices from `lower` must
+	// never be used to slice `body` (FIND-009 remote panic).
 	lower := strings.ToLower(string(body))
 	windows := make([][2]int, 0, 32)
 	for _, marker := range l7FastPassMarkers {
@@ -159,8 +179,14 @@ func l7RawBodyFindings(body []byte) []L7Finding {
 				begin = 0
 			}
 			end := index + len(marker) + l7FastPassOverlap
-			if end > len(body) {
-				end = len(body)
+			if end > len(lower) {
+				end = len(lower)
+			}
+			if begin < 0 {
+				begin = 0
+			}
+			if begin > end {
+				begin = end
 			}
 			windows = append(windows, [2]int{begin, end})
 			start = index + len(marker)
@@ -169,14 +195,14 @@ func l7RawBodyFindings(body []byte) []L7Finding {
 	if len(windows) == 0 {
 		return nil
 	}
-	detector, err := newL7PatternDetector()
+	detector, err := l7SharedFastPassDetector()
 	if err != nil {
 		return nil
 	}
 	findings := make([]L7Finding, 0, 8)
 	seen := make(map[string]struct{}, 8)
 	for _, window := range windows {
-		chunk := strings.ToValidUTF8(string(body[window[0]:window[1]]), " ")
+		chunk := strings.ToValidUTF8(lower[window[0]:window[1]], " ")
 		for _, rule := range detector.rules {
 			if _, exists := seen[rule.id]; exists {
 				continue
@@ -195,7 +221,7 @@ func l7RawBodyFindings(body []byte) []L7Finding {
 		}
 	}
 	for _, marker := range l7MalwareMarkers {
-		if !strings.Contains(string(body), string(marker)) {
+		if !strings.Contains(lower, strings.ToLower(string(marker))) {
 			continue
 		}
 		if _, exists := seen["L7.MALWARE.EICAR"]; !exists {
@@ -220,8 +246,9 @@ func validL7RequestID(raw string) (string, bool) {
 // markers. It is linear and independent of the content type.
 func l7BodyMarkerFindings(body []byte) []L7Finding {
 	findings := make([]L7Finding, 0, len(l7MalwareMarkers))
+	text := strings.ToLower(string(body))
 	for _, marker := range l7MalwareMarkers {
-		if !strings.Contains(string(body), string(marker)) {
+		if !strings.Contains(text, strings.ToLower(string(marker))) {
 			continue
 		}
 		findings = append(findings, newL7Finding("L7.MALWARE.EICAR", "malware", "critical", 110, 99,

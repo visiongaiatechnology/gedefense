@@ -3,11 +3,13 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -73,10 +75,7 @@ func TestIncidentRecoveryArchivesCorruptChainBeforeReinitialization(t *testing.T
 		t.Fatalf("unexpected recovery result: %+v", result)
 	}
 	archiveDir := filepath.Join(dir, "xdr-recovery", result.ArchiveID)
-	archivedLog, err := os.ReadFile(filepath.Join(archiveDir, "incident-log.bin"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	archivedLog := readGzipTestFile(t, filepath.Join(archiveDir, "incident-log.bin.gz"))
 	if string(archivedLog) != string(corrupt) {
 		t.Fatal("corrupt incident chain was not archived byte-for-byte")
 	}
@@ -256,7 +255,7 @@ func TestIncidentLogRotationKeepsTheChainAlive(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("the fresh chain refused a record: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "xdr-recovery", result.ArchiveID, "incident-log.bin")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "xdr-recovery", result.ArchiveID, "incident-log.bin.gz")); err != nil {
 		t.Fatalf("the sealed segment was not archived: %v", err)
 	}
 }
@@ -306,7 +305,7 @@ func TestIncidentLogRotationWorksOnAHealthyLedgerAtTheBudget(t *testing.T) {
 	if size, _ := logger.StoredBytes(); size != 0 {
 		t.Fatalf("the fresh chain did not start empty: %d", size)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "xdr-recovery", result.ArchiveID, "incident-log.bin")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "xdr-recovery", result.ArchiveID, "incident-log.bin.gz")); err != nil {
 		t.Fatalf("the sealed segment was not archived: %v", err)
 	}
 	if _, err := logger.Append(XDRIncident{
@@ -642,7 +641,7 @@ func TestABudgetExhaustedIncidentLogIsRecoverable(t *testing.T) {
 	}
 	// The sealed segment is preserved, because that is the point of recovering instead of
 	// truncating.
-	archived := filepath.Join(dir, "xdr-recovery", result.ArchiveID, "incident-log.bin")
+	archived := filepath.Join(dir, "xdr-recovery", result.ArchiveID, "incident-log.bin.gz")
 	info, err := os.Stat(archived)
 	if err != nil {
 		t.Fatalf("the sealed incident log was not archived: %v", err)
@@ -650,4 +649,23 @@ func TestABudgetExhaustedIncidentLogIsRecoverable(t *testing.T) {
 	if info.Size() == 0 {
 		t.Fatal("the archived segment is empty")
 	}
+}
+
+// readGzipTestFile decodes one sealed archive for byte-for-byte test assertions.
+func readGzipTestFile(t *testing.T, path string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := gzip.NewReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	plain, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plain
 }

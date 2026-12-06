@@ -209,6 +209,13 @@ func maintenanceProcVerified(entry maintenanceProc) bool {
 		return false
 	}
 	if entry.ScriptVerified {
+		// FIND-012: argv is untrusted task data, so a script-verified interpreter
+		// additionally has to live in a packaged maintenance unit cgroup. A root
+		// process outside apt/dpkg/unattended-upgrades cannot declare itself a
+		// maintenance child merely by naming a /usr file in argv[1].
+		if _, ok := maintenanceSystemdUnits[entry.CgroupUnit]; !ok {
+			return false
+		}
 		// FIND-NEW-05: a verified shebang script is only meaningful for a known
 		// interpreter whose real exe is a packaged system binary. A spoofable
 		// comm alone is not sufficient: the exe must be non-empty, absolute and
@@ -393,6 +400,33 @@ func readMaintenanceCmdline(pid int) []string {
 	return args
 }
 
+// maintenanceScriptRoots is the narrow allowlist of packaged maintenance script
+// trees. `argv[1]` of a root interpreter is attacker-controlled task data, so an
+// arbitrary immutable `/usr/...` file is not enough: only the documented
+// apt/dpkg/unattended-upgrade/logrotate helper trees are accepted (FIND-012).
+var maintenanceScriptRoots = []string{
+	"/usr/lib/apt/",
+	"/usr/lib/dpkg/",
+	"/usr/share/unattended-upgrades/",
+	"/usr/lib/unattended-upgrades/",
+	"/usr/lib/systemd/",
+	"/usr/bin/apt",
+	"/usr/bin/dpkg",
+}
+
+func maintenanceScriptPathAllowed(script string) bool {
+	clean := filepath.Clean(script)
+	if clean != script {
+		return false
+	}
+	for _, root := range maintenanceScriptRoots {
+		if strings.HasPrefix(clean, root) {
+			return true
+		}
+	}
+	return false
+}
+
 // maintenanceScriptVerified verifies shebang maintenance: a known interpreter
 // running one root-owned, immutable system script. `sh -c`/`python3 -c` are not
 // verifiable and stay unexempted.
@@ -408,7 +442,7 @@ func maintenanceScriptVerified(pid int, comm string) bool {
 	if script == "" || len(script) > maintenanceMaxPathBytes || !filepath.IsAbs(script) {
 		return false
 	}
-	if !underMaintenanceRoot(script) {
+	if !underMaintenanceRoot(script) || !maintenanceScriptPathAllowed(script) {
 		return false
 	}
 	return maintenancePathChainImmutable(script)

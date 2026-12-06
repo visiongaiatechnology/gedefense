@@ -50,9 +50,10 @@ SystemCallArchitectures=native
 # probe; every other system call stays inside the system-service allowlist.
 SystemCallFilter=@system-service bpf perf_event_open
 SystemCallErrorNumber=EPERM
-# Slot swap only needs file permissions; CAP_BPF/CAP_PERFMON/CAP_SYS_ADMIN are
-# reserved for the optional preflight eBPF load probe (skipped without rights).
-CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_SETUID CAP_SETGID CAP_SYS_ADMIN CAP_BPF CAP_PERFMON
+# FIND-016: slot swap only needs file permission/chown capabilities; the optional
+# eBPF preflight probe uses CAP_BPF/CAP_PERFMON. CAP_SYS_ADMIN, CAP_SETUID and
+# CAP_SETGID are not required for the worker contract and are removed.
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_BPF CAP_PERFMON
 # Immutable release slots, updater queue/marker state and the OOB evidence dir.
 ReadWritePaths=/opt/vgt/gedefense /var/lib/vgt/gedefense /run/vgt-gedefense
 MemoryHigh=512M

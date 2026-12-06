@@ -94,10 +94,12 @@ func loadRootHybridSigningKeys(mlSeedPath, slhKeyPath string) (*rootHybridSignin
 	if err != nil {
 		return nil, err
 	}
+	defer clear(seed) // FIND-023: no temporary seed survives until GC
 	slhRaw, err := readStrictRootKeyFile(slhKeyPath, slhdsa.PrivateKeySize, "SLH-DSA private key")
 	if err != nil {
 		return nil, err
 	}
+	defer clear(slhRaw)
 	ml, err := pqc.NewPrivateKeyFromSeed(seed)
 	if err != nil {
 		return nil, fmt.Errorf("root PQC signing: %w", err)

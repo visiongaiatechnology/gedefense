@@ -66,6 +66,12 @@ type EvidenceFabricSettings struct {
 	VerifyIntervalSeconds int   `json:"verify_interval_seconds"`
 	APIRecentDefault      int   `json:"api_recent_default"`
 	APIRecentMax          int   `json:"api_recent_max"`
+	// V6.4.1 AP E3: administrable archive hygiene. 0/unset means the documented
+	// default (30 days / 2 GiB / 24 archives); values below the safe floor are
+	// rejected by validation.
+	ArchiveMaxAgeDays int   `json:"archive_max_age_days,omitempty"`
+	ArchiveMaxBytes   int64 `json:"archive_max_bytes,omitempty"`
+	ArchiveMaxCount   int   `json:"archive_max_count,omitempty"`
 }
 
 // ----------------------------------------------------------- namespace
@@ -110,6 +116,9 @@ func defaultIntegrityFabricSettings(cfg Config) IntegrityFabricSettings {
 		Evidence: EvidenceFabricSettings{
 			MaxBytes: 64 << 20, VerifyIntervalSeconds: 900,
 			APIRecentDefault: 100, APIRecentMax: 500,
+			ArchiveMaxAgeDays: defaultArchiveMaxAgeDays,
+			ArchiveMaxBytes:   defaultArchiveMaxBytes,
+			ArchiveMaxCount:   defaultArchiveMaxCount,
 		},
 	}
 }
@@ -179,6 +188,25 @@ func validateIntegrityFabricSettings(settings *IntegrityFabricSettings) error {
 	}
 
 	// ----------------------------------------------------------- Evidence
+	// V6.4.1 AP E3: archive hygiene floors. 0/unset means the documented default;
+	// a configured value below the safe floor is rejected instead of silently clamped.
+	if settings.Evidence.ArchiveMaxAgeDays < 0 || (settings.Evidence.ArchiveMaxAgeDays > 0 && settings.Evidence.ArchiveMaxAgeDays < minArchiveMaxAgeDays) {
+		return fmt.Errorf("archive_max_age_days must be 0 or at least %d", minArchiveMaxAgeDays)
+	}
+	if settings.Evidence.ArchiveMaxBytes < 0 || (settings.Evidence.ArchiveMaxBytes > 0 && settings.Evidence.ArchiveMaxBytes < minArchiveMaxBytes) {
+		return fmt.Errorf("archive_max_bytes must be 0 or at least %d", minArchiveMaxBytes)
+	}
+	if settings.Evidence.ArchiveMaxCount < 0 || (settings.Evidence.ArchiveMaxCount > 0 && settings.Evidence.ArchiveMaxCount < minArchiveMaxCount) {
+		return fmt.Errorf("archive_max_count must be 0 or at least %d", minArchiveMaxCount)
+	}
+	archivePolicy := normalizeArchiveRetentionPolicy(archiveRetentionPolicy{
+		MaxAgeDays: settings.Evidence.ArchiveMaxAgeDays,
+		MaxBytes:   settings.Evidence.ArchiveMaxBytes,
+		MaxCount:   settings.Evidence.ArchiveMaxCount,
+	})
+	settings.Evidence.ArchiveMaxAgeDays = archivePolicy.MaxAgeDays
+	settings.Evidence.ArchiveMaxBytes = archivePolicy.MaxBytes
+	settings.Evidence.ArchiveMaxCount = archivePolicy.MaxCount
 	if settings.Evidence.MaxBytes < 1<<20 || settings.Evidence.MaxBytes > 64<<30 {
 		return fmt.Errorf("evidence ledger budget must be between 1 MiB and 64 GiB")
 	}

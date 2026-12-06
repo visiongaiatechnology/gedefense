@@ -76,3 +76,21 @@ Runtime policies persist versioned settings with dry-run preview (`POST /api/v1/
 | `parser_cells` / `lockdown` | Ephemeral burn cells & Emergency Lockdown | `parser_cells=enabled`, `lockdown` opt-in | `parser_cells.burn_on_incident=true`; `lockdown` `auto_arm=true`, `freeze_processes/brokers=true` |
 | `chameleon` | Load-time kernel symbol obfuscation (`AP-8`) | Off (`default-off`) | Signed install manifest via `scripts/apply-chameleon-profile.sh` |
 | `hardening` | Transactional sysctl (`astraeaos-cis-l1`) | Operator-applied | Preview → Apply via `/api/v1/transactions/*` + opt-in `gedefense-cis-baseline --apply` |
+
+### Integrity / Evidence archive hygiene (V6.4.1 AP E3)
+
+The sealed evidence and incident archives are pruned by one administrable policy
+(`Settings > Integrity > evidence` / `PUT /api/v1/settings/integrity`):
+
+| Setting | Default | Safe floor | Meaning |
+|---|---|---|---|
+| `archive_max_age_days` | `30` | `1` | Delete sealed archives older than this many days. |
+| `archive_max_bytes` | `2147483648` (2 GiB) | `268435456` (256 MiB) | Combined ceiling for `archive/` and `xdr-recovery/`. |
+| `archive_max_count` | `24` | `2` | Maximum number of complete archives kept (oldest first). |
+
+`0`/unset selects the default. The archive named by an authenticated rotation
+marker, incomplete archives and the live ledger are never touched. Sealed archives
+are stored as deterministic gzip (`evidence.jsonl.gz`, `incident-log.bin.gz`) and
+`manifest.json` carries the SHA-256 of both the compressed and the plaintext
+artifact plus both sizes; older uncompressed archives remain verifiable/readable.
+Archive cleanup counts are logged once per rotation.

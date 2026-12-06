@@ -210,7 +210,14 @@ func validateUpdateRuntimeDirectory(path string, mode os.FileMode, strict bool) 
 		return fmt.Errorf("%w: runtime staging directory has an unexpected mode", errUpdateUploadStorage)
 	}
 	stat, ok := runtimeStatOwner(path)
-	if !ok || stat.Uid != uint32(os.Geteuid()) || stat.Gid != uint32(os.Getegid()) {
+	if !ok || stat.Gid != uint32(os.Getegid()) {
+		return fmt.Errorf("%w: runtime staging directory has an unexpected owner", errUpdateUploadStorage)
+	}
+	// FIND-015: production provisioning creates the queue/staging directories as
+	// root:gedefense 0770 because the control plane runs unprivileged. Accept the
+	// provisioned root owner as well as the current (test/dev) owner; never accept
+	// a foreign owner or a different group.
+	if stat.Uid != 0 && stat.Uid != uint32(os.Geteuid()) {
 		return fmt.Errorf("%w: runtime staging directory has an unexpected owner", errUpdateUploadStorage)
 	}
 	return nil

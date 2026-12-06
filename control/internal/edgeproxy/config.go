@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"path"
 	"strings"
 )
@@ -78,6 +79,16 @@ func (c Config) Validate() error {
 		}
 		if path.Clean(upstream.Path) != upstream.Path || strings.Contains(upstream.Path, "..") {
 			return errors.New("unix upstream path must be clean and traversal-free")
+		}
+		// FIND-023: a configured unix upstream must never be a symlink or a
+		// non-socket file. A not-yet-created socket is allowed (the listener may
+		// be created later), but an existing wrong object fails closed.
+		if info, statErr := os.Lstat(upstream.Path); statErr == nil {
+			if info.Mode()&os.ModeSymlink != 0 || info.Mode()&os.ModeSocket == 0 {
+				return errors.New("unix upstream must be a non-symlink unix socket")
+			}
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return fmt.Errorf("unix upstream: %w", statErr)
 		}
 	default:
 		return errors.New("upstream scheme must be http or unix")

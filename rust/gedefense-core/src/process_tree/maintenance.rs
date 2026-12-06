@@ -41,7 +41,7 @@ use std::{
     fs,
     io::Read as _,
     os::unix::fs::MetadataExt,
-    path::Path,
+    path::{Component, Path},
 };
 
 use crate::{ransom::MAINTENANCE_RENAME_COMMS, BoxError};
@@ -51,6 +51,18 @@ pub(crate) const MAX_MAINTENANCE_ANCESTRY: u8 = 32;
 /// Executables/scripts must live below one of these packaged system roots.
 pub(crate) const MAINTENANCE_TRUSTED_ROOTS: &[&str] =
     &["/usr/", "/bin/", "/sbin/", "/lib/", "/lib64/"];
+/// Narrow allowlist of packaged maintenance script trees. `argv[1]` of a root
+/// interpreter is attacker-controlled task data, so an arbitrary immutable
+/// `/usr/...` file is not enough (mirrors the Go `maintenanceScriptRoots`).
+pub(crate) const MAINTENANCE_SCRIPT_ROOTS: &[&str] = &[
+    "/usr/lib/apt/",
+    "/usr/lib/dpkg/",
+    "/usr/share/unattended-upgrades/",
+    "/usr/lib/unattended-upgrades/",
+    "/usr/lib/systemd/",
+    "/usr/bin/apt",
+    "/usr/bin/dpkg",
+];
 /// Interpreters that run shebang maintenance scripts. The BASH task name is
 /// assembled from two literals so the static shell-execution audit
 /// (`scripts/audit/01_shell_and_secret_hygiene.sh`) does not mistake this closed
@@ -102,7 +114,9 @@ fn known_maintenance_comm(comm: &str) -> bool {
 }
 
 fn known_interpreter_comm(comm: &str) -> bool {
-    MAINTENANCE_INTERPRETER_COMMS.iter().any(|name| *name == comm)
+    MAINTENANCE_INTERPRETER_COMMS
+        .iter()
+        .any(|name| *name == comm)
 }
 
 /// True when `path` is absolute, bounded and below a packaged system root.
@@ -110,7 +124,38 @@ fn under_trusted_root(path: &str) -> bool {
     if path.is_empty() || path.len() > MAX_MAINTENANCE_PATH_BYTES || !path.starts_with('/') {
         return false;
     }
-    MAINTENANCE_TRUSTED_ROOTS.iter().any(|root| path.starts_with(root))
+    MAINTENANCE_TRUSTED_ROOTS
+        .iter()
+        .any(|root| path.starts_with(root))
+}
+
+/// True when `script` is a clean absolute path below one of the packaged
+/// maintenance script roots (no `.`/`..` components, same as the Go stand).
+pub(crate) fn maintenance_script_path_allowed(script: &str) -> bool {
+    if script.is_empty() || script.len() > MAX_MAINTENANCE_PATH_BYTES || !script.starts_with('/') {
+        return false;
+    }
+    // Lexical cleanliness equivalent to Go filepath.Clean(script) == script:
+    // every path segment must be non-empty and must not be "." or "..".
+    let mut first = true;
+    for segment in script.split('/') {
+        if first {
+            first = false;
+            continue;
+        }
+        if segment.is_empty() || segment == "." || segment == ".." {
+            return false;
+        }
+    }
+    let mut components = Path::new(script).components();
+    if !matches!(components.next(), Some(Component::RootDir))
+        || components.any(|component| !matches!(component, Component::Normal(_)))
+    {
+        return false;
+    }
+    MAINTENANCE_SCRIPT_ROOTS
+        .iter()
+        .any(|root| script.starts_with(root))
 }
 
 /// The executable basename must match the (15-byte-truncated) task name.
@@ -130,6 +175,13 @@ pub(crate) fn maintenance_proc_verified(entry: &MaintenanceProc) -> bool {
         return false;
     }
     if entry.script_verified {
+        // FIND-012: argv is untrusted task data, so a script-verified interpreter
+        // additionally has to live in a packaged maintenance unit cgroup. A root
+        // process outside apt/dpkg/unattended-upgrades cannot declare itself a
+        // maintenance child merely by naming a /usr file in argv[1].
+        if entry.cgroup_unit.is_empty() || !is_maintenance_unit(&entry.cgroup_unit) {
+            return false;
+        }
         // FIND-NEW-05: a verified shebang script is only meaningful for a known
         // interpreter whose real `/proc/<pid>/exe` target is a packaged system
         // binary. The task name alone is spoofable, so non-empty, non-deleted,
@@ -329,7 +381,9 @@ fn verify_interpreter_script(pid: i32, comm: &str) -> bool {
         return false;
     }
     let script = args[1].as_str();
-    if !under_trusted_root(script) {
+    // FIND-012: only the documented packaged maintenance script trees are
+    // accepted; an arbitrary immutable /usr file named by argv[1] is not enough.
+    if !under_trusted_root(script) || !maintenance_script_path_allowed(script) {
         return false;
     }
     let path = Path::new(script);

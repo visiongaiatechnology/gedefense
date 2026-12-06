@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -23,6 +24,8 @@ const (
 	// One failed drain says nothing about whether the XDP hook is still there, so it takes a
 	// sustained transport failure before the observation itself is called degraded.
 	kineticDrainDegradeAfterFails = 5
+	// AP E1: the strike cache flushes at most one consolidated event per window.
+	kineticStrikeFlushInterval = 10 * time.Second
 )
 
 // startKineticRuntime closes the production path that previously existed only
@@ -69,9 +72,11 @@ func (s *APIServer) runKineticRuntime(ctx context.Context) {
 	poll := time.NewTicker(kineticPollInterval)
 	healthTick := time.NewTicker(kineticHealthInterval)
 	sweep := time.NewTicker(kineticSweepInterval)
+	strikeFlush := time.NewTicker(kineticStrikeFlushInterval)
 	defer poll.Stop()
 	defer healthTick.Stop()
 	defer sweep.Stop()
+	defer strikeFlush.Stop()
 
 	eventFailures := 0
 	healthFailures := 0
@@ -117,6 +122,10 @@ func (s *APIServer) runKineticRuntime(ctx context.Context) {
 			eventFailures = 0
 		case <-healthTick.C:
 			s.probeIngressHealth(&eventFailures, &healthFailures, &lastHealth)
+		case now := <-strikeFlush.C:
+			if s.kinetic != nil {
+				s.kinetic.FlushKineticStrikeSummary(now.UTC())
+			}
 		case now := <-sweep.C:
 			// The Kinetic runtime owns only detector bucket ageing here. Temporary
 			// network-policy expiry is owned by the single central expiry worker in
@@ -292,6 +301,8 @@ func (s *APIServer) handleKineticDecisions(events []KineticEvent) {
 		}
 	}
 
+	now := time.Now().UTC()
+	pending := make([]pendingKineticBlock, 0, len(strongest))
 	for target, event := range strongest {
 		banTTL := s.cfg.Kinetic.BanTTLSeconds
 		if s.settings != nil && s.settings.Get().Kinetic.BanTTLSeconds > 0 {
@@ -308,8 +319,7 @@ func (s *APIServer) handleKineticDecisions(events []KineticEvent) {
 			severity := "low"
 			kind := "kinetic.response_suppressed"
 			expectedSuppression := errors.Is(err, ErrAllowlistProtected) || errors.Is(err, ErrBroadSectorProtected) ||
-				errors.Is(err, ErrSubnetEvidenceLow) || errors.Is(err, ErrRateLimitThrottled) ||
-				errors.Is(err, ErrEmergencyStopActive) || errors.Is(err, ErrResponseNotReady) || errors.Is(err, ErrAutoContainDisabled)
+				errors.Is(err, ErrSubnetEvidenceLow) || errors.Is(err, ErrRateLimitThrottled) || errors.Is(err, ErrEmergencyStopActive) || errors.Is(err, ErrResponseNotReady) || errors.Is(err, ErrAutoContainDisabled)
 			if expectedSuppression {
 				s.kineticResponse.RecordSuppressed()
 			} else {
@@ -323,31 +333,106 @@ func (s *APIServer) handleKineticDecisions(events []KineticEvent) {
 			}
 			continue
 		}
-		if err := persistPolicy(s.policy, s.cfg, s.state); err != nil {
-			rollbackErr := s.kineticResponse.RollbackApplied(entry)
-			s.kineticResponse.RecordApplyRollback(decision, entry, err, rollbackErr)
-			s.state.AddEvent(Event{Time: event.Time, Severity: "critical", Kind: "kinetic.policy_persist_failed", Source: "kinetic_runtime", Message: err.Error(), Target: entry.Target})
+		pending = append(pending, pendingKineticBlock{event: event, decision: decision, entry: entry})
+	}
+	s.commitKineticBlockBatch(pending, now)
+}
+
+// kineticPersistPolicyForTest lets tests count signed-policy persists without a real store.
+var kineticPersistPolicyForTest func(policy policyPersistence, cfg Config, state *State) error
+
+// persistKineticPolicyBatch is the one persist call per applied-tick batch.
+func persistKineticPolicyBatch(policy policyPersistence, cfg Config, state *State) error {
+	if kineticPersistPolicyForTest != nil {
+		return kineticPersistPolicyForTest(policy, cfg, state)
+	}
+	return persistPolicy(policy, cfg, state)
+}
+
+// pendingKineticBlock is one kernel block that awaits the shared batch commit.
+type pendingKineticBlock struct {
+	event    KineticEvent
+	decision NetworkDecision
+	entry    BlockEntry
+}
+
+// commitKineticBlockBatch persists the signed policy once for the whole tick and then
+// commits/announces the applied blocks as one batch record. Per-entry rollback stays
+// fail-closed: a persistence failure rolls back every applied entry before returning.
+func (s *APIServer) commitKineticBlockBatch(pending []pendingKineticBlock, now time.Time) {
+	if len(pending) == 0 || s.kineticResponse == nil {
+		return
+	}
+	if err := persistKineticPolicyBatch(s.policy, s.cfg, s.state); err != nil {
+		for _, item := range pending {
+			rollbackErr := s.kineticResponse.RollbackApplied(item.entry)
+			s.kineticResponse.RecordApplyRollback(item.decision, item.entry, err, rollbackErr)
 			if rollbackErr != nil && s.release != nil {
 				_ = s.release.FailSafe("kinetic block policy rollback failed")
 			}
-			continue
 		}
-		if err := s.kineticResponse.CommitApplied(decision, entry); err != nil {
-			s.kineticResponse.RecordFailure()
-			s.state.AddEvent(Event{Time: event.Time, Severity: "critical", Kind: "kinetic.evidence_commit_failed", Source: "kinetic_response_engine", Message: err.Error(), Target: entry.Target})
-			if s.release != nil {
-				_ = s.release.FailSafe("kinetic containment evidence commit failed")
-			}
-			continue
-		}
-		s.state.AddEvent(Event{Time: event.Time, Severity: "high", Kind: "kinetic.block_applied", Source: "kinetic_response_engine", Message: fmt.Sprintf("%s applied for %s", event.RuleID, entry.Target), Target: entry.Target})
-		// M5.2: correlate the applied block into XDR with the resolved local
-		// service, a MITRE technique and an attack-story node (lineage). This is an
-		// observation path; the kernel block above is not changed by it.
-		s.recordKineticBlockContext(event, entry, event.Time)
+		s.state.AddEvent(Event{Time: now, Severity: "critical", Kind: "kinetic.policy_persist_failed", Source: "kinetic_runtime",
+			Message: fmt.Sprintf("signed policy persistence failed for %d blocked target(s): %v", len(pending), err)})
+		return
 	}
+	committed := make([]pendingKineticBlock, 0, len(pending))
+	for _, item := range pending {
+		// AP-E-01: commit the in-memory containment without one ledger
+		// signature/fsync per target. The whole tick writes one aggregate
+		// record below, so a 5.000-IP botnet burst costs O(1) evidence
+		// transactions instead of 5.000.
+		if _, ok := s.kineticResponse.commitAppliedState(item.decision, item.entry); !ok {
+			continue
+		}
+		committed = append(committed, item)
+	}
+	if len(committed) == 0 {
+		return
+	}
+	targets := make([]string, 0, 8)
+	seen := make(map[string]struct{}, len(committed))
+	for _, item := range committed {
+		if len(targets) >= 8 {
+			break
+		}
+		if _, exists := seen[item.entry.Target]; exists {
+			continue
+		}
+		seen[item.entry.Target] = struct{}{}
+		targets = append(targets, item.entry.Target)
+	}
+	batchRecord := EvidenceRecord{
+		ID:       randomID(),
+		Time:     now,
+		Severity: "high",
+		Kind:     "kinetic_containment_batch",
+		Source:   "kinetic_response_engine",
+		Message: fmt.Sprintf("Contained %d target(s) in one batch: %s%s",
+			len(committed), strings.Join(targets, ","), kineticBatchOverflowSuffix(len(committed), len(targets))),
+		Target: "kinetic-ingress-batch",
+	}
+	if err := s.state.RecordEvidenceBatch([]EvidenceRecord{batchRecord}); err != nil {
+		s.kineticResponse.RecordFailure()
+		s.state.AddEvent(Event{Time: now, Severity: "critical", Kind: "kinetic.evidence_commit_failed", Source: "kinetic_response_engine",
+			Message: fmt.Sprintf("batched containment evidence commit failed for %d target(s): %v", len(committed), err), Target: "kinetic-ingress-batch"})
+		if s.release != nil {
+			_ = s.release.FailSafe("kinetic containment evidence commit failed")
+		}
+		return
+	}
+	s.state.AddEvent(Event{Time: now, Severity: "high", Kind: "kinetic.block_batch", Source: "kinetic_response_engine",
+		Message: fmt.Sprintf("kinetic ingress block batch applied: count=%d targets=%s", len(committed), strings.Join(targets, ",")), Target: "ingress"})
+	s.recordKineticBlockBatchContext(committed, now)
 }
 
+// kineticBatchOverflowSuffix keeps the aggregate evidence message bounded while
+// still naming that the visible target list is only a sample.
+func kineticBatchOverflowSuffix(count, shown int) string {
+	if count <= shown {
+		return ""
+	}
+	return fmt.Sprintf(" (showing %d of %d)", shown, count)
+}
 func kineticContributorCount(event KineticEvent) int {
 	if event.Metadata == nil {
 		return 0

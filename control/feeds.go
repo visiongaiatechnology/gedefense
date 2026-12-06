@@ -104,6 +104,12 @@ func parseThreatToken(tok string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	// FIND-010: a /1 supernet (or any prefix broader than the documented
+	// minimum) can cover loopback/private/metadata networks while its base
+	// address looks public. Overlap, not just the base address, decides.
+	if threatPrefixTooBroad(prefix) || threatPrefixTouchesReserved(prefix) {
+		return "", false
+	}
 	addr := prefix.Addr()
 	// 4. Anti-Poisoning: Ausschluss von Loopback, RFC 1918, Multicast, Link-Local, Cloud-Metadata, 0.0.0.0
 	if addr.IsLoopback() || addr.IsPrivate() || addr.IsUnspecified() || addr.IsMulticast() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() {

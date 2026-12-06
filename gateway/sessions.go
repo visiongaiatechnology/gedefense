@@ -166,39 +166,6 @@ func (r *sessionRegistry) validate(id string) (*gatewaySession, bool) {
 	return session, true
 }
 
-// rotate issues a fresh session id for an existing session. The old id stays valid for a short
-// grace window; the operator's cookie is replaced in the same response.
-func (r *sessionRegistry) rotate(session *gatewaySession) (*gatewaySession, error) {
-	if session == nil {
-		return nil, errors.New("session is unavailable")
-	}
-	now := r.now()
-	id, err := randomSessionID()
-	if err != nil {
-		return nil, err
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	// FIND-011: the grace alias of the previous rotation must leave the registry before
-	// previousID is overwritten. Leaving it behind made every rotation create one orphan
-	// map entry that was only reclaimed when something happened to validate that exact
-	// retired id; len(sessions) then grew with the number of rotations, the cap-based
-	// eviction in create() released far fewer aliases than it counted, and the registry
-	// held dead keys for the whole process lifetime.
-	if previous := session.previousID; previous != "" {
-		delete(r.sessions, previous)
-	}
-	session.previousID = session.id
-	session.previousValidUntil = now.Add(sessionRotationGrace)
-	delete(r.sessions, session.id)
-	session.id = id
-	session.rotatedAt = now
-	session.lastSeen = now
-	r.sessions[id] = session
-	r.sessions[session.previousID] = session
-	return session, nil
-}
-
 func (r *sessionRegistry) revoke(session *gatewaySession) {
 	if session == nil {
 		return
@@ -406,6 +373,13 @@ func (g *gateway) sessionStatus(w http.ResponseWriter, r *http.Request) {
 // rotateSession handles an explicit rotation request. The control plane treats a rotated id
 // as a new identity; the old id is only accepted for the grace window.
 func (g *gateway) rotateSession(w http.ResponseWriter, r *http.Request) {
+	// Explicit rotation changes the identity the control plane keys its rate budget
+	// on; bound the attempt rate per source like the other failure-sensitive routes.
+	if !g.limiter.allow(clientIP(r.RemoteAddr), time.Now()) {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "request limited", http.StatusTooManyRequests)
+		return
+	}
 	session, ok := g.validateSession(nil, r)
 	if !ok {
 		http.Error(w, "authorization required", http.StatusUnauthorized)
@@ -415,8 +389,13 @@ func (g *gateway) rotateSession(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "origin rejected", http.StatusForbidden)
 		return
 	}
-	rotated, err := g.sessions.rotate(session)
+	rotated, err := g.sessions.rotateByID(session.id)
 	if err != nil {
+		g.limiter.fail(clientIP(r.RemoteAddr), time.Now())
+		if errors.Is(err, errSessionNotLive) {
+			http.Error(w, "authorization required", http.StatusUnauthorized)
+			return
+		}
 		http.Error(w, "temporary failure", http.StatusServiceUnavailable)
 		return
 	}

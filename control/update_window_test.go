@@ -47,7 +47,10 @@ func newUpdateWindowTestFixture(t *testing.T) *updateWindowTestFixture {
 		"gedefense-ebpf":        "signed-ebpf-v2",
 		"sbom.spdx.json":        `{"spdx":"v2"}`,
 		"build-provenance.json": `{"builder":"test"}`,
-		"VERSION":               "6.4.0\n",
+		// The release signer stamps document.Envelope.Version from the compiled
+		// release identity; the staged VERSION must carry the same value so a
+		// window can never open on two conflicting release identities.
+		"VERSION": version + "\n",
 	}
 	for name, content := range artifacts {
 		if err := os.WriteFile(filepath.Join(artifactDir, name), []byte(content), 0o600); err != nil {
@@ -83,7 +86,7 @@ func newUpdateWindowTestFixture(t *testing.T) *updateWindowTestFixture {
 		artifactDir:  artifactDir,
 		manifestPath: manifestPath,
 		publicPath:   publicPath,
-		version:      "6.4.0",
+		version:      version,
 	}
 }
 
@@ -201,7 +204,7 @@ func TestUpdateWindowOpenRefusesInvalidManifest(t *testing.T) {
 		t.Fatalf("tamper manifest: %v", err)
 	}
 	status, body := fixture.call(t, fixture.api.updatesWindowOpen, fixture.windowBody(nil))
-	if status != http.StatusConflict {
+	if status != http.StatusBadRequest {
 		t.Fatalf("tampered manifest: status=%d body=%+v", status, body)
 	}
 	if fixture.engine.UpdateWindowInfo().Active {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/bits"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -217,6 +218,11 @@ func (e *XDREngine) resolveProcessPath(pid int) string {
 //  2. installation-managed executable path (/usr/bin, /usr/sbin, /usr/local/bin,
 //     /opt, /usr/lib/systemd, /usr/libexec), or
 //  3. PermitV1-style trusted parent's non-shell, non-temp verified child binary.
+//
+// bpfGuardVerifiedLoaderPathPrefixes are the packaged executable roots whose base
+// name is compared with the task name for high-risk helper loads (FIND-019).
+var bpfGuardVerifiedLoaderPathPrefixes = []string{"/usr/bin/", "/usr/sbin/", "/usr/local/bin/"}
+
 func (e *XDREngine) bpfGuardEventTolerated(event CoreBpfGuardEvent) (bool, string) {
 	if e != nil && e.selfPID > 0 && event.PID == e.selfPID {
 		return true, "own control process"
@@ -233,6 +239,22 @@ func (e *XDREngine) bpfGuardEventTolerated(event CoreBpfGuardEvent) (bool, strin
 	}
 	if path == "" || path == "unknown" || bpfGuardPathUnderAny(path, bpfGuardTempPathPrefixes) {
 		return false, ""
+	}
+	if event.Action == BpfGuardActionHelperRisk {
+		// FIND-019: a high-risk helper load is never tolerated on a broad
+		// installation path, a mutable comm or a trusted parent alone. The loader
+		// must be a known observability/build tool *and* its verified canonical
+		// executable base name must equal the task name (e.g. /usr/bin/bpftrace).
+		if _, known := bpfGuardToleratedComms[comm]; !known {
+			return false, ""
+		}
+		if !bpfGuardPathUnderAny(path, bpfGuardVerifiedLoaderPathPrefixes) {
+			return false, ""
+		}
+		if filepath.Base(path) != comm {
+			return false, ""
+		}
+		return true, "verified helper-loader binary"
 	}
 	if _, ok := bpfGuardToleratedComms[comm]; ok && bpfGuardPathUnderAny(path, bpfGuardToleratedPathPrefixes) {
 		return true, "tolerated loader comm"
@@ -259,12 +281,17 @@ func (e *XDREngine) bpfGuardEventTolerated(event CoreBpfGuardEvent) (bool, strin
 // met (>= 2 high-risk helper bits within one hour, or a load from a temporary
 // path / shell lineage), otherwise XDR.BPF_ANOMALY. No response is derived.
 func (e *XDREngine) recordBpfGuardFinding(event CoreBpfGuardEvent, now time.Time) {
-	helperBits := 0
 	aggregateMask := uint32(0)
 	if event.Action == BpfGuardActionHelperRisk {
 		aggregateMask = e.bpfGuardRememberRisk(event, now)
-		helperBits = bits.OnesCount32(aggregateMask)
+	} else if event.HelperMask != 0 {
+		// FIND-005: the producer attaches the bounded helper mask to OBSERVED and
+		// DENIED records when a high-risk helper was seen; that evidence must not
+		// be dropped just because the raw helper ids travel in the separate
+		// HELPER_RISK record.
+		aggregateMask = event.HelperMask
 	}
+	helperBits := bits.OnesCount32(aggregateMask)
 	path := titanExecProcessPath(uint32(event.PID))
 	_, parentComm := bpfGuardParentInfo(event.PID)
 	tempPath := bpfGuardPathUnderAny(path, bpfGuardTempPathPrefixes)
@@ -276,6 +303,10 @@ func (e *XDREngine) recordBpfGuardFinding(event CoreBpfGuardEvent, now time.Time
 	case event.Action == BpfGuardActionHelperRisk && helperBits >= 2:
 		rootkit = true
 		trigger = fmt.Sprintf("%d high-risk helper bits within one hour", helperBits)
+	case event.Action != BpfGuardActionHelperRisk && event.HelperMask != 0:
+		rootkit = true
+		trigger = fmt.Sprintf("kernel action %s carried high-risk helper mask %s",
+			bpfGuardActionName(event.Action), bpfGuardHelperMaskText(event.HelperMask))
 	case tempPath:
 		rootkit = true
 		trigger = "BPF loader executable is in a temporary writable path"

@@ -208,23 +208,25 @@ func maybeRotateStateEvidenceLedger(ctx context.Context, state *State, reason st
 	state.SetEvidenceStatus(ledger.Status())
 }
 
-// evidenceArchiveRetention is the hard ceiling on rotation archives. Rotation happens automatically at
-// the size budget, so without a ceiling a long-running node fills its disk with sealed history - and
-// that disk is what the live ledger, the kernel state and the recovery path need.
-const evidenceArchiveRetention = 24
-
-// pruneArchivesLocked applies the evidence ceiling. The rule itself lives in pruneCompleteArchives so
-// both ledgers - evidence and incident - follow one behaviour instead of two that drift apart.
+// pruneArchivesLocked applies the administrable retention policy (V6.4.1 AP E3).
+// The keep argument is retained for the existing caller contract/tests; when positive it
+// overrides the configured count for that one pass.
 func (l *EvidenceLedger) pruneArchivesLocked(keep int) (int, error) {
 	archiveRoot := filepath.Join(filepath.Dir(l.path), "archive")
 	protected := ""
-	// Retention only protects an archive named by a marker it can authenticate. A plaintext
-	// marker is not evidence of anything and is ignored here; the interrupted-rotation path
-	// refuses it outright.
 	if marker, err := l.readRotationMarkerLocked(); err == nil {
 		protected = marker.ArchiveID
 	}
-	return pruneCompleteArchives(archiveRoot, "evidence-", keep, protected)
+	policy := effectiveArchiveRetention()
+	if keep > 0 {
+		policy.MaxCount = keep
+	}
+	removed, err := pruneArchivesByRetention(archiveRoot, "evidence-", policy, protected)
+	if err != nil {
+		return removed, err
+	}
+	legacyRemoved := pruneLegacyArchiveLeftovers(archiveRoot, policy, protected)
+	return removed + legacyRemoved, nil
 }
 
 // pruneCompleteArchives keeps the newest archives in a root and removes the oldest complete ones.
@@ -300,7 +302,7 @@ func (l *EvidenceLedger) sealLocked(ctx context.Context, reason string) (string,
 	}
 
 	budget := l.effectiveMaxBytesLocked()
-	ledgerMeta, err := archiveRecoveryFile(ctx, l.path, filepath.Join(archiveDir, "evidence.jsonl"), budget)
+	ledgerMeta, err := archiveCompressedRecoveryFile(ctx, l.path, filepath.Join(archiveDir, "evidence.jsonl.gz"), budget)
 	if err != nil {
 		return "", "", fmt.Errorf("archive evidence ledger: %w", err)
 	}
@@ -335,10 +337,11 @@ func (l *EvidenceLedger) sealLocked(ctx context.Context, reason string) (string,
 	// Retention runs after the new archive is complete, so the ceiling counts it. A failed prune never
 	// fails the rotation: the archive is sealed and the seal is what matters; the disk report is a
 	// warning the operator can act on.
-	if removed, pruneErr := l.pruneArchivesLocked(evidenceArchiveRetention); pruneErr != nil {
+	policy := effectiveArchiveRetention()
+	if removed, pruneErr := l.pruneArchivesLocked(0); pruneErr != nil {
 		log.Printf("evidence archive retention: %v", pruneErr)
 	} else if removed > 0 {
-		log.Printf("evidence archive retention: removed %d of %d sealed archives", removed, evidenceArchiveRetention)
+		log.Printf("evidence archive retention: removed %d archive(s) (age=%dd bytes=%d count=%d)", removed, policy.MaxAgeDays, policy.MaxBytes, policy.MaxCount)
 	}
 	return archiveID, hex.EncodeToString(digest[:]), nil
 }
@@ -625,6 +628,11 @@ func finishInterruptedEvidenceRotation(path, headPath string, storage *StorageCi
 	if manifest.Version != evidenceRotationVersion || manifest.ArchiveID != marker.ArchiveID ||
 		manifest.SealedHeadHash != marker.SealedHead || manifest.SealedRecords != marker.SealedSequence {
 		return rejectEvidenceRotation("evidence rotation manifest does not describe the sealed predecessor head")
+	}
+	// V6.4.1 AP E2: verify the sealed artifact (gzip + plaintext digest) before the
+	// interrupted rotation is completed.
+	if _, _, err := verifyArchivedRecoveryFile(filepath.Dir(manifestPath), manifest.Ledger); err != nil {
+		return rejectEvidenceRotation("evidence rotation archive does not verify: %v", err)
 	}
 	// The predecessor the marker names has to be the chain that is live right now. A marker
 	// replayed after a newer rotation names a head the current checkpoint does not seal, and

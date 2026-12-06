@@ -464,10 +464,52 @@ func containsString(items []string, want string) bool {
 	return false
 }
 
+// xdrTargetInManagementAllowlist reports whether one containment target overlaps a
+// configured management allowlist entry. Matching is by address or CIDR; the
+// allowlist is authoritative for both literal IPs and networks.
+func xdrTargetInManagementAllowlist(ip net.IP, allowlist []string) bool {
+	if ip == nil {
+		return false
+	}
+	for _, raw := range allowlist {
+		entry := strings.TrimSpace(raw)
+		if entry == "" {
+			continue
+		}
+		if parsed := net.ParseIP(entry); parsed != nil {
+			if parsed.Equal(ip) {
+				return true
+			}
+			continue
+		}
+		if _, network, err := net.ParseCIDR(entry); err == nil && network != nil && network.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *XDREngine) quarantineRemote(remote string, incident XDRIncident) error {
+	if e.state == nil {
+		return fmt.Errorf("remote quarantine requires state")
+	}
+	snap := e.state.Snapshot()
+	// FIND-019: remote enforcement is only safe with a synchronized management
+	// allowlist and no operator EmergencyStop latch.
+	if !snap.AllowlistReady {
+		return fmt.Errorf("remote quarantine suppressed until the management allowlist is synchronized")
+	}
+	if snap.Release.EmergencyStop {
+		return fmt.Errorf("remote quarantine suppressed during emergency stop")
+	}
 	ip := net.ParseIP(remote)
 	if ip == nil || !isPublicIP(ip.String()) {
 		return fmt.Errorf("remote quarantine rejected invalid public IP")
+	}
+	allowlist := append([]string(nil), e.cfg.Defense.Allowlist...)
+	allowlist = append(allowlist, e.runtimeSettings().ManagementAllowlist...)
+	if xdrTargetInManagementAllowlist(ip, allowlist) {
+		return fmt.Errorf("remote quarantine rejected: target is within the immutable management allowlist")
 	}
 	target := ip.String()
 	if ip.To4() != nil {
@@ -478,7 +520,7 @@ func (e *XDREngine) quarantineRemote(remote string, incident XDRIncident) error 
 	enforced := false
 	enforcement, _ := e.state.Modes()
 	if enforcement == "enforce" {
-		if err := e.core.Add(target); err != nil {
+		if err := coreAddContainment(e.core, target); err != nil {
 			return fmt.Errorf("kernel quarantine failed: %w", err)
 		}
 		enforced = true
@@ -494,7 +536,7 @@ func (e *XDREngine) quarantineRemote(remote string, incident XDRIncident) error 
 	block, err := e.state.AddBlock(target, "XDR containment: "+strings.Join(incident.RuleIDs, ","), "xdr", containTTL, enforced, maxBlocks)
 	if err != nil {
 		if enforced {
-			if rollbackErr := e.core.Delete(target); rollbackErr != nil {
+			if rollbackErr := coreDeleteContainment(e.core, target); rollbackErr != nil {
 				var failSafeErr error
 				if e.release != nil {
 					failSafeErr = e.release.FailSafe("XDR quarantine rollback failed")
@@ -511,7 +553,7 @@ func (e *XDREngine) quarantineRemote(remote string, incident XDRIncident) error 
 		if err := persistPolicy(e.policy, e.cfg, e.state); err != nil {
 			e.state.RemoveBlockByID(block.ID)
 			if enforced {
-				if rollbackErr := e.core.Delete(target); rollbackErr != nil {
+				if rollbackErr := coreDeleteContainment(e.core, target); rollbackErr != nil {
 					var failSafeErr error
 					if e.release != nil {
 						failSafeErr = e.release.FailSafe("XDR quarantine policy rollback failed")

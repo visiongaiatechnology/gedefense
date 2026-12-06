@@ -403,3 +403,56 @@ func randomSuffix() (string, error) {
 	}
 	return hex.EncodeToString(raw), nil
 }
+
+// SecureBundlePath resolves one staged bundle child without following a symlink in any
+// component and without a lexical-only containment decision (FIND-016).
+//
+// The root and the parent directory are resolved with EvalSymlinks, the resolved parent must
+// remain inside the resolved root, and the final node must be a regular non-symlink file.
+// The caller still opens the returned path; DetectSource repeats the final Lstat and rejects a
+// changed node, which keeps the remaining race window read-only and fail-closed.
+func SecureBundlePath(root, relative string) (string, error) {
+	if root == "" || relative == "" {
+		return "", errors.New("bundle root and relative path are required")
+	}
+	resolvedRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return "", fmt.Errorf("%w: staged root: %v", ErrBundleSource, err)
+	}
+	resolvedRoot, err = filepath.Abs(resolvedRoot)
+	if err != nil {
+		return "", fmt.Errorf("%w: staged root: %v", ErrBundleSource, err)
+	}
+	rootInfo, err := os.Lstat(resolvedRoot)
+	if err != nil || !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("%w: staged root is not a real directory", ErrBundleSource)
+	}
+	candidate := filepath.Join(resolvedRoot, filepath.Clean(filepath.FromSlash(relative)))
+	parent, err := filepath.EvalSymlinks(filepath.Dir(candidate))
+	if err != nil {
+		return "", fmt.Errorf("%w: bundle parent: %v", ErrBundleSource, err)
+	}
+	resolved := filepath.Join(parent, filepath.Base(candidate))
+	if !bundlePathWithin(resolvedRoot, resolved) {
+		return "", fmt.Errorf("%w: bundle path escapes the staged directory", ErrBundleSource)
+	}
+	info, err := os.Lstat(resolved)
+	if err != nil {
+		return "", fmt.Errorf("%w: bundle path: %v", ErrBundleSource, err)
+	}
+	// A/B bundles are directories by contract (DetectSource inspects them);
+	// regular files (flat tarballs) are the other supported shape. Symlinks,
+	// FIFOs, sockets and devices are never accepted.
+	if info.Mode()&os.ModeSymlink != 0 || !(info.Mode().IsRegular() || info.IsDir()) {
+		return "", fmt.Errorf("%w: bundle path is not a regular file or directory", ErrBundleSource)
+	}
+	return resolved, nil
+}
+
+func bundlePathWithin(root, candidate string) bool {
+	relative, err := filepath.Rel(root, candidate)
+	if err != nil {
+		return false
+	}
+	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))
+}

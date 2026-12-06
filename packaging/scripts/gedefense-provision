@@ -164,7 +164,11 @@ check_mode_file() {
 # permissions make chown meaningful.
 ensure_dir() {
   local path=$1 mode=$2 owner=$3 group=$4
-  if [[ -d $path && ! -L $path ]]; then
+  if [[ -L $path ]]; then
+    problem "symlink refused: $path"
+    return 1
+  fi
+  if [[ -d $path ]]; then
     local actual
     actual=$(stat -c '%a' -- "$path")
     if [[ $actual != "${mode#0}" ]]; then
@@ -181,6 +185,10 @@ ensure_dir() {
       return
     fi
     install -d -m "$mode" -- "$path"
+    if [[ -L $path || ! -d $path ]]; then
+      problem "path did not become a real directory: $path"
+      return 1
+    fi
     changes=$((changes + 1))
   fi
   if [[ $SKIP_OWNER != 1 ]]; then
@@ -191,7 +199,7 @@ ensure_dir() {
       if (( check_only )); then
         problem "directory $path is $actual_owner:$actual_group, expected $owner:$group"
       else
-        chown "$owner:$group" -- "$path"
+        chown -h "$owner:$group" -- "$path"
         changes=$((changes + 1))
       fi
     fi
@@ -228,7 +236,7 @@ ensure_raw_key() {
       if (( ! check_only )); then
         chmod "$mode" -- "$path"
         if [[ $SKIP_OWNER != 1 ]]; then
-          chown "$owner:$group" -- "$path"
+          chown -h "$owner:$group" -- "$path"
         fi
       fi
       return
@@ -261,7 +269,7 @@ ensure_empty_regular_file() {
     if (( ! check_only )); then
       chmod "$mode" -- "$path"
       if [[ $SKIP_OWNER != 1 ]]; then
-        chown "$owner:$group" -- "$path"
+        chown -h "$owner:$group" -- "$path"
       fi
     fi
     return

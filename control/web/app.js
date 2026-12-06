@@ -48,6 +48,7 @@ import { initCellsModule } from './v61/v6-cells.js';
 import { initLockdownModule } from './v61/v6-lockdown.js';
 import { initWitnessModule } from './v61/v6-witness.js';
 import { initUpdatesModule } from './updates/updates-view.js';
+import { initComplianceModule } from './compliance.js';
 import {
   byID,
   renderProfiles,
@@ -411,6 +412,7 @@ function initialize() {
   try { initLockdownModule(); } catch (_) {}
   try { initWitnessModule(); } catch (_) {}
   try { initUpdatesModule(); } catch (_) {}
+  try { initComplianceModule(); } catch (_) {}
   try { initOverviewConnections(); } catch (_) {}
   try { initSetupWizard(); } catch (_) {}
   try { initOperationFeedback(); } catch (_) {}

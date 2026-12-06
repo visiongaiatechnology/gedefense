@@ -172,42 +172,6 @@ func validateWitnessExportDocument(document witnessExportDocument) error {
 
 // ------------------------------------------------------------------ ack store
 
-// ExportDocument returns the deterministic export for the current ledger head.
-// It reuses the last checkpoint when it still seals the current head and creates
-// one otherwise, so a GET never invents a stale export.
-func (e *WitnessEngine) ExportDocument(ctx context.Context) (witnessExportDocument, error) {
-	e.mu.Lock()
-	settings := e.settings
-	failClosed := e.failClosed
-	last := e.lastCheckpoint
-	e.mu.Unlock()
-	if !witnessModeActive(settings) {
-		return witnessExportDocument{}, errWitnessDisabled
-	}
-	if failClosed != "" {
-		return witnessExportDocument{}, errors.New(failClosed)
-	}
-	checkpoint := last
-	if checkpoint == nil || !e.checkpointSealsHead(*checkpoint) {
-		created, err := e.CheckpointNow(ctx)
-		if err != nil {
-			return witnessExportDocument{}, err
-		}
-		checkpoint = &created
-	}
-	document, err := BuildWitnessExport(*checkpoint)
-	if err != nil {
-		return witnessExportDocument{}, err
-	}
-	e.mu.Lock()
-	copy := *checkpoint
-	e.lastExport = &copy
-	e.mu.Unlock()
-	e.recordEvent("info", "witness.export_created",
-		"Air-gapped witness export created (compact form bounded to 2 KiB)")
-	return document, nil
-}
-
 // checkpointSealsHead reports whether a checkpoint still names the live head.
 func (e *WitnessEngine) checkpointSealsHead(checkpoint WitnessCheckpoint) bool {
 	if e.cfg.Ledger == nil {

@@ -99,7 +99,11 @@ pub(crate) fn valid_nonce(nonce: &str) -> bool {
 // (type, mode, owner, size) is verified on that same file descriptor before the
 // descriptor is read. The former symlink_metadata + path-based fs::read pair
 // resolved the path twice and could be swapped between check and read.
-pub(crate) fn load_secret_key(path: &str, control_gid: u32, label: &str) -> Result<Vec<u8>, BoxError> {
+pub(crate) fn load_secret_key(
+    path: &str,
+    control_gid: u32,
+    label: &str,
+) -> Result<Vec<u8>, BoxError> {
     let file = match OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
@@ -334,6 +338,12 @@ fn process_command(
         ["KERNEL_HOOK_STATUS"] => Ok(core.kernel_hooks.status()),
         ["KERNEL_HOOK_EVENTS"] => core.kernel_hooks.take_events(),
         ["KERNEL_HOOK_SET", state] => core.kernel_hooks.set_enabled_token(state),
+        // AP 6.4.1 additive io_uring prevention plumbing (no format changes):
+        // bounded trust-map sync, additive state flag and a separate status.
+        ["KERNEL_HOOK_TRUST_CLEAR"] => core.kernel_hooks.trust_clear(),
+        ["KERNEL_HOOK_TRUST_SYNC", payload] => core.kernel_hooks.trust_sync(payload),
+        ["KERNEL_HOOK_ENFORCE_SET", state] => core.kernel_hooks.enforce_set(state),
+        ["KERNEL_HOOK_TRUST_STATUS"] => Ok(core.kernel_hooks.trust_status()),
         // V6.3.0 AP-5: persistence/peripheral integrity guard.
         ["PERSIST_GUARD_STATUS"] => Ok(core.persistence.status()),
         ["PERSIST_GUARD_EVENTS"] => core.persistence.take_events(),

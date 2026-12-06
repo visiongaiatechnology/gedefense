@@ -60,13 +60,27 @@ impl BpfGuardCore {
         let ring_drops = Self::per_cpu_sum(&self.ring_drops)?;
         let dropped = ring_drops.saturating_sub(self.last_ring_drops);
         self.last_ring_drops = ring_drops;
+        let rejected_delta = self.rejected.saturating_sub(rejected_before);
         if records.is_empty() {
-            if dropped == 0 && self.rejected == 0 {
-                return Ok("empty".to_owned());
-            }
-            return Ok(format!("{dropped}|"));
+            // FIND-005: `empty` is only an *empty drain*, not "no malformed
+            // record was ever seen". The old check used the cumulative
+            // `self.rejected`, so after the first reject every later empty drain
+            // returned `"0|"` until the process restarted.
+            return Ok(empty_drain_text(dropped, rejected_delta));
         }
         Ok(format!("{dropped}|{}", records.join(",")))
+    }
+}
+
+/// Text answer of one drain that produced no decodable record: the protocol
+/// token `empty` only when neither the ring dropped records nor *this* drain
+/// rejected any. The reject side is a delta, so a previous drain's rejects can
+/// never turn every later empty poll into a `"<dropped>|"` answer.
+pub(crate) fn empty_drain_text(dropped: u64, rejected_delta: u64) -> String {
+    if dropped == 0 && rejected_delta == 0 {
+        "empty".to_owned()
+    } else {
+        format!("{dropped}|")
     }
 }
 

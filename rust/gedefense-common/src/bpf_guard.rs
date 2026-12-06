@@ -12,9 +12,30 @@
 //!   `struct bpf_insn.imm` (UAPI-stable offset 4) read **before**
 //!   `do_misc_fixups()`, aggregated into a per-program helper-risk bitmap.
 //!
-//! The guard is observe-only: it never denies, kills or changes kernel policy.
-//! The control plane maps the records onto `XDR.BPF_ANOMALY` /
-//! `XDR.BPF_ROOTKIT_HELPER` evidence.
+//! Observe mode (the default, and the only mode for a state word without the
+//! additive enforce bit) never denies, kills or changes kernel policy. AP 6.4.1
+//! adds the optional enforce bit: the kernel half then returns `-EPERM` for an
+//! untrusted loader or a loader that triggered a high-risk helper and emits the
+//! matching `DENIED` record. The control plane maps the records onto
+//! `XDR.BPF_ANOMALY` / `XDR.BPF_ROOTKIT_HELPER` evidence.
+//!
+//! # Action / helper-field contract (FIND-005)
+//!
+//! The kernel producer has exactly three record shapes; the decoder accepts
+//! exactly these and nothing else:
+//!
+//! | action | `helper_mask` | `helper_ids` |
+//! |---|---|---|
+//! | `OBSERVED` (1) | `0`, or the accumulated high-risk helper mask when the heuristic was hit | always zero |
+//! | `DENIED` (3) | `0` for an untrusted-loader deny, or the accumulated mask when the deny followed a high-risk helper | always zero |
+//! | `HELPER_RISK` (2) | non-zero subset of [`BPF_GUARD_HELPER_MASK_ALL`] | non-zero, left-packed, deduplicated risk ids |
+//!
+//! An `OBSERVED`/`DENIED` record carrying the high-risk mask is *evidence*, not
+//! a contradiction: the producers emit it for every high-risk load in both
+//! modes, and dropping it would silently discard every high-risk observation.
+//! Raw helper ids stay reserved to the `HELPER_RISK` shape, so the strict
+//! id-side validation (compact lanes, bounded id range, risk-bit mapping) is
+//! unchanged.
 //!
 //! # Wire layout (64 bytes, native endian, `#[repr(C)]`)
 //!
@@ -47,9 +68,10 @@
 //!
 //! The decoder rejects rather than repairs: any record the kernel producer
 //! cannot have emitted (length, action, zero timestamp/pid/tgid, unknown
-//! program type range, non-zero reserved byte, helper-bit/mask inconsistency,
-//! non-compact or out-of-range helper ids, half-null executable identity,
-//! missing `comm` NUL padding) decodes to `None`.
+//! program type range, non-zero reserved byte, a helper mask outside the
+//! defined bits, helper ids on a non-`HELPER_RISK` action, non-compact or
+//! out-of-range helper ids, half-null executable identity, missing `comm` NUL
+//! padding) decodes to `None`.
 
 /// Wire size of one [`BpfGuardEvent`].
 pub const BPF_GUARD_EVENT_WIRE_BYTES: usize = 64;
@@ -75,16 +97,30 @@ pub const BPF_GUARD_MAX_HELPER_ID: u16 = 1024;
 pub const BPF_GUARD_STATE_MAGIC: u8 = 0x42;
 pub const BPF_GUARD_STATE_ABI: u8 = 1;
 pub const BPF_GUARD_STATE_ARMED_SHIFT: u64 = 32;
+/// Additive AP 6.4.1 prevention bit: 0 = observe, 1 = enforce. The bit is free
+/// in the existing ABI-1 layout; an old core never sets it and an old control
+/// plane never reads it, so both sides stay wire-compatible.
+pub const BPF_GUARD_STATE_ENFORCE_SHIFT: u64 = 33;
 pub const BPF_GUARD_STATE_MAGIC_SHIFT: u64 = 40;
 pub const BPF_GUARD_STATE_ABI_SHIFT: u64 = 48;
 pub const BPF_GUARD_STATE_BYTE_MASK: u64 = 0xff;
+/// `BPF_TRUSTED_LOADERS` LRU capacity (one 16-byte inode identity -> trusted).
+pub const BPF_GUARD_TRUSTED_LOADERS_ENTRIES: u32 = 512;
+/// Map value marking one verified trusted loader inode.
+pub const BPF_GUARD_TRUSTED_LOADER: u8 = 1;
+/// Maximum `dev:ino` pairs the core accepts in one trust-sync frame (bounded
+/// request payload; the control plane chunks larger trust sets).
+pub const BPF_GUARD_TRUST_MAX_SYNC_ENTRIES: usize = 64;
 
-/// Event action: the kernel observed a BPF load/attach.
+/// Event action: the kernel observed a BPF load/attach. In enforce mode the
+/// record may carry the accumulated high-risk helper mask as evidence (the
+/// raw helper ids stay reserved to [`BPF_GUARD_ACTION_HELPER_RISK`]).
 pub const BPF_GUARD_ACTION_OBSERVED: u8 = 1;
 /// Event action: the verifier read a high-risk helper id for a loaded program.
 pub const BPF_GUARD_ACTION_HELPER_RISK: u8 = 2;
-/// Event action: reserved for a future kernel denial. The shipped guard is
-/// observe-only and never emits it; the decoder accepts it as a closed value.
+/// Event action: the kernel half denied the load (`-EPERM`) because the loader
+/// was untrusted or a high-risk helper was seen while the additive enforce bit
+/// was set. The record may also carry the accumulated helper mask.
 pub const BPF_GUARD_ACTION_DENIED: u8 = 3;
 
 // UAPI `enum bpf_cmd` values (stable, `include/uapi/linux/bpf.h`).
@@ -156,6 +192,19 @@ pub const fn bpf_guard_state_word(epoch: u32, armed: bool) -> u64 {
         | ((armed as u64) << BPF_GUARD_STATE_ARMED_SHIFT)
         | ((BPF_GUARD_STATE_MAGIC as u64) << BPF_GUARD_STATE_MAGIC_SHIFT)
         | ((BPF_GUARD_STATE_ABI as u64) << BPF_GUARD_STATE_ABI_SHIFT)
+}
+
+/// Packs the same ABI-1 word plus the additive enforce bit. Existing readers
+/// keep treating a word without the bit as observe-only.
+#[inline(always)]
+pub const fn bpf_guard_state_word_with_enforce(epoch: u32, armed: bool, enforce: bool) -> u64 {
+    bpf_guard_state_word(epoch, armed) | ((enforce as u64) << BPF_GUARD_STATE_ENFORCE_SHIFT)
+}
+
+/// True only when the guard is armed *and* the prevention bit is set.
+#[inline(always)]
+pub const fn bpf_guard_state_enforce(word: u64) -> bool {
+    bpf_guard_state_armed(word) && ((word >> BPF_GUARD_STATE_ENFORCE_SHIFT) & 1) == 1
 }
 
 /// True only for an armed, magic/ABI-valid state word. Every eBPF program calls
@@ -235,13 +284,22 @@ pub fn decode_bpf_guard_event(bytes: &[u8]) -> Option<BpfGuardEvent> {
         return None;
     }
 
-    // Producer invariants: only a HELPER_RISK record carries the helper bitmap
-    // and the raw ids; an OBSERVED/DENIED record carries neither.
+    // Producer invariants (see the module-level action/helper-field table):
+    // - HELPER_RISK requires the aggregated bitmap and at least one compact raw
+    //   risk id (the historical strict form is unchanged);
+    // - OBSERVED/DENIED may carry the accumulated helper mask as evidence, but
+    //   never raw helper ids (those are HELPER_RISK-only).
+    //
+    // The mask is deliberately *not* cross-checked against the id lanes for
+    // HELPER_RISK: the verifier runs per thread and two threads of one loader can
+    // interleave the per-TGID mask/ids updates, so a genuine record may carry an
+    // id lane whose bit the racing mask write did not see. Rejecting that shape
+    // would silently drop real helper evidence.
     if action == BPF_GUARD_ACTION_HELPER_RISK {
         if helper_mask == 0 || helper_ids[0] == 0 {
             return None;
         }
-    } else if helper_mask != 0 || helper_ids != [0u16; BPF_GUARD_HELPER_IDS_PER_EVENT] {
+    } else if helper_ids != [0u16; BPF_GUARD_HELPER_IDS_PER_EVENT] {
         return None;
     }
 
@@ -322,6 +380,24 @@ mod tests {
         }
     }
 
+    fn sample_denied() -> BpfGuardEvent {
+        BpfGuardEvent {
+            ts_ns: 987_654_321_002,
+            pid: 6000,
+            tgid: 6000,
+            uid: 0,
+            action: BPF_GUARD_ACTION_DENIED,
+            command: BPF_GUARD_COMMAND_PROG_LOAD,
+            prog_type: BPF_GUARD_PROG_TYPE_UNKNOWN,
+            reserved: 0,
+            helper_mask: 0,
+            helper_ids: [0; BPF_GUARD_HELPER_IDS_PER_EVENT],
+            exe_dev: 0,
+            exe_ino: 0,
+            comm: *b"rootkit\0\0\0\0\0\0\0\0\0",
+        }
+    }
+
     fn sample_helper_risk() -> BpfGuardEvent {
         BpfGuardEvent {
             ts_ns: 987_654_321_001,
@@ -333,12 +409,7 @@ mod tests {
             prog_type: BPF_GUARD_PROG_TYPE_KPROBE,
             reserved: 0,
             helper_mask: HELPER_BIT_PROBE_WRITE_USER | HELPER_BIT_OVERRIDE_RETURN,
-            helper_ids: [
-                HELPER_ID_PROBE_WRITE_USER,
-                HELPER_ID_OVERRIDE_RETURN,
-                0,
-                0,
-            ],
+            helper_ids: [HELPER_ID_PROBE_WRITE_USER, HELPER_ID_OVERRIDE_RETURN, 0, 0],
             exe_dev: 0,
             exe_ino: 0,
             comm: *b"rootkit\0\0\0\0\0\0\0\0\0",
@@ -385,12 +456,15 @@ mod tests {
         assert_eq!(offset_of!(BpfGuardEvent, comm), 48);
         // No implicit padding: the named fields cover every one of the 64 bytes,
         // so a stored record cannot leak uninitialised stack bytes.
-        assert_eq!(offset_of!(BpfGuardEvent, comm) + 16, BPF_GUARD_EVENT_WIRE_BYTES);
+        assert_eq!(
+            offset_of!(BpfGuardEvent, comm) + 16,
+            BPF_GUARD_EVENT_WIRE_BYTES
+        );
     }
 
     #[test]
-    fn decoders_roundtrip_both_producer_shapes() {
-        for event in [sample_observed(), sample_helper_risk()] {
+    fn decoders_roundtrip_every_producer_shape() {
+        for event in [sample_observed(), sample_denied(), sample_helper_risk()] {
             assert_eq!(decode_bpf_guard_event(&encode(&event)), Some(event));
         }
     }
@@ -399,7 +473,10 @@ mod tests {
     fn decoder_rejects_records_the_kernel_cannot_have_emitted() {
         let observed = encode(&sample_observed());
         for length in [0usize, 1, 32, 48, 63] {
-            assert!(decode_bpf_guard_event(&observed[..length]).is_none(), "{length}");
+            assert!(
+                decode_bpf_guard_event(&observed[..length]).is_none(),
+                "{length}"
+            );
         }
         let mut extra = [0u8; BPF_GUARD_EVENT_WIRE_BYTES + 1];
         extra[..BPF_GUARD_EVENT_WIRE_BYTES].copy_from_slice(&observed);
@@ -423,11 +500,18 @@ mod tests {
         bad = sample_observed();
         bad.prog_type = BPF_GUARD_PROG_TYPE_MAX + 1;
         assert!(decode_bpf_guard_event(&encode(&bad)).is_none());
-        bad = sample_observed();
-        bad.helper_mask = HELPER_BIT_PROBE_WRITE_USER;
-        assert!(decode_bpf_guard_event(&encode(&bad)).is_none());
+        // A mask outside the defined helper bits cannot be produced, even on an
+        // OBSERVED/DENIED record where a high-risk mask itself is legal.
         bad = sample_observed();
         bad.helper_mask = 1 << 7;
+        assert!(decode_bpf_guard_event(&encode(&bad)).is_none());
+        // Raw helper ids are HELPER_RISK-only: an OBSERVED/DENIED record with
+        // ids cannot have been produced.
+        bad = sample_observed();
+        bad.helper_ids = [HELPER_ID_SEND_SIGNAL, 0, 0, 0];
+        assert!(decode_bpf_guard_event(&encode(&bad)).is_none());
+        bad = sample_denied();
+        bad.helper_ids = [HELPER_ID_OVERRIDE_RETURN, 0, 0, 0];
         assert!(decode_bpf_guard_event(&encode(&bad)).is_none());
         bad = sample_observed();
         bad.exe_dev = 8;
@@ -454,6 +538,51 @@ mod tests {
         let mut risk = sample_helper_risk();
         risk.helper_ids = [7, 0, 0, 0];
         assert!(decode_bpf_guard_event(&encode(&risk)).is_none());
+    }
+
+    #[test]
+    fn decoder_accepts_the_high_risk_observed_and_denied_producer_forms() {
+        // FIND-005: the producer emits OBSERVED/DENIED records with the
+        // accumulated high-risk mask (helper ids zero) for every high-risk load,
+        // in observe and enforce mode. These are exactly the records the old
+        // decoder rejected, which silently dropped all high-risk evidence.
+        for mask in [
+            HELPER_BIT_PROBE_WRITE_USER,
+            HELPER_BIT_OVERRIDE_RETURN,
+            HELPER_BIT_SEND_SIGNAL,
+            HELPER_BIT_PROBE_WRITE_USER | HELPER_BIT_OVERRIDE_RETURN | HELPER_BIT_SEND_SIGNAL,
+        ] {
+            let mut observed = sample_observed();
+            observed.helper_mask = mask;
+            assert_eq!(
+                decode_bpf_guard_event(&encode(&observed)),
+                Some(observed),
+                "OBSERVED with mask {mask:#x}"
+            );
+
+            let mut denied = sample_denied();
+            denied.helper_mask = mask;
+            assert_eq!(
+                decode_bpf_guard_event(&encode(&denied)),
+                Some(denied),
+                "DENIED with mask {mask:#x}"
+            );
+        }
+        // A DENIED record for a pure untrusted-loader deny carries mask 0 and
+        // stays valid; so does an OBSERVED record without helper risk.
+        assert_eq!(
+            decode_bpf_guard_event(&encode(&sample_denied())),
+            Some(sample_denied())
+        );
+        assert_eq!(
+            decode_bpf_guard_event(&encode(&sample_observed())),
+            Some(sample_observed())
+        );
+        // HELPER_RISK keeps carrying mask + ids.
+        assert_eq!(
+            decode_bpf_guard_event(&encode(&sample_helper_risk())),
+            Some(sample_helper_risk())
+        );
     }
 
     #[test]
@@ -522,6 +651,32 @@ mod tests {
         assert!(!bpf_guard_state_armed(foreign));
         assert_eq!(BPF_GUARD_STATE_MAGIC, b'B');
         assert_eq!(BPF_GUARD_STATE_ABI, 1);
-        assert_eq!(BPF_GUARD_EVENT_RING_BYTES as usize / BPF_GUARD_EVENT_WIRE_BYTES, 1024);
+        assert_eq!(
+            BPF_GUARD_EVENT_RING_BYTES as usize / BPF_GUARD_EVENT_WIRE_BYTES,
+            1024
+        );
+    }
+
+    #[test]
+    fn enforce_bit_is_additive_and_old_word_stays_observe_only() {
+        let observe = bpf_guard_state_word(7, true);
+        assert!(bpf_guard_state_armed(observe));
+        assert!(!bpf_guard_state_enforce(observe));
+        let enforce = bpf_guard_state_word_with_enforce(7, true, true);
+        assert!(bpf_guard_state_armed(enforce));
+        assert!(bpf_guard_state_enforce(enforce));
+        assert_eq!((enforce >> BPF_GUARD_STATE_ENFORCE_SHIFT) & 1, 1);
+        // Disarmed wins even when the enforce bit is set.
+        assert!(!bpf_guard_state_enforce(bpf_guard_state_word_with_enforce(
+            7, false, true
+        )));
+        // Magic/ABI corruption disables both interpretations.
+        let mut foreign = enforce;
+        foreign &= !(0xff << BPF_GUARD_STATE_ABI_SHIFT);
+        foreign |= 2 << BPF_GUARD_STATE_ABI_SHIFT;
+        assert!(!bpf_guard_state_enforce(foreign));
+        assert_eq!(BPF_GUARD_TRUSTED_LOADERS_ENTRIES, 512);
+        assert_eq!(BPF_GUARD_TRUST_MAX_SYNC_ENTRIES, 64);
+        assert_eq!(BPF_GUARD_TRUSTED_LOADER, 1);
     }
 }

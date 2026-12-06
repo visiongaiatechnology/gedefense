@@ -4,8 +4,7 @@
 
 use aya_ebpf::{
     helpers::{
-        bpf_get_current_comm, bpf_get_current_pid_tgid, bpf_get_current_uid_gid,
-        bpf_ktime_get_ns,
+        bpf_get_current_comm, bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns,
     },
     maps::PerCpuArray,
 };
@@ -52,9 +51,17 @@ pub(crate) fn normalize_comm(raw: [u8; KERNEL_HOOK_COMM_BYTES]) -> [u8; KERNEL_H
     out
 }
 
-/// Emits one bounded record; exactly one event per calling program invocation.
+/// Emits one bounded audit record; exactly one event per calling program
+/// invocation.
 #[inline(always)]
 pub(crate) fn emit_event(kind: u8, detail_code: u32, detail: &[u8]) {
+    emit_event_with_action(kind, KERNEL_HOOK_ACTION_AUDIT, detail_code, detail);
+}
+
+/// Emits one bounded record with an explicit action (`AUDIT` for observations,
+/// `DENY` for an enforcement decision). The decoder accepts exactly these two.
+#[inline(always)]
+pub(crate) fn emit_event_with_action(kind: u8, action: u8, detail_code: u32, detail: &[u8]) {
     let ts_ns = unsafe { bpf_ktime_get_ns() };
     if ts_ns == 0 {
         increment_counter(&KERNEL_HOOK_READ_FAILURES);
@@ -90,7 +97,7 @@ pub(crate) fn emit_event(kind: u8, detail_code: u32, detail: &[u8]) {
         tgid,
         uid: uid_gid as u32,
         kind,
-        action: KERNEL_HOOK_ACTION_AUDIT,
+        action,
         detail_len: detail_len as u8,
         reserved: 0,
         detail_code,

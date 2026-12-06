@@ -63,8 +63,14 @@ fn tree_collection_walks_ppid_descendants_and_process_group_members() {
     let members = collect_tree(100, &table).expect("tree collection");
     let pids: Vec<i32> = members.iter().map(|entry| entry.pid).collect();
     assert!(pids.contains(&100) && pids.contains(&101) && pids.contains(&102));
-    assert!(pids.contains(&103), "process-group member missing: {pids:?}");
-    assert!(!pids.contains(&200), "unrelated process collected: {pids:?}");
+    assert!(
+        pids.contains(&103),
+        "process-group member missing: {pids:?}"
+    );
+    assert!(
+        !pids.contains(&200),
+        "unrelated process collected: {pids:?}"
+    );
     // Deepest first, root last: children are killed before their parent.
     assert_eq!(members.first().map(|entry| entry.pid), Some(102));
     assert_eq!(members.last().map(|entry| entry.pid), Some(100));
@@ -101,6 +107,7 @@ fn protection_allowlist_covers_every_documented_boundary() {
         assert!(protected_target(pid, "init", None, own), "pid {pid}");
     }
     assert!(protected_target(own, "gedefense-core", Some(core), own));
+    // FIND-003: the spoofable comm name must NEVER shield a process on its own.
     for comm in [
         "systemd",
         "systemd-journal",
@@ -111,15 +118,17 @@ fn protection_allowlist_covers_every_documented_boundary() {
         "sshd: worker",
         "gedefense-control",
         "gedefense-core",
+        "tcpdump",
     ] {
         assert!(
-            protected_target(1234, comm, Some(std::path::Path::new("/tmp/x")), own),
-            "comm {comm}"
+            !protected_target(1234, comm, Some(std::path::Path::new("/tmp/x")), own),
+            "comm {comm} must not shield an untrusted executable"
         );
     }
-    // Kernel threads and unreadable internal tasks have no exe: never killed.
-    assert!(protected_target(1234, "kworker/0:1", None, own));
-    // System executables are protected by path even with a spoofable comm.
+    // An unreadable exe on a userspace process is not protection (kernel threads
+    // are covered separately by ppid == 2 in protected_proc_entry).
+    assert!(!protected_target(1234, "kworker/0:1", None, own));
+    // Verified system executables are protected by their canonical path.
     for exe in [
         "/usr/lib/systemd/systemd-logind",
         "/usr/sbin/sshd",
@@ -133,19 +142,33 @@ fn protection_allowlist_covers_every_documented_boundary() {
         ));
     }
     // A normal untrusted executable is a legitimate target.
-    for exe in ["/tmp/payload", "/usr/bin/python3", "/var/www/uploads/shell.php"] {
+    for exe in [
+        "/tmp/payload",
+        "/usr/bin/python3",
+        "/var/www/uploads/shell.php",
+    ] {
         assert!(
             !protected_target(1234, "payload", Some(std::path::Path::new(exe)), own),
             "exe {exe}"
         );
     }
+    // A /tmp executable with a forged system comm stays a valid target.
+    assert!(!protected_target(
+        1234,
+        "sshd",
+        Some(std::path::Path::new("/tmp/sshd")),
+        own
+    ));
 }
 
 #[test]
 fn kill_tree_request_parser_is_strict() {
     let (pid, start, rule) =
         parse_kill_tree_request(&["4242", "987654", "XDR.RANSOM_ENTROPY_BURST"]).expect("valid");
-    assert_eq!((pid, start, rule.as_str()), (4242, 987_654, "XDR.RANSOM_ENTROPY_BURST"));
+    assert_eq!(
+        (pid, start, rule.as_str()),
+        (4242, 987_654, "XDR.RANSOM_ENTROPY_BURST")
+    );
     for args in [
         vec![],
         vec!["4242"],
@@ -166,7 +189,12 @@ fn group_request_parser_and_own_group_protection_are_strict() {
     let (pgid, rule) = parse_group_request(&["4242", "XDR.RANSOM_RENAME_STORM"]).expect("valid");
     assert_eq!(pgid, 4242);
     assert_eq!(rule, "XDR.RANSOM_RENAME_STORM");
-    for args in [vec![], vec!["4242"], vec!["1", "XDR.RANSOM"], vec!["0", "XDR.RANSOM"]] {
+    for args in [
+        vec![],
+        vec!["4242"],
+        vec!["1", "XDR.RANSOM"],
+        vec!["0", "XDR.RANSOM"],
+    ] {
         assert!(parse_group_request(&args).is_err(), "accepted {args:?}");
     }
     // The own process group is refused before any signal is sent.
@@ -259,7 +287,13 @@ fn protected_group_detection_covers_system_daemons_without_excluding_normal_work
         entry(2001, 2000, 2000, 12, "encryptor"),
         entry(2500, 2, 2500, 13, "kworker/0:1"),
     ];
-    assert!(group_has_protected_target(1912, &table, own, |_| None));
+    assert!(group_has_protected_target(1912, &table, own, |pid| {
+        if pid == 1912 {
+            Some(std::path::PathBuf::from("/usr/lib/systemd/systemd-udevd"))
+        } else {
+            None
+        }
+    }));
     assert!(group_has_protected_target(1, &table, own, |_| None));
     assert!(group_has_protected_target(2500, &table, own, |_| None));
     // An unreadable `exe` on a non-kernel userspace wrapper (like setuid `su`)
@@ -285,10 +319,10 @@ fn protected_group_detection_covers_system_daemons_without_excluding_normal_work
 #[test]
 fn pooled_service_worker_collection_isolates_worker_without_killing_master_or_siblings() {
     let table = vec![
-        entry(5000, 1, 5000, 10, "php-fpm"),       // master daemon (PGID leader)
-        entry(5001, 5000, 5000, 11, "php-fpm"),    // compromised worker (trigger root)
-        entry(5002, 5001, 5000, 12, "sh"),         // child shell spawned by compromised worker
-        entry(5003, 5000, 5000, 13, "php-fpm"),    // healthy sibling worker sharing PGID 5000
+        entry(5000, 1, 5000, 10, "php-fpm"), // master daemon (PGID leader)
+        entry(5001, 5000, 5000, 11, "php-fpm"), // compromised worker (trigger root)
+        entry(5002, 5001, 5000, 12, "sh"),   // child shell spawned by compromised worker
+        entry(5003, 5000, 5000, 13, "php-fpm"), // healthy sibling worker sharing PGID 5000
     ];
     assert!(entry_is_service_pool_worker(&table[1], &table));
     assert!(!entry_is_service_pool_worker(&table[0], &table));
@@ -297,7 +331,10 @@ fn pooled_service_worker_collection_isolates_worker_without_killing_master_or_si
     let pids: Vec<i32> = members.iter().map(|item| item.pid).collect();
     assert_eq!(pids, vec![5002, 5001]);
     assert!(!pids.contains(&5000), "master daemon must not be collected");
-    assert!(!pids.contains(&5003), "healthy sibling worker must not be collected");
+    assert!(
+        !pids.contains(&5003),
+        "healthy sibling worker must not be collected"
+    );
 }
 
 #[test]
@@ -305,10 +342,18 @@ fn panel_server_exe_paths_allow_immutable_server_trees_and_reject_wwwroot() {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    assert!(is_panel_server_exe_path(Path::new("/www/server/php/86/sbin/php-fpm")));
-    assert!(is_panel_server_exe_path(Path::new("/opt/plesk/php/8.3/sbin/php-fpm")));
-    assert!(!is_panel_server_exe_path(Path::new("/www/wwwroot/site/php-fpm")));
-    assert!(!is_panel_server_exe_path(Path::new("/tmp/www/server/php-fpm")));
+    assert!(is_panel_server_exe_path(Path::new(
+        "/www/server/php/86/sbin/php-fpm"
+    )));
+    assert!(is_panel_server_exe_path(Path::new(
+        "/opt/plesk/php/8.3/sbin/php-fpm"
+    )));
+    assert!(!is_panel_server_exe_path(Path::new(
+        "/www/wwwroot/site/php-fpm"
+    )));
+    assert!(!is_panel_server_exe_path(Path::new(
+        "/tmp/www/server/php-fpm"
+    )));
 
     let root = std::env::temp_dir().join(format!("vgt_panel_tree_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

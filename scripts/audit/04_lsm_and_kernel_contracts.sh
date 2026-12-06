@@ -164,6 +164,57 @@ if missing:
 PYP1
 pass 'Point 1 Titan exec-gate ABI, LSM attach gate, fail-closed status and P3 claim fix present'
 
+# Audit finding fixes (VGT-AUDIT-20261206-6410): FIND-003 (comm spoofing must not
+# grant XDR kill immunity), FIND-011 (titan mmap executable mappings must carry
+# the UNTRUSTED facts, relative/`//` paths normalized, ancestor walk starts at
+# d_parent) and FIND-018 (containment revalidates process identity/starttime).
+python3 - "$ROOT" <<'PYP1AUDITFIX'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+missing=[]
+
+def read(relative):
+    return (root/relative).read_text(encoding='utf-8')
+
+def need(component, text, anchor):
+    if anchor not in text:
+        missing.append(f'{component}: {anchor}')
+
+def forbid(component, text, anchor):
+    if anchor in text:
+        missing.append(f'{component}: forbidden anchor present: {anchor}')
+
+signals=read('rust/gedefense-core/src/process_tree/signals.rs')
+need('signals', signals, 'fn verified_root_owned_executable(exe: &Path) -> bool {')
+need('signals', signals, 'metadata.uid() != 0')
+need('signals', signals, 'metadata.mode() & 0o022 != 0')
+need('signals', signals, 'let Some(root_entry) = members.iter().find(|member| member.pid == root_pid) else {')
+need('signals', signals, 'proc_start_ticks(root_pid)? != expected_start')
+for anchor in ['comm == "systemd"', 'comm.starts_with("sshd")', 'comm.starts_with("gedefense")', 'exe.contains("/systemd")', 'exe.ends_with("/sshd")']:
+    forbid('signals', signals, anchor)
+
+titan=read('rust/gedefense-ebpf/src/titan_exec.rs')
+need('titan-exec', titan, 'fn titan_path_denied(path: &[u8]) -> bool {')
+need('titan-exec', titan, 'if index == 0 {\n        return true;')
+need('titan-exec', titan, 'rest.starts_with(UNTRUSTED_ROOT_TMP)')
+need('titan-exec', titan, 'fn titan_untrusted_file(file: &TitanFile, offsets: &TitanOffsets) -> Option<TitanUntrusted> {')
+need('titan-exec', titan, 'dentry = titan_probe(dentry, offsets.dentry_parent)?;')
+need('titan-exec', titan, 'let untrusted = match titan_untrusted_file(&file, &offsets) {')
+
+policy=read('control/xdr_kernel_hooks_policy.go')
+need('kernel-hooks-policy', policy, 'var kernelHookContainmentIdentity = kernelHookProcessIdentityMatches')
+need('kernel-hooks-policy', policy, 'func kernelHookProcessStartTicks(pid int) (uint64, error) {')
+need('kernel-hooks-policy', policy, 'func kernelHookProcessIdentityMatches(tgid int, path, comm string) bool {')
+need('kernel-hooks-policy', policy, 'if !kernelHookContainmentIdentity(event.TGID, path, event.Comm) {')
+need('kernel-hooks-policy', policy, 'startBefore, err := kernelHookProcessStartTicks(pid)')
+need('kernel-hooks-policy', policy, 'process identity changed while binding pidfd')
+
+if missing:
+    raise SystemExit('Audit-fix anchors missing (FIND-003/011/018):\n'+'\n'.join(missing))
+PYP1AUDITFIX
+pass 'Audit fixes: comm spoofing cannot shield XDR kills, titan mmap carries UNTRUSTED file facts, containment revalidates identity/starttime'
+
 # POINT 1 T7-FAIL fix (2026-11-15): modern kernels store inode ctime as split
 # `i_ctime_sec`/`i_ctime_nsec`; the core publishes the real nsec width via
 # OFFSETS[28] and keeps the legacy timespec64 pair as fallback, while the hook
@@ -234,6 +285,37 @@ if missing:
     raise SystemExit('Point 1 T7 comm/inert-policy anchors missing:\n'+'\n'.join(missing))
 PYP1COMM
 pass 'Point 1 T7 fix (b/c): raw-comm contract and enabled-only inert-policy ban present'
+
+# AP-F-01 regression (2026-12-06): security_socket_create(family, type, protocol, kern)
+# has FOUR real arguments, so the previous LSM verdict is the trailing ctx slot 4.
+# Reading slot 1 treats SOCK_STREAM/SOCK_DGRAM/SOCK_RAW as a verdict and would break
+# every socket() on a host with an active BPF-LSM. Pin the correct slot for every
+# socket_create LSM program in the eBPF crate.
+python3 - "$ROOT" <<'PYSOCKETCREATE'
+from pathlib import Path
+import re, sys
+root=Path(sys.argv[1])
+missing=[]
+for path in sorted((root/'rust'/'gedefense-ebpf'/'src').rglob('*.rs')):
+    text=path.read_text(encoding='utf-8')
+    for match in re.finditer(r'#\[lsm\(hook = "socket_create"\)\]\s*pub fn (\w+)\(ctx: LsmContext\) -> i32 \{(.*?)\n\}', text, re.S):
+        name, body = match.group(1), match.group(2)
+        # Some programs delegate to a #[inline(always)] try_ helper in the same
+        # file; in that case the helper carries the argument read.
+        delegated = 'try_' in body and 'ctx.arg(4)' in text
+        if 'ctx.arg(4)' not in body and not delegated:
+            missing.append(f'{path.name}:{name}: socket_create previous verdict must be ctx.arg(4)')
+        if re.search(r'^\s*let previous: i32 = ctx\.arg\(1\);', body, re.M):
+            missing.append(f'{path.name}:{name}: socket_create must not read type (ctx.arg(1)) as verdict')
+if not missing:
+    # The canonical socket_create caller must keep the trailing-slot contract documented.
+    cell=(root/'rust'/'gedefense-ebpf'/'src'/'cell_lsm.rs').read_text(encoding='utf-8')
+    if 'let previous: i32 = ctx.arg(4);' not in cell:
+        missing.append('cell_lsm.rs: canonical socket_create previous-verdict slot changed')
+if missing:
+    raise SystemExit('AP-F-01 socket_create LSM argument-slot regression:\n'+'\n'.join(missing))
+PYSOCKETCREATE
+pass 'AP-F-01: every socket_create LSM hook reads the trailing previous verdict (ctx.arg(4))'
 
 # POINT 2 (docs/POINT2-PARSER-CELLS.md): ephemeral "parser-ephemeral" Gaia cells.
 # Additive gate only - every pre-existing Point 1/Point 3 anchor above stays

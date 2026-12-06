@@ -43,6 +43,8 @@ const (
 	parserCellIDBytes           = 8
 	parserCellTimestampSkewSecs = 30
 	parserCellCommandCreate     = "CELL_CREATE"
+	parserCellCommandPrepare    = "CELL_PREPARE"
+	parserCellCommandStart      = "CELL_START"
 	parserCellCommandExportRead = "CELL_EXPORT_READ"
 	// Bounded resource caps handed to the helper; the helper clamps them against
 	// the package-managed profile (§4).
@@ -169,6 +171,8 @@ type ParserCellHealth struct {
 type parserCellTransport interface {
 	Capabilities() (ParserCellCapabilities, error)
 	Create(ParserCellCreateRequest) (ParserCellCreateResult, error)
+	Prepare(ParserCellCreateRequest) (ParserCellCreateResult, error)
+	Start(uuid string, generation, cgroupID uint64) error
 	List() ([]ParserCellRemote, error)
 	Freeze(uuid string, generation, cgroupID uint64) error
 	Unfreeze(uuid string, generation, cgroupID uint64) error
@@ -343,7 +347,7 @@ func parserCellRoundTrip(sock int, line []byte) (string, []int, error) {
 	fds := make([]int, 0, 1)
 	for {
 		oob := make([]byte, syscall.CmsgSpace(4))
-		n, oobn, _, _, err := syscall.Recvmsg(sock, buffer, oob, 0)
+		n, oobn, _, _, err := syscall.Recvmsg(sock, buffer, oob, syscall.MSG_CMSG_CLOEXEC)
 		if err != nil {
 			if errors.Is(err, syscall.EINTR) {
 				// The Go runtime delivers signals for asynchronous preemption; a
@@ -368,6 +372,15 @@ func parserCellRoundTrip(sock int, line []byte) (string, []int, error) {
 			if err != nil {
 				parserCellCloseFDs(fds)
 				return "", nil, err
+			}
+			// `MSG_CMSG_CLOEXEC` is the primary guard; explicitly enforce it as
+			// defense in depth for kernels that predate the flag (fail closed).
+			for _, fd := range received {
+				if _, _, fcntlErr := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), uintptr(syscall.F_SETFD), uintptr(syscall.FD_CLOEXEC)); fcntlErr != 0 {
+					parserCellCloseFDs(fds)
+					parserCellCloseFDs(received)
+					return "", nil, parserCellProtocol("received descriptor could not be marked close-on-exec")
+				}
 			}
 			fds = append(fds, received...)
 		}
@@ -477,13 +490,4 @@ func parserCellCloseFDs(fds []int) {
 			_ = syscall.Close(fd)
 		}
 	}
-}
-
-func parserCellCommandValid(command string) bool {
-	switch command {
-	case "CELL_CAPABILITIES", parserCellCommandCreate, "CELL_LIST", "CELL_FREEZE",
-		"CELL_UNFREEZE", "CELL_BURN", parserCellCommandExportRead, "CELL_HEALTH":
-		return true
-	}
-	return false
 }

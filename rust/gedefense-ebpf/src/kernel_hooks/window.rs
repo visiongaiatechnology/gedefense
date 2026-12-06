@@ -3,7 +3,9 @@
 //! `(tgid, kind)`; a suppressed invocation is intentional sampling, not a drop.
 
 use aya_ebpf::helpers::bpf_ktime_get_ns;
-use gedefense_common::KERNEL_HOOK_WINDOW_NS;
+use gedefense_common::{
+    KERNEL_HOOK_KIND_IO_URING_SUBMIT, KERNEL_HOOK_KIND_LSM_URING_CMD, KERNEL_HOOK_WINDOW_NS,
+};
 
 use super::emit::increment_counter;
 use super::{KERNEL_HOOK_READ_FAILURES, KERNEL_HOOK_WINDOWS};
@@ -26,4 +28,19 @@ pub(crate) fn window_allows(tgid: u32, kind: u8) -> bool {
     }
     let _ = KERNEL_HOOK_WINDOWS.insert(&key, &now, 0);
     true
+}
+
+/// Forgets both per-TGID sampling windows of the high-frequency kinds. Called
+/// from the FIND-004 lifecycle cleanup when the process-wide mark is dropped, so
+/// a recycled TGID cannot inherit a previous process's suppression window (which
+/// would silently sample away the first submit/uring_cmd evidence of the new
+/// process).
+#[inline(always)]
+pub(crate) fn forget_tgid(tgid: u32) {
+    if tgid == 0 {
+        return;
+    }
+    let base = (tgid as u64) << 8;
+    let _ = KERNEL_HOOK_WINDOWS.remove(&(base | KERNEL_HOOK_KIND_IO_URING_SUBMIT as u64));
+    let _ = KERNEL_HOOK_WINDOWS.remove(&(base | KERNEL_HOOK_KIND_LSM_URING_CMD as u64));
 }

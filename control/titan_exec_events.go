@@ -39,9 +39,11 @@ const (
 	titanExecDedupeBucketNS = uint64(time.Second)
 
 	// Cadences of the poll inside the existing 100 ms XDR tick (§7.4). A healthy
-	// drain runs once a second; every failure or capability fact backs off; the
-	// kernel health counters are sampled every ten seconds.
-	titanExecDrainInterval        = time.Second
+	// drain runs every 100 ms so a TITAN exec deny reaches the XDR decision window
+	// with single-digit-to-low-hundred-millisecond TTFA; every failure or
+	// capability fact backs off; the kernel health counters are sampled every ten
+	// seconds.
+	titanExecDrainInterval        = 100 * time.Millisecond
 	titanExecDrainBackoff         = 10 * time.Second
 	titanExecHealthInterval       = 10 * time.Second
 	titanExecOverflowEventSpacing = time.Minute

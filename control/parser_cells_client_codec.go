@@ -79,6 +79,12 @@ func parseParserCellCapabilitiesPayload(raw []byte) ([]string, bool, error) {
 	return nil, false, parserCellProtocol("invalid wayland capability value")
 }
 func (c *parserCellClient) Create(req ParserCellCreateRequest) (ParserCellCreateResult, error) {
+	return c.createWithCommand(parserCellCommandCreate, req)
+}
+
+// createWithCommand is shared by the legacy CELL_CREATE and the FIND-001
+// CELL_PREPARE command (same bounded payload/reply shape, different state).
+func (c *parserCellClient) createWithCommand(command string, req ParserCellCreateRequest) (ParserCellCreateResult, error) {
 	maxRSS, maxPIDs := req.MaxRSSBytes, req.MaxPIDs
 	if maxRSS <= 0 {
 		maxRSS = parserCellCreateMaxRSSBytes
@@ -86,7 +92,7 @@ func (c *parserCellClient) Create(req ParserCellCreateRequest) (ParserCellCreate
 	if maxPIDs <= 0 {
 		maxPIDs = parserCellCreateMaxPIDs
 	}
-	raw, fd, err := c.request(parserCellCommandCreate, []string{
+	raw, fd, err := c.request(command, []string{
 		"profile=" + req.Profile, "input_token=" + req.InputToken, "input_sha256=" + req.InputSHA256,
 		"input_size=" + strconv.FormatInt(req.InputSize, 10), "ttl_seconds=" + strconv.Itoa(req.TTLSeconds),
 		"max_rss_bytes=" + strconv.FormatInt(maxRSS, 10), "max_pids=" + strconv.Itoa(maxPIDs),
@@ -284,4 +290,44 @@ func (c *parserCellClient) Health() (ParserCellHealth, error) {
 		return ParserCellHealth{}, err
 	}
 	return ParserCellHealth{State: fields[0], ActiveCells: active, BurnedTotal: burned, LastError: fields[3], StartedAt: int64(started), ABI: fields[5]}, nil
+}
+
+// Prepare is the FIND-001 phase 1: create the cell cgroup, spawn PID 1 behind
+// the barrier and attach it. The parser is not forked yet.
+func (c *parserCellClient) Prepare(req ParserCellCreateRequest) (ParserCellCreateResult, error) {
+	return c.createWithCommand(parserCellCommandPrepare, req)
+}
+
+// Start is the FIND-001 phase 2: release the parser barrier after the host
+// policies were applied and require the helper's verified isolated answer.
+func (c *parserCellClient) Start(uuid string, generation, cgroupID uint64) error {
+	raw, fd, err := c.request(parserCellCommandStart, []string{
+		"uuid=" + uuid, "generation=" + strconv.FormatUint(generation, 10),
+		"cgroup_id=" + strconv.FormatUint(cgroupID, 10),
+	})
+	if err != nil {
+		return err
+	}
+	if fd >= 0 {
+		_ = syscall.Close(fd)
+		return parserCellProtocol("unexpected descriptor on a start answer")
+	}
+	fields, err := parseParserCellPayload(raw, "state")
+	if err != nil {
+		return err
+	}
+	if fields[0] != "isolated" {
+		return parserCellProtocol("helper did not attest the verified isolated state")
+	}
+	return nil
+}
+
+func parserCellCommandValid(command string) bool {
+	switch command {
+	case "CELL_CAPABILITIES", parserCellCommandCreate, parserCellCommandPrepare,
+		parserCellCommandStart, "CELL_LIST", "CELL_FREEZE", "CELL_UNFREEZE", "CELL_BURN",
+		parserCellCommandExportRead, "CELL_HEALTH":
+		return true
+	}
+	return false
 }

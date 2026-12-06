@@ -12,9 +12,12 @@
 //! - BTF-optional LSM hooks (`uring_override_creds`, `uring_sqpoll`,
 //!   `uring_cmd`) where the running kernel exposes them.
 //!
-//! The hooks are observe-only for the XDR response engine: they produce
-//! `XDR.IO_URING_ANOMALY` / `XDR.LKM_LOAD` evidence, never a kill on a single
-//! event and never an active response.
+//! The hooks are observe-only by default for the XDR response engine: they
+//! produce `XDR.IO_URING_ANOMALY` / `XDR.LKM_LOAD` evidence and never kill. AP
+//! 6.4.1 adds plumbing only: the control plane synchronizes verified worker
+//! inodes and the additive enforce bit; the kernel half then denies an
+//! untrusted/marked TGID. The core itself derives no kill; the control plane
+//! records evidence first and its containment path decides on a pidfd signal.
 //!
 //! # Attach ladder (each step is optional and honest)
 //!
@@ -36,29 +39,49 @@
 //!    module fd/name,
 //! 6. the LSM hooks are only attempted when BPF-LSM is active and the LSM BTF is
 //!    available; `lsm_extra` is the count of attached hooks,
-//! 7. the state word is armed last, so no event can be produced before the
+//! 7. the FIND-004 lifecycle tracepoints (`sched/sched_process_exit` and
+//!    `sched/sched_process_fork`) are attached independently; the exit rung is
+//!    what unlocks untrusted-mark planting (without it the kernel half would
+//!    only emit DENY evidence, never a mark that could outlive its process),
+//! 8. the state word is armed last, so no event can be produced before the
 //!    layout and the ladder are final.
+//!
+//! # FIND-004 lifecycle coupling
+//!
+//! The io_uring untrusted mark used to be a pure TGID entry: it had no exit
+//! cleanup (a recycled pid inherited a silent `-EPERM`) and no fork propagation
+//! (a child that inherited the ring fd inherited no mark). The core now derives
+//! the `child_pid`/`group_dead` offsets from the kernel's tracepoint format
+//! files, attaches both lifecycle tracepoints independently and publishes the
+//! additive [`KERNEL_HOOK_FLAG_LIFECYCLE`] flag only when the exit rung
+//! attached. A missing exit tracepoint disables mark planting (honest
+//! evidence-only degradation, logged loudly); a missing fork tracepoint only
+//! degrades child propagation (also logged). Neither case is ever reported as
+//! attached, and no mark can be planted without a cleanup path.
 
-mod layout;
 mod attach;
 mod drain;
+mod layout;
 
-use self::layout::*;
 use self::drain::*;
+use self::layout::*;
 use aya::{
-    maps::{Array as AyaArray, MapData, PerCpuArray, RingBuf},
+    maps::{Array as AyaArray, HashMap as AyaHashMap, MapData, PerCpuArray, RingBuf},
     programs::{KProbe, Lsm, TracePoint},
     Btf, Ebpf,
 };
 use gedefense_common::{
-    decode_kernel_hook_event, kernel_hook_state_word, KernelHookEvent,
-    KERNEL_HOOK_DETAIL_BYTES, KERNEL_HOOK_FLAG_DELETE_DIRECT_ARGS,
-    KERNEL_HOOK_FLAG_FINIT_DIRECT_ARGS, KERNEL_HOOK_MAX_DRAIN_PAYLOAD_BYTES,
-    KERNEL_HOOK_MAX_EVENTS_PER_DRAIN, KERNEL_HOOK_OFFSET_IO_URING_CREATE_FD,
-    KERNEL_HOOK_OFFSET_IO_URING_CREATE_FLAGS, KERNEL_HOOK_OFFSET_IO_URING_REGISTER_NR_FILES,
-    KERNEL_HOOK_OFFSET_IO_URING_REGISTER_OPCODE, KERNEL_HOOK_OFFSET_IO_URING_SUBMIT_OPCODE,
-    KERNEL_HOOK_OFFSET_MODULE_LOAD_NAME, KERNEL_HOOK_OFFSET_MODULE_LOAD_TAINTS,
-    KERNEL_HOOK_OFFSET_SLOTS,
+    decode_kernel_hook_event, exec_inode_key, kernel_hook_state_word, KernelHookEvent,
+    IO_URING_TRUSTED_INODES_ENTRIES, IO_URING_TRUST_VALUE, KERNEL_HOOK_DETAIL_BYTES,
+    KERNEL_HOOK_FLAG_DELETE_DIRECT_ARGS, KERNEL_HOOK_FLAG_ENFORCE,
+    KERNEL_HOOK_FLAG_FINIT_DIRECT_ARGS, KERNEL_HOOK_FLAG_LIFECYCLE,
+    KERNEL_HOOK_MAX_DRAIN_PAYLOAD_BYTES, KERNEL_HOOK_MAX_EVENTS_PER_DRAIN,
+    KERNEL_HOOK_OFFSET_IO_URING_CREATE_FD, KERNEL_HOOK_OFFSET_IO_URING_CREATE_FLAGS,
+    KERNEL_HOOK_OFFSET_IO_URING_REGISTER_NR_FILES, KERNEL_HOOK_OFFSET_IO_URING_REGISTER_OPCODE,
+    KERNEL_HOOK_OFFSET_IO_URING_SUBMIT_OPCODE, KERNEL_HOOK_OFFSET_MODULE_LOAD_NAME,
+    KERNEL_HOOK_OFFSET_MODULE_LOAD_TAINTS, KERNEL_HOOK_OFFSET_SCHED_EXIT_GROUP_DEAD,
+    KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID, KERNEL_HOOK_OFFSET_SLOTS,
+    KERNEL_HOOK_TRUST_MAX_SYNC_ENTRIES,
 };
 use std::{
     error::Error,
@@ -73,11 +96,7 @@ const KERNEL_HOOK_STATE_INDEX: u32 = 0;
 
 /// `tp/io_uring/*`: program name, tracefs category, tracepoint name.
 const IO_URING_TRACEPOINTS: [(&str, &str, &str); 3] = [
-    (
-        "gedefense_io_uring_create",
-        "io_uring",
-        "io_uring_create",
-    ),
+    ("gedefense_io_uring_create", "io_uring", "io_uring_create"),
     (
         "gedefense_io_uring_register",
         "io_uring",
@@ -91,8 +110,27 @@ const IO_URING_TRACEPOINTS: [(&str, &str, &str); 3] = [
 ];
 
 /// `tp/module/module_load`.
-const MODULE_TRACEPOINT: (&str, &str, &str) =
-    ("gedefense_module_load", "module", "module_load");
+const MODULE_TRACEPOINT: (&str, &str, &str) = ("gedefense_module_load", "module", "module_load");
+
+/// FIND-004 lifecycle tracepoints (program name, tracefs category, event).
+///
+/// Both are attached independently of each other and of every other rung. The
+/// exit rung is required to plant untrusted marks (cleanup path); the fork rung
+/// propagates a mark to forked children. `sched/sched_process_exit` and
+/// `sched/sched_process_fork` exist on every modern kernel, so a failure here
+/// means the BPF object/program is unavailable, not a layout limitation.
+const LIFECYCLE_TRACEPOINTS: [(&str, &str, &str); 2] = [
+    (
+        "gedefense_sched_process_exit",
+        "sched",
+        "sched_process_exit",
+    ),
+    (
+        "gedefense_sched_process_fork",
+        "sched",
+        "sched_process_fork",
+    ),
+];
 
 /// One module-syscall kprobe: program name, upstream symbol base name and the
 /// state flag that records a direct-argument attach tier.
@@ -121,10 +159,15 @@ const MODULE_KPROBES: [ModuleProbe; 3] = [
 ];
 
 /// BTF-optional LSM hooks: program name, kernel hook name.
-const LSM_HOOKS: [(&str, &str); 3] = [
+const LSM_HOOKS: [(&str, &str); 6] = [
     ("gedefense_lsm_uring_override_creds", "uring_override_creds"),
     ("gedefense_lsm_uring_sqpoll", "uring_sqpoll"),
     ("gedefense_lsm_uring_cmd", "uring_cmd"),
+    // Follow-up hooks: a marked untrusted ring creator is denied file, socket
+    // and exec operations until the control plane contains it.
+    ("gedefense_lsm_io_uring_file_open", "file_open"),
+    ("gedefense_lsm_io_uring_socket_create", "socket_create"),
+    ("gedefense_lsm_io_uring_bprm_check", "bprm_check_security"),
 ];
 
 /// Tracefs event roots, newest mount point first (`tracefs` may be mounted at
@@ -142,7 +185,6 @@ const MAX_KALLSYMS_LINES: usize = 1_500_000;
 /// Upper bound on the symbol candidates tried per kprobe.
 const MAX_KPROBE_SYMBOL_CANDIDATES: usize = 6;
 
-
 /// Core-side owner of the io_uring/LKM hook maps/ring.
 pub(crate) struct KernelHooksCore {
     events: RingBuf<MapData>,
@@ -158,11 +200,21 @@ pub(crate) struct KernelHooksCore {
     epoch: u64,
     /// Producer flags published in the state word (kprobe attach tiers).
     flags: u8,
+    /// Verified worker inodes accepted by the io_uring LSM hooks.
+    trusted_inodes: AyaHashMap<MapData, [u8; 16], u8>,
+    /// Number of inodes currently present in `trusted_inodes`.
+    trust_entries: u64,
+    /// Additive prevention bit; false (observe) unless the control plane opts in.
+    enforce: bool,
     enabled: bool,
     io_uring_attached: bool,
     module_trace_attached: bool,
     kprobes_attached: u8,
     lsm_attached: u8,
+    /// FIND-004: the exit-cleanup rung attached (required for mark planting).
+    lifecycle_exit_attached: bool,
+    /// FIND-004: the fork-propagation rung attached (child mark propagation).
+    lifecycle_fork_attached: bool,
     rejected: u64,
     last_ring_drops: u64,
     /// Last observed kernel-side payload read-failure count (drain telemetry).
@@ -212,6 +264,10 @@ impl KernelHooksCore {
             ebpf.take_map(&crate::chameleon::map_name("KERNEL_HOOK_RING_CREATES"))
                 .ok_or("KERNEL_HOOK_RING_CREATES missing")?,
         )?;
+        let trusted_inodes = AyaHashMap::try_from(
+            ebpf.take_map(&crate::chameleon::map_name("IO_URING_TRUSTED_INODES"))
+                .ok_or("IO_URING_TRUSTED_INODES missing")?,
+        )?;
 
         let mut core = Self {
             events,
@@ -224,11 +280,16 @@ impl KernelHooksCore {
             ring_creates,
             epoch: random_epoch(),
             flags: 0,
+            trusted_inodes,
+            trust_entries: 0,
+            enforce: false,
             enabled: false,
             io_uring_attached: false,
             module_trace_attached: false,
             kprobes_attached: 0,
             lsm_attached: 0,
+            lifecycle_exit_attached: false,
+            lifecycle_fork_attached: false,
             rejected: 0,
             last_ring_drops: 0,
             last_read_failures: 0,
@@ -237,17 +298,23 @@ impl KernelHooksCore {
         core.attach_module_tracepoint(ebpf);
         core.attach_module_kprobes(ebpf);
         core.attach_lsm_hooks(ebpf, btf, bpf_lsm_active);
+        // FIND-004: the lifecycle coupling runs after the kprobe rung because it
+        // contributes the additive state flag; a missing rung degrades honestly
+        // (no mark planting without the exit cleanup, logged).
+        core.attach_lifecycle_tracepoints(ebpf);
         // Publish the layout after the ladder so the kprobe tier flags are final,
         // then arm: no event can be produced with a half-derived layout.
         core.publish_layout(&derive_layout())?;
         core.set_armed(true)?;
         eprintln!(
-            "GeDefense io_uring/LKM hooks: enabled={} io_uring={} module_trace={} kprobes={} lsm_extra={} flags={:#04x}",
+            "GeDefense io_uring/LKM hooks: enabled={} io_uring={} module_trace={} kprobes={} lsm_extra={} lifecycle_exit={} lifecycle_fork={} flags={:#04x}",
             core.enabled,
             core.io_uring_attached,
             core.module_trace_attached,
             core.kprobes_attached,
             core.lsm_attached,
+            core.lifecycle_exit_attached,
+            core.lifecycle_fork_attached,
             core.flags
         );
         Ok(core)
@@ -323,7 +390,121 @@ impl KernelHooksCore {
         }
         Ok(format!("{dropped}|{}", records.join(",")))
     }
+}
 
+impl KernelHooksCore {
+    /// `KERNEL_HOOK_TRUST_CLEAR` removes every verified worker inode.
+    pub(crate) fn trust_clear(&mut self) -> Result<String, BoxError> {
+        let keys: Vec<[u8; 16]> = self
+            .trusted_inodes
+            .keys()
+            .filter_map(Result::ok)
+            .take(IO_URING_TRUSTED_INODES_ENTRIES as usize)
+            .collect();
+        for key in keys {
+            let _ = self.trusted_inodes.remove(&key);
+        }
+        self.trust_entries = 0;
+        Ok("cleared".to_owned())
+    }
+
+    /// `KERNEL_HOOK_TRUST_SYNC <dev8:ino16,...>` adds up to
+    /// [`KERNEL_HOOK_TRUST_MAX_SYNC_ENTRIES`] verified inode identities. The
+    /// control plane clears first and chunks larger sets.
+    pub(crate) fn trust_sync(&mut self, payload: &str) -> Result<String, BoxError> {
+        let keys = parse_trust_pairs(payload, KERNEL_HOOK_TRUST_MAX_SYNC_ENTRIES)?;
+        for key in keys {
+            self.trusted_inodes.insert(&key, &IO_URING_TRUST_VALUE, 0)?;
+        }
+        self.trust_entries = self
+            .trusted_inodes
+            .keys()
+            .filter_map(Result::ok)
+            .take(IO_URING_TRUSTED_INODES_ENTRIES as usize)
+            .count() as u64;
+        Ok(format!("synced:{}", self.trust_entries))
+    }
+
+    /// `KERNEL_HOOK_ENFORCE_SET <0|1>` -> `observe` / `enforce`.
+    pub(crate) fn enforce_set(&mut self, token: &str) -> Result<String, BoxError> {
+        let enforce = match token {
+            "0" => false,
+            "1" => true,
+            _ => return Err("KERNEL_HOOK_ENFORCE_SET accepts 0 or 1".into()),
+        };
+        self.enforce = enforce;
+        let armed = self.enabled;
+        self.set_armed(armed)?;
+        Ok(if enforce { "enforce" } else { "observe" }.to_owned())
+    }
+
+    /// `KERNEL_HOOK_TRUST_STATUS` -> bounded `enforce=<0|1>:trusted=<n>:epoch=<hex>`.
+    pub(crate) fn trust_status(&self) -> String {
+        format!(
+            "enforce={}:trusted={}:epoch={}",
+            u8::from(self.enforce),
+            self.trust_entries,
+            self.epoch()
+        )
+    }
+}
+
+/// Strict `dev8:ino16` pair parser shared by the io_uring trust commands.
+pub(super) fn parse_trust_pairs(payload: &str, limit: usize) -> Result<Vec<[u8; 16]>, BoxError> {
+    if payload.is_empty() || payload.len() > limit.saturating_mul(26) || payload.contains(' ') {
+        return Err("trust sync payload is empty, oversized or contains whitespace".into());
+    }
+    let mut keys = Vec::with_capacity(limit.min(64));
+    for token in payload.split(',') {
+        if keys.len() >= limit {
+            return Err(format!("trust sync exceeds {limit} entries").into());
+        }
+        let (dev_hex, ino_hex) = token
+            .split_once(':')
+            .ok_or("trust sync entry is not dev:ino")?;
+        if dev_hex.len() != 8 || ino_hex.len() != 16 {
+            return Err("trust sync entry has a non-canonical dev/ino width".into());
+        }
+        let dev =
+            u32::from_str_radix(dev_hex, 16).map_err(|_| "trust sync entry has a non-hex dev")?;
+        let ino =
+            u64::from_str_radix(ino_hex, 16).map_err(|_| "trust sync entry has a non-hex ino")?;
+        if dev == 0 || ino == 0 {
+            return Err("trust sync entry has a zero dev/ino".into());
+        }
+        keys.push(exec_inode_key(dev, ino));
+    }
+    Ok(keys)
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use super::*;
+
+    #[test]
+    fn trust_pair_parser_is_strict_and_bounded() {
+        let key = parse_trust_pairs("00000008:0000000000001234", 8).expect("valid pair");
+        assert_eq!(key.len(), 1);
+        assert_eq!(key[0], exec_inode_key(8, 0x1234));
+        for invalid in [
+            "",
+            " 00000008:0000000000001234",
+            "0000008:0000000000001234",
+            "00000008:000000000000123",
+            "00000000:0000000000001234",
+            "00000008:0000000000000000",
+            "00000008:zzzzzzzzzzzzzzzz",
+            "00000008:0000000000001234 ",
+        ] {
+            assert!(
+                parse_trust_pairs(invalid, 8).is_err(),
+                "accepted {invalid:?}"
+            );
+        }
+        let two = "00000008:0000000000001234,00000009:0000000000005678";
+        assert_eq!(parse_trust_pairs(two, 8).expect("two pairs").len(), 2);
+        assert!(parse_trust_pairs(two, 1).is_err());
+    }
 }
 
 #[cfg(test)]

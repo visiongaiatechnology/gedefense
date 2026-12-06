@@ -127,6 +127,32 @@ func validateUpdateWindowPath(raw string, wantDirectory bool) (string, error) {
 	return canonical, nil
 }
 
+// verifiedUpdateWindowVersion returns the release identity from the authenticated
+// signed manifest envelope (not from a caller-writable VERSION file). The VERSION
+// file is still cross-checked so a bundle whose manifest and payload disagree is
+// rejected before a window opens (FIND-008).
+func verifiedUpdateWindowVersion(engine *XDREngine, manifestPath, artifactDir string) (string, error) {
+	if engine == nil {
+		return "", errUpdateWindowVersion
+	}
+	document, err := engine.verifySignedReleaseManifest(manifestPath, "", artifactDir)
+	if err != nil {
+		return "", errUpdateWindowVersion
+	}
+	version := strings.TrimSpace(document.Envelope.Version)
+	if version == "" || len(version) > updateWindowVersionMaxBytes || strings.ContainsAny(version, "\x00\r\n\t ") {
+		return "", errUpdateWindowVersion
+	}
+	if _, err := updater.ParseVersion(version); err != nil {
+		return "", errUpdateWindowVersion
+	}
+	fileVersion, err := readUpdateWindowVersion(artifactDir)
+	if err != nil || fileVersion != version {
+		return "", errUpdateWindowVersion
+	}
+	return version, nil
+}
+
 // readUpdateWindowVersion reads the bounded release VERSION from the verified
 // staged release root.
 func readUpdateWindowVersion(artifactDir string) (string, error) {
@@ -230,13 +256,38 @@ func (s *APIServer) updatesWindowOpen(w http.ResponseWriter, r *http.Request) {
 		writePublicError(w, http.StatusBadRequest, "update window artifact path rejected")
 		return
 	}
-	version, err := readUpdateWindowVersion(artifactDir)
+	// FIND-008: bind the window to the staged A/B artifact directory the worker
+	// verified. The canonical worker always opens the manifest inside that
+	// directory; accepting an unrelated manifest would decouple the window from
+	// the bundle the worker job is about to install.
+	if !updateWindowManifestBoundToArtifact(manifestPath, artifactDir) {
+		writePublicError(w, http.StatusBadRequest, "update window manifest is not bound to the staged artifact directory")
+		return
+	}
+	version, err := verifiedUpdateWindowVersion(s.xdr, manifestPath, artifactDir)
 	if err != nil {
 		writePublicError(w, http.StatusBadRequest, "update window release version unavailable")
 		return
 	}
 	if requested := strings.TrimSpace(request.Version); requested != "" && requested != version {
 		writePublicError(w, http.StatusBadRequest, "update window release version mismatch")
+		return
+	}
+	// FIND-008: an update window may only name a strictly newer release than the
+	// installed slot. Re-opening a window for the current (or an older) version is
+	// a replay/downgrade path, not a migration.
+	if installedRaw, installedErr := activeSlotVersion(); installedErr == nil {
+		allowed, versionErr := updateWindowVersionIsUpgrade(version, installedRaw)
+		if versionErr != nil {
+			writePublicError(w, http.StatusBadRequest, "update window release version is invalid")
+			return
+		}
+		if !allowed {
+			writePublicError(w, http.StatusConflict, "update window requires a strictly newer release version")
+			return
+		}
+	} else if _, parseErr := updater.ParseVersion(version); parseErr != nil {
+		writePublicError(w, http.StatusBadRequest, "update window release version is invalid")
 		return
 	}
 	ttlSeconds := request.TTLSeconds
@@ -357,4 +408,29 @@ func parseUpdateWindowTTL(raw string) (int64, error) {
 		return 0, errUpdateWindowRefused
 	}
 	return value, nil
+}
+
+// updateWindowVersionIsUpgrade enforces FIND-008 version monotonicity: a window may
+// only target a strictly newer release than the installed active slot. An unknown
+// installed version (no slot yet) permits the first install.
+func updateWindowVersionIsUpgrade(candidate, installed string) (bool, error) {
+	candidateVersion, err := updater.ParseVersion(strings.TrimSpace(candidate))
+	if err != nil {
+		return false, err
+	}
+	installed = strings.TrimSpace(installed)
+	if installed == "" {
+		return true, nil
+	}
+	installedVersion, err := updater.ParseVersion(installed)
+	if err != nil {
+		return false, err
+	}
+	return candidateVersion.Compare(installedVersion) > 0, nil
+}
+
+// updateWindowManifestBoundToArtifact binds a window to the staged A/B bundle: the
+// manifest must live directly inside the artifact directory the worker verified.
+func updateWindowManifestBoundToArtifact(manifestPath, artifactDir string) bool {
+	return filepath.Dir(filepath.Clean(manifestPath)) == filepath.Clean(artifactDir)
 }

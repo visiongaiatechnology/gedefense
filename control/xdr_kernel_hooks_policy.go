@@ -7,14 +7,16 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
 const (
 	// kernelHooksStatusInterval is the status cadence (capability + ladder).
 	kernelHooksStatusInterval = 5 * time.Second
-	// kernelHooksDrainInterval is the ring drain cadence.
-	kernelHooksDrainInterval = time.Second
+	// kernelHooksDrainInterval is the ring drain cadence: 100 ms so an io_uring
+	// deny reaches the XDR decision window inside the TTFA budget (status stays 5 s).
+	kernelHooksDrainInterval = 100 * time.Millisecond
 	// kernelHooksDedupeTTL bounds the record dedupe window.
 	kernelHooksDedupeTTL = 5 * time.Minute
 	// kernelHooksSeenLimit bounds the dedupe bookkeeping map.
@@ -318,4 +320,240 @@ func kernelHooksBoundedText(text string, max int) string {
 		text = text[:max]
 	}
 	return text
+}
+
+// ---------------------------------------------------------------------------
+// AP 6.4.1 (F3): io_uring selective prevention. The eBPF half denies untrusted
+// ring/hook users in enforce mode and marks their TGIDs; this side synchronizes
+// the verified worker trust map and performs the evidence-first containment kill
+// (pidfd SIGKILL) only for a drop-root/shell/deleted lineage and only in
+// enforce mode. Observe mode never kills.
+// ---------------------------------------------------------------------------
+
+// kernelHooksContainmentTTL bounds how often one TGID is contained.
+const kernelHooksContainmentTTL = 10 * time.Minute
+
+// kernelHookPidfdKill is the injectable containment syscall seam (tests replace
+// it with a fake; production uses the real pidfd path).
+var kernelHookPidfdKill = killProcessPidfd
+
+// kernelHookContainmentIdentity is the injectable identity-revalidation seam for
+// the io_uring containment (tests replace it; production reads `/proc`).
+var kernelHookContainmentIdentity = kernelHookProcessIdentityMatches
+
+// kernelHookProcessStartTicks reads field 22 (`starttime`) from
+// `/proc/<pid>/stat`. The parser splits after the last ')' because the comm is
+// user-controlled and may contain spaces or parentheses.
+func kernelHookProcessStartTicks(pid int) (uint64, error) {
+	if pid <= 1 {
+		return 0, errors.New("invalid pid")
+	}
+	raw, err := kernelHookReadBounded(fmt.Sprintf("/proc/%d/stat", pid), kernelHooksProcReadBytes)
+	if err != nil {
+		return 0, err
+	}
+	text := string(raw)
+	close := strings.LastIndexByte(text, ')')
+	if close < 0 || close+2 >= len(text) {
+		return 0, errors.New("malformed stat")
+	}
+	fields := strings.Fields(text[close+2:])
+	// state is index 0 after comm; starttime is index 19.
+	if len(fields) < 20 {
+		return 0, errors.New("short stat")
+	}
+	value, err := strconv.ParseUint(fields[19], 10, 64)
+	if err != nil || value == 0 {
+		return 0, errors.New("invalid starttime")
+	}
+	return value, nil
+}
+
+// kernelHookProcessIdentityMatches revalidates the event's executable path and
+// comm against the current `/proc/<tgid>` before a containment kill. A stale
+// event whose PID was reused must never kill the unrelated new process. When the
+// identity cannot be read the caller must fail closed (skip the kill).
+func kernelHookProcessIdentityMatches(tgid int, path, comm string) bool {
+	if tgid <= 1 {
+		return false
+	}
+	currentPath, _ := kernelHookProcessEvidence(tgid)
+	if currentPath == "unknown" {
+		return false
+	}
+	if path != "" && path != "unknown" && currentPath != path {
+		return false
+	}
+	raw, err := kernelHookReadBounded(fmt.Sprintf("/proc/%d/comm", tgid), 64)
+	if err != nil {
+		return false
+	}
+	currentComm := strings.TrimSpace(string(raw))
+	if currentComm == "" || strings.TrimSpace(comm) == "" {
+		return false
+	}
+	return currentComm == strings.TrimSpace(comm)
+}
+
+// x86_64 syscall numbers from include/uapi/asm-generic/unistd.h. This project
+// targets x86_64 only (the same assumption as the shipped eBPF object).
+const (
+	sysPidfdOpen       = 434
+	sysPidfdSendSignal = 424
+)
+
+// killProcessPidfd terminates one process through a pidfd: the kernel binds the
+// signal to the process identity atomically, so a recycled PID can never be hit.
+// EINTR is retried once; every other error is returned to the caller.
+func killProcessPidfd(pid int) error {
+	if pid <= 1 {
+		return errors.New("refusing to contain pid <= 1")
+	}
+	// FIND-018: bind the signal to the observed process identity, not only to the
+	// numeric PID. The starttime is checked across pidfd_open; a reused PID or a
+	// process that exited between the event and the response is refused.
+	startBefore, err := kernelHookProcessStartTicks(pid)
+	if err != nil {
+		return fmt.Errorf("pidfd_open(%d): process identity unavailable: %w", pid, err)
+	}
+	fd, _, errno := syscall.Syscall(sysPidfdOpen, uintptr(pid), 0, 0)
+	if errno != 0 {
+		if errno == syscall.EINTR {
+			fd, _, errno = syscall.Syscall(sysPidfdOpen, uintptr(pid), 0, 0)
+		}
+		if errno != 0 {
+			return fmt.Errorf("pidfd_open(%d): %w", pid, errno)
+		}
+	}
+	defer func() { _ = syscall.Close(int(fd)) }()
+	startAfter, afterErr := kernelHookProcessStartTicks(pid)
+	if afterErr != nil || startAfter != startBefore {
+		return fmt.Errorf("pidfd_open(%d): process identity changed while binding pidfd", pid)
+	}
+	sig := uintptr(syscall.SIGKILL)
+	_, _, errno = syscall.Syscall6(sysPidfdSendSignal, fd, sig, 0, 0, 0, 0)
+	if errno == syscall.EINTR {
+		_, _, errno = syscall.Syscall6(sysPidfdSendSignal, fd, sig, 0, 0, 0, 0)
+	}
+	if errno != 0 {
+		return fmt.Errorf("pidfd_send_signal(%d): %w", pid, errno)
+	}
+	return nil
+}
+
+// kernelHookContainmentLineage reports whether one denied io_uring process is
+// eligible for containment. Only a writable-drop-root executable, a deleted
+// executable or a shell lineage qualifies; a trusted/installation-managed
+// process is never killed by the control plane.
+func kernelHookContainmentLineage(comm, path, parentComm string, deleted bool) (bool, string) {
+	return kernelHookIoUringUnusual(comm, path, parentComm, deleted)
+}
+
+// kernelHooksDenyWindow bounds evidence creation for repeated kernel DENY
+// records of one TGID; the first deny is evidence-first, later denies are the
+// same incident (the process is contained within the 100 ms drain).
+const kernelHooksDenyWindow = 10 * time.Minute
+
+// claimKernelHookDenyWindow rate-limits evidence for deny records per TGID.
+func (e *XDREngine) claimKernelHookDenyWindow(tgid int, now time.Time) bool {
+	if e == nil || tgid <= 1 {
+		return false
+	}
+	key := fmt.Sprintf("deny-window:%d", tgid)
+	e.kernelHooksMu.Lock()
+	defer e.kernelHooksMu.Unlock()
+	if e.kernelHooksSeen == nil {
+		e.kernelHooksSeen = make(map[string]time.Time)
+	}
+	if until, exists := e.kernelHooksSeen[key]; exists && now.Before(until) {
+		return false
+	}
+	e.kernelHooksSeen[key] = now.Add(kernelHooksDenyWindow)
+	return true
+}
+
+// claimKernelHookContainment deduplicates containment per TGID.
+func (e *XDREngine) claimKernelHookContainment(tgid int, now time.Time) bool {
+	if e == nil || tgid <= 1 {
+		return false
+	}
+	key := fmt.Sprintf("contain:%d", tgid)
+	e.kernelHooksMu.Lock()
+	defer e.kernelHooksMu.Unlock()
+	if e.kernelHooksSeen == nil {
+		e.kernelHooksSeen = make(map[string]time.Time)
+	}
+	if until, exists := e.kernelHooksSeen[key]; exists && now.Before(until) {
+		return false
+	}
+	e.kernelHooksSeen[key] = now.Add(kernelHooksContainmentTTL)
+	return true
+}
+
+// containKernelHookIoUring performs the evidence-first containment response for
+// one kernel DENY record. `enforce` is the already-evaluated prevention gate; the
+// caller has written the evidence record before invoking this function.
+func (e *XDREngine) containKernelHookIoUring(
+	event CoreKernelHookEvent, path, parentComm string, deleted bool, trigger string,
+	now time.Time, enforce bool,
+) {
+	if e == nil || !enforce || event.TGID <= 1 {
+		return
+	}
+	if e.selfPID > 0 && event.TGID == e.selfPID {
+		return
+	}
+	if e.core != nil && event.TGID == e.core.CorePID() {
+		return
+	}
+	eligible, reason := kernelHookContainmentLineage(event.Comm, path, parentComm, deleted)
+	if !eligible {
+		return
+	}
+	// FIND-018: a bounded kernel event can be up to one drain interval old. Only
+	// contain the process when its current executable/comm identity still matches
+	// the event; a reused PID must never hit an unrelated process.
+	if !kernelHookContainmentIdentity(event.TGID, path, event.Comm) {
+		if e.state != nil {
+			e.state.AddEvent(Event{Time: now, Severity: "medium", Kind: "xdr.io_uring_containment_skipped", Source: "kernel",
+				Message: fmt.Sprintf("io_uring containment skipped: identity of tgid=%d no longer matches the kernel event (comm=%s path=%s)", event.TGID, event.Comm, path),
+				Target:  fmt.Sprintf("pid:%d", event.TGID)})
+		}
+		return
+	}
+	if !e.claimKernelHookContainment(event.TGID, now) {
+		return
+	}
+	if err := kernelHookPidfdKill(event.TGID); err != nil {
+		if e.state != nil {
+			e.state.AddEvent(Event{Time: now, Severity: "high", Kind: "xdr.io_uring_containment_failed", Source: "kernel",
+				Message: fmt.Sprintf("io_uring enforce containment failed: pid=%d tgid=%d comm=%s trigger=%s (%s)",
+					event.PID, event.TGID, event.Comm, trigger, err.Error()),
+				Target: fmt.Sprintf("pid:%d", event.TGID)})
+		}
+		return
+	}
+	if e.state != nil {
+		e.state.AddEvent(Event{Time: now, Severity: "critical", Kind: "xdr.io_uring_contained", Source: "kernel",
+			Message: fmt.Sprintf("io_uring enforce containment: killed pid=%d tgid=%d comm=%s lineage=%s trigger=%s (evidence recorded first)",
+				event.PID, event.TGID, event.Comm, reason, trigger),
+			Target: fmt.Sprintf("pid:%d", event.TGID)})
+	}
+}
+
+// reportKernelPreventionSyncError records a trust-sync failure as a degraded
+// reason; the next successful sync clears only this prefix.
+func (e *XDREngine) reportKernelPreventionSyncError(err error) {
+	if e == nil {
+		return
+	}
+	e.kernelHooksMu.Lock()
+	defer e.kernelHooksMu.Unlock()
+	if err == nil {
+		if strings.HasPrefix(e.kernelHooksStatusErr, "prevention trust sync failed:") {
+			e.kernelHooksStatusErr = ""
+		}
+		return
+	}
+	e.kernelHooksStatusErr = "prevention trust sync failed: " + boundedStyxText(err)
 }

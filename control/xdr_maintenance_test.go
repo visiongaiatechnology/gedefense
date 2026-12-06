@@ -129,6 +129,7 @@ func TestVerifiedMaintenanceChainShebangInterpreterContract(t *testing.T) {
 		maintenanceProcFixture(700, 1, "python3", 0, "/usr/bin/python3.12"),
 	}
 	scriptExec[0].ScriptVerified = true
+	scriptExec[0].CgroupUnit = "apt-daily.service"
 	if _, ok := verifiedMaintenanceChainIn(700, scriptExec); !ok {
 		t.Fatal("a verified shebang maintenance interpreter was not exempted")
 	}
@@ -152,8 +153,18 @@ func TestVerifiedMaintenanceChainRequiresTrustedInterpreterExe(t *testing.T) {
 		maintenanceProcFixture(710, 1, "python3", 0, "/usr/bin/python3.12"),
 	}
 	trusted[0].ScriptVerified = true
+	trusted[0].CgroupUnit = "apt-daily.service"
 	if _, ok := verifiedMaintenanceChainIn(710, trusted); !ok {
 		t.Fatal("a verified shebang script with a trusted interpreter exe was not exempted")
+	}
+	// FIND-012: a spoofed script outside a packaged maintenance unit is rejected
+	// even when the interpreter exe itself looks trusted.
+	outsideUnit := []maintenanceProc{
+		maintenanceProcFixture(716, 1, "python3", 0, "/usr/bin/python3.12"),
+	}
+	outsideUnit[0].ScriptVerified = true
+	if _, ok := verifiedMaintenanceChainIn(716, outsideUnit); ok {
+		t.Fatal("a script-verified interpreter outside a maintenance unit was exempted")
 	}
 	for index, exe := range []string{"/tmp/python3", "", "/usr/bin/python3.12 (deleted)", "bin/python3"} {
 		shape := []maintenanceProc{

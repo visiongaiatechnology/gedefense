@@ -67,7 +67,11 @@ func NewStorageCipher(keyPath, nodeName string) (*StorageCipher, error) {
 	if strings.TrimSpace(nodeName) == "" {
 		nodeName = "unnamed-node"
 	}
-	return &StorageCipher{rootKey: append([]byte(nil), raw...), nodeName: nodeName}, nil
+	// FIND-023: the file image is copied into the cipher; drop the temporary slice
+	// before it can survive until the next GC cycle.
+	cipher := &StorageCipher{rootKey: append([]byte(nil), raw...), nodeName: nodeName}
+	clear(raw)
+	return cipher, nil
 }
 
 // storageAAD binds an envelope to its schema, node, purpose, path and sequence.

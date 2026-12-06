@@ -86,6 +86,7 @@ readonly REQUIRED_FILES=(
   packaging/systemd/gedefense-updater.path
   packaging/scripts/gedefense-provision
   packaging/scripts/gedefense-aide-canary-exclusion
+  packaging/scripts/gedefense-access-secret-copy
   control/cmd/gedefense-updater/main.go
   scripts/build-offline-update-bundle.sh
   packaging/templates/parser-profiles.conf
@@ -101,6 +102,26 @@ done
 # --- Phase 1: static package contract ---------------------------------------
 access_unit="${SOURCE_ROOT}/packaging/systemd/gedefense-access.service.in"
 assert_contains "$access_unit" 'User=gedefense-access' "access unit must run as the separated gateway account"
+assert_contains "$access_unit" 'gedefense-access-secret-copy' "access unit must use the nofollow root credential helper"
+if grep -Eq 'install -o gedefense-access .*dashboard\\.token' "$access_unit"; then
+  fail "access unit must not copy credentials with a symlink-following root install"
+fi
+credential_helper="${SOURCE_ROOT}/packaging/scripts/gedefense-access-secret-copy"
+require_file "$credential_helper"
+assert_contains "$credential_helper" 'O_NOFOLLOW' "root credential helper must open sources with O_NOFOLLOW"
+assert_contains "$credential_helper" 'os.replace' "root credential helper must rename atomically"
+# FIND-002: the helper must travel in the signed prebuilt payload and in the
+# source-bootstrap payload, and the installer must install and verify it.
+assert_contains "${SOURCE_ROOT}/scripts/package-artifacts.sh" 'packaging/scripts/gedefense-access-secret-copy' \
+  "prebuilt release payload must ship the nofollow credential helper"
+assert_contains "${SOURCE_ROOT}/scripts/oneclick-source-bootstrap-header.sh" 'packaging/scripts/gedefense-access-secret-copy' \
+  "source bootstrap payload must ship the nofollow credential helper"
+assert_contains "${SOURCE_ROOT}/scripts/oneclick-installer-header.sh" 'ACCESS_SECRET_COPY' \
+  "installer must install and verify the nofollow credential helper"
+# FIND-020: the source-built updater worker must carry the same pinned release key.
+assert_contains "${SOURCE_ROOT}/scripts/oneclick-source-bootstrap-header.sh" \
+  'PinnedReleasePublicKeyHex=$RELEASE_PUBKEY_HEX' \
+  "source bootstrap must pin the release key in the updater worker build"
 assert_contains "$access_unit" '--backend=http://127.0.0.1:9844' "access unit backend must target the internal control port 9844"
 assert_contains "$access_unit" '--listen=0.0.0.0:@PUBLIC_PORT@' "access unit must listen on the public port template"
 assert_contains "$access_unit" '/var/lib/vgt/gedefense-access/dashboard.token' "access unit must consume the gateway-owned token"
@@ -382,7 +403,7 @@ for needle in \
   'IPAddressAllow=::1/128' \
   'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' \
   'SystemCallFilter=@system-service bpf perf_event_open' \
-  'CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_SETUID CAP_SETGID CAP_SYS_ADMIN CAP_BPF CAP_PERFMON' \
+  'CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_BPF CAP_PERFMON' \
   'MemoryMax=768M' \
   'TimeoutStartSec=420s'; do
   assert_contains "$updater_unit" "$needle" "updater unit missing hardening needle: $needle"
@@ -495,6 +516,10 @@ install -Dm644 "${SOURCE_ROOT}/packaging/templates/parser-profiles.conf" \
 # placed in the same directory so cross-unit references resolve.
 install -Dm755 "${SOURCE_ROOT}/packaging/scripts/gedefense-provision" \
   "${stage}/usr/libexec/gedefense/gedefense-provision"
+# FIND-002: the access unit's root credential helper must resolve during the
+# staged systemd-analyze verification exactly as the package installs it.
+install -Dm755 "${SOURCE_ROOT}/packaging/scripts/gedefense-access-secret-copy" \
+  "${stage}/usr/libexec/gedefense/gedefense-access-secret-copy"
 # AP 2: the provisioner resolves the AIDE helper next to itself after packaging.
 install -Dm755 "${SOURCE_ROOT}/packaging/scripts/gedefense-aide-canary-exclusion" \
   "${stage}/usr/libexec/gedefense/gedefense-aide-canary-exclusion"
@@ -559,6 +584,7 @@ sed \
   -e "s#@RELEASE@#${stage}/opt/vgt/gedefense/current#g" \
   -e 's#@PUBLIC_PORT@#9843#g' \
   -e 's#@PUBLIC_HOST@#127.0.0.1:9843#g' \
+  -e "s#/usr/libexec/gedefense/gedefense-access-secret-copy#${stage}/usr/libexec/gedefense/gedefense-access-secret-copy#g" \
   "${access_unit}" > "${stage}/usr/lib/systemd/system/gedefense-access.service"
 sed \
   -e "s#@RELEASE@#${stage}/opt/vgt/gedefense/current#g" \

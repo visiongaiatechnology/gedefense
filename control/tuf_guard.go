@@ -274,8 +274,15 @@ func tufGlobalAllowReason(entry TUFProtectionEntry) string {
 		case "*", "any", "all", "0.0.0.0", "::", "0.0.0.0/0", "::/0", "0/0":
 			return "global wildcard target " + lower
 		}
-		if prefix, err := netip.ParsePrefix(lower); err == nil && prefix.Bits() == 0 {
-			return "global network prefix " + lower
+		if prefix, err := netip.ParsePrefix(lower); err == nil {
+			if prefix.Bits() == 0 {
+				return "global network prefix " + lower
+			}
+			// FIND-010: a "global" allow that is a supernet of a reserved/private
+			// network is not scoped, even if its base address is public.
+			if threatPrefixTooBroad(prefix) || threatPrefixTouchesReserved(prefix) {
+				return "reserved/overbroad network prefix " + lower
+			}
 		}
 		if addr, err := netip.ParseAddr(lower); err == nil && addr.IsUnspecified() {
 			return "unspecified address " + lower

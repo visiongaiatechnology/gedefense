@@ -78,6 +78,33 @@ func (c *CoreClient) AllowDelete(target string) error {
 func (c *CoreClient) Ping() (string, error)      { return c.command("PING") }
 func (c *CoreClient) Add(target string) error    { _, err := c.command("ADD", target); return err }
 func (c *CoreClient) Delete(target string) error { _, err := c.command("DEL", target); return err }
+func (c *CoreClient) ContainAdd(target string) error {
+	_, err := c.command("CONTAIN_ADD", target)
+	return err
+}
+func (c *CoreClient) ContainDelete(target string) error {
+	_, err := c.command("CONTAIN_DEL", target)
+	return err
+}
+
+type containmentBlockCore interface {
+	ContainAdd(target string) error
+	ContainDelete(target string) error
+}
+
+func coreAddContainment(core networkBlockCore, target string) error {
+	if c, ok := core.(containmentBlockCore); ok {
+		return c.ContainAdd(target)
+	}
+	return core.Add(target)
+}
+
+func coreDeleteContainment(core networkBlockCore, target string) error {
+	if c, ok := core.(containmentBlockCore); ok {
+		return c.ContainDelete(target)
+	}
+	return core.Delete(target)
+}
 
 // CoreActionDispatcher implementation
 func (c *CoreClient) BlockIP(ip string) error {

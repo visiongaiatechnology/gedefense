@@ -391,7 +391,10 @@ func (m *ParserCellManager) Create(profile, inputToken, inputSHA256 string, inpu
 		m.pending--
 		m.mu.Unlock()
 	}()
-	result, err := client.Create(ParserCellCreateRequest{Profile: profile, InputToken: staged.Token, InputSHA256: staged.SHA256,
+	// FIND-001: phase 1 creates+attaches the cell cgroup and leaves PID 1 behind
+	// the helper start barrier; the parser is not forked yet, so the host policy
+	// layers below win the race instead of being applied after the exec.
+	result, err := client.Prepare(ParserCellCreateRequest{Profile: profile, InputToken: staged.Token, InputSHA256: staged.SHA256,
 		InputSize: staged.Size, TTLSeconds: ttl})
 	if err != nil {
 		m.refuse("create", profile, err)
@@ -429,6 +432,20 @@ func (m *ParserCellManager) Create(profile, inputToken, inputSHA256 string, inpu
 		}
 		m.refuse("host-layers", profile, errors.New("required host layers are not applied"))
 		return ParserCellRuntime{}, &ParserCellError{Code: "host-layers-required"}
+	}
+	// FIND-001: phase 2 releases the parser barrier only after the required host
+	// layers are applied. The helper verifies the parser's cgroup membership and
+	// attests `isolated`; any failure means burn + refuse, never a false claim.
+	if err := client.Start(result.UUID, result.Generation, result.CgroupID); err != nil {
+		_, _ = client.Burn(result.UUID, result.Generation, result.CgroupID, "", "start-failed")
+		if m.kernel != nil {
+			_ = m.kernel.Remove(result.CgroupID)
+		}
+		m.refuse("start", profile, err)
+		if errors.Is(err, ErrParserCellsRuntimeUnavailable) {
+			m.helperFailure(err)
+		}
+		return ParserCellRuntime{}, &ParserCellError{Code: "start-failed"}
 	}
 	runtime.State = parserCellStateIsolated
 	m.mu.Lock()

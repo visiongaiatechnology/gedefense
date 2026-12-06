@@ -52,17 +52,22 @@ type APIServer struct {
 	denialSeen map[string]time.Time
 	// undoEntries carries the short-lived, server-side undo for protection-removing
 	// block/allowlist deletions (F-22).
-	undoMu           sync.Mutex
-	undoEntries      map[string]undoEntry
-	sseClients       atomic.Int32
-	bootTrust        *BootTrustCollector
-	hardening        *HardeningCollector
-	packages         *PackageIntegrityScanner
-	kinetic          *KineticEngine
-	kineticResponse  *KineticResponseEngine
-	kineticRules     *KineticRuleRegistry
-	kineticRuntimeMu sync.Mutex
-	kineticCancel    context.CancelFunc
+	undoMu      sync.Mutex
+	undoEntries map[string]undoEntry
+	// evidenceVerifyMu bounds observer-triggered full ledger walks: only one runs
+	// at a time and a completed result is reused for a short cooldown (FIND-017).
+	evidenceVerifyMu     sync.Mutex
+	evidenceVerifyAt     time.Time
+	evidenceVerifyStatus EvidenceStatus
+	sseClients           atomic.Int32
+	bootTrust            *BootTrustCollector
+	hardening            *HardeningCollector
+	packages             *PackageIntegrityScanner
+	kinetic              *KineticEngine
+	kineticResponse      *KineticResponseEngine
+	kineticRules         *KineticRuleRegistry
+	kineticRuntimeMu     sync.Mutex
+	kineticCancel        context.CancelFunc
 	// kineticContextSeen bounds the M5.2 XDR correlation of applied kinetic
 	// blocks (one incident/story per rule+target per window). It is independent of
 	// the XDR dedupe settings, so a zero-value runtime settings document cannot
@@ -382,6 +387,13 @@ func NewAPIServer(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	mux.HandleFunc("GET /api/v1/xdr/review", s.auth(s.xdrReviewQueue))
 	mux.HandleFunc("POST /api/v1/xdr/review/{id}/ack", s.auth(s.xdrReviewAck))
 	mux.HandleFunc("DELETE /api/v1/xdr/review/{id}", s.auth(s.xdrReviewDelete))
+	// V6.4.1 AP C: live compliance control mapping, § 32 BSIG / Art. 23 NIS2
+	// reporting aid and the signed auditor dossier. Read-only routes are open to
+	// RoleObserver (auditor token); generating a report draft requires operator.
+	mux.HandleFunc("GET /api/v1/compliance/status", s.auth(s.complianceStatus))
+	mux.HandleFunc("GET /api/v1/compliance/incidents", s.auth(s.complianceIncidents))
+	mux.HandleFunc("POST /api/v1/compliance/incident-report", s.auth(s.complianceIncidentReport))
+	mux.HandleFunc("GET /api/v1/compliance/export", s.auth(s.complianceExport))
 	// V6.3.0 AP-6/7/8/9: SBC fusion, S12 sec-crit, PermitV1 CRUD, Chameleon status/reveal, signed update override & antispyware plane telemetry.
 	mux.HandleFunc("GET /api/v1/antispyware/status", s.auth(s.antispywareStatus))
 	mux.HandleFunc("GET /api/v1/xdr/sbc", s.auth(s.xdrSBCFusion))

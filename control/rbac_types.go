@@ -24,6 +24,8 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"net/url"
+	pathpkg "path"
 	"strconv"
 	"strings"
 	"time"
@@ -165,23 +167,76 @@ func (r Role) String() string {
 // keep their own typed-confirmation + undo + evidence contract and stay Operator;
 // widening this list would lock behaviour that the existing API contract depends
 // on out of its own tests.
+// rbacCriticalID accepts only the stable opaque identifiers used by the
+// critical routes. It rejects path separators (including an encoded %2F that a
+// mux may or may not decode), dot segments, percent remnants and control bytes,
+// so one raw path cannot be classified as a valid critical action by a prefix
+// match while ServeMux routes it somewhere else (FIND-021).
+func rbacCriticalID(value string) bool {
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for index := 0; index < len(value); index++ {
+		character := value[index]
+		switch {
+		case character >= 'a' && character <= 'z':
+		case character >= 'A' && character <= 'Z':
+		case character >= '0' && character <= '9':
+		case character == '-', character == '_':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// canonicalCriticalPath aligns the classifier with the Go 1.22 ServeMux escaping
+// contract: percent-encoded forms are decoded once, then a canonical clean
+// absolute path is required. Encoded slashes therefore cannot create a critical
+// intent the mux does not have; the existing hex-id routes stay valid.
+func canonicalCriticalPath(path string) (string, bool) {
+	// A path that carries an encoded separator can never be proven equivalent to
+	// the Go ServeMux route: the mux matches the escaped path, while decoding
+	// would turn the separator into a real segment boundary (FIND-021).
+	lower := strings.ToLower(path)
+	if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
+		return "", false
+	}
+	decoded, err := url.PathUnescape(path)
+	if err != nil {
+		return "", false
+	}
+	path = decoded
+	if path == "" || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "\\\x00") {
+		return "", false
+	}
+	if pathpkg.Clean(path) != path {
+		return "", false
+	}
+	return path, true
+}
+
 func criticalManagementAction(method, path string) (string, bool) {
+	path, canonical := canonicalCriticalPath(path)
+	if !canonical {
+		return "", false
+	}
 	switch {
 	case method == http.MethodPost && path == "/api/v1/quarantine/prune":
 		return "quarantine-prune", true
 	case method == http.MethodPost && strings.HasPrefix(path, "/api/v1/xdr/review/") &&
 		strings.HasSuffix(path, "/ack"):
-		if reviewID := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/xdr/review/"), "/ack"); reviewID != "" && !strings.Contains(reviewID, "/") {
+		if reviewID := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/xdr/review/"), "/ack"); rbacCriticalID(reviewID) {
 			return "review-ack", true
 		}
 	case method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/xdr/review/"):
-		if reviewID := strings.TrimPrefix(path, "/api/v1/xdr/review/"); reviewID != "" && !strings.Contains(reviewID, "/") {
+		if reviewID := strings.TrimPrefix(path, "/api/v1/xdr/review/"); rbacCriticalID(reviewID) {
 			return "review-delete", true
 		}
 	case method == http.MethodPost && path == "/api/v1/xdr/permits":
 		return "permit-upsert", true
 	case method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/xdr/permits/"):
-		if permitID := strings.TrimPrefix(path, "/api/v1/xdr/permits/"); permitID != "" && !strings.Contains(permitID, "/") {
+		if permitID := strings.TrimPrefix(path, "/api/v1/xdr/permits/"); rbacCriticalID(permitID) {
 			return "permit-delete", true
 		}
 	case method == http.MethodPost && path == "/api/v1/chameleon/reveal":

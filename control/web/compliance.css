@@ -1,0 +1,157 @@
+/* V6.4.1 AP D — compliance view. Glassmorphic but restrained: this page is an
+   audit surface, so legibility and status honesty outrank decoration. */
+
+.v64-view .compliance-banner {
+  margin: 0 0 var(--space-md, 16px);
+  padding: 12px 16px;
+  border: 1px solid rgba(118, 210, 255, 0.28);
+  border-radius: var(--radius-md, 12px);
+  background: rgba(20, 48, 68, 0.42);
+  color: var(--text-main, #e7f4ff);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.compliance-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: var(--space-md, 16px);
+}
+
+.compliance-notice {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.85rem;
+}
+
+.compliance-notice[data-tone='bad'] {
+  border-left: 3px solid var(--danger, #ff6b6b);
+}
+
+.compliance-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.compliance-card {
+  padding: 18px;
+  border-radius: var(--radius-md, 14px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.compliance-card[data-tone='good'] {
+  border-color: rgba(80, 220, 170, 0.35);
+}
+
+.compliance-card[data-tone='warn'] {
+  border-color: rgba(255, 196, 90, 0.35);
+}
+
+.compliance-card[data-tone='bad'] {
+  border-color: rgba(255, 107, 107, 0.4);
+}
+
+.compliance-score {
+  font-family: var(--font-display, 'Space Grotesk', sans-serif);
+  font-size: 2rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin: 4px 0 8px;
+}
+
+.compliance-score.fs-md {
+  font-size: 1.2rem;
+}
+
+.compliance-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.compliance-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.compliance-tab {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-dim, #a9c4d8);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.compliance-tab[aria-pressed='true'] {
+  color: var(--text-main, #f2fbff);
+  border-color: rgba(118, 210, 255, 0.55);
+  background: rgba(50, 140, 190, 0.26);
+}
+
+.compliance-filter select {
+  margin-left: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+
+.compliance-table td {
+  vertical-align: top;
+}
+
+.compliance-table .compliance-reason {
+  max-width: 460px;
+  line-height: 1.45;
+}
+
+.compliance-table a {
+  color: var(--accent, #76d2ff);
+  text-decoration: none;
+}
+
+.compliance-table a:hover {
+  text-decoration: underline;
+}
+
+.compliance-incidents {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.compliance-incident {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  padding: 14px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.compliance-incident h4 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+
+.compliance-deadlines {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 0.75rem;
+}
+
+.compliance-deadlines .bad {
+  color: var(--danger, #ff8686);
+}

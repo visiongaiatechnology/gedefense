@@ -333,9 +333,9 @@ func sourceFromJobFile(jobPath, stagedDir string) (updater.BundleSource, error) 
 	if relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return updater.BundleSource{}, fmt.Errorf("%w: job bundle path escapes the staged directory", errJobUsage)
 	}
-	bundlePath := filepath.Join(stagedDir, relative)
-	if !pathWithin(stagedDir, bundlePath) {
-		return updater.BundleSource{}, fmt.Errorf("%w: job bundle path escapes the staged directory", errJobUsage)
+	bundlePath, secureErr := updater.SecureBundlePath(stagedDir, relative)
+	if secureErr != nil {
+		return updater.BundleSource{}, fmt.Errorf("%w: %v", errJobUsage, secureErr)
 	}
 	source, sourceErr := updater.DetectSource(bundlePath)
 	if sourceErr != nil {

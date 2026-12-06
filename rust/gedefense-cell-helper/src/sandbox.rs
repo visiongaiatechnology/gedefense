@@ -18,7 +18,7 @@
 
 use crate::types::{is_hex, CellHandle, CellSpec, ErrorCode, Limits, DEFAULT_CELL_GID, DEFAULT_CELL_UID, HARD_MAX_INPUT_BYTES, MAX_ARGV};
 use std::ffi::{CString, OsStr, OsString};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Component, Path, PathBuf};
@@ -31,6 +31,9 @@ const CELL_INPUT: &str = "/input/document.bin";
 const E_SECCOMP: u32 = 2;
 const E_EXEC: u32 = 3;
 const NOEXEC: libc::c_ulong = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
+mod start;
+pub(crate) use start::start;
+
 const CLONE_FLAGS: libc::c_int = libc::CLONE_NEWNS | libc::CLONE_NEWPID | libc::CLONE_NEWIPC | libc::CLONE_NEWUTS | libc::CLONE_NEWNET | libc::SIGCHLD;
 const RESERVED_ENV: [&str; 10] = ["HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY", "PIPEWIRE_REMOTE", "GEDEFENSE_EXPORT_FD", "GEDEFENSE_INPUT_FD"];
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -43,7 +46,7 @@ enum Op {
 struct Plan {
     ops: Vec<Op>, args: Vec<CString>, envs: Vec<CString>, binary: CString, newroot: CString, input_target: CString,
     seccomp: Vec<libc::sock_filter>, input: OwnedFd, export: OwnedFd, input_size: u64, uid: u32, gid: u32,
-    limits: Limits, err_w: RawFd, pipe_r: RawFd,
+    limits: Limits, err_w: RawFd, pipe_r: RawFd, gate_r: RawFd,
 }
 fn cp(p: &Path) -> Result<CString, ErrorCode> { CString::new(p.as_os_str().as_bytes()).map_err(|_| ErrorCode::Internal) }
 fn clean_abs(p: &Path) -> bool { p.is_absolute() && p.components().all(|c| matches!(c, Component::RootDir | Component::Normal(_))) }
@@ -196,7 +199,7 @@ fn build_plan(spec: &CellSpec) -> Result<Plan, ErrorCode> {
     Ok(Plan {
         ops, args: build_args(spec)?, envs: build_env(spec, &display)?, binary: cp(&spec.binary)?, newroot: cp(&root)?,
         input_target: cp(&root.join("input/document.bin"))?, seccomp, input, export, input_size: spec.input_size,
-        uid, gid, limits: spec.limits, err_w: -1, pipe_r: -1,
+        uid, gid, limits: spec.limits, err_w: -1, pipe_r: -1, gate_r: -1,
     })
 }
 fn remount(dst: &CString, noexec: bool) -> bool {
@@ -290,6 +293,14 @@ unsafe fn child_main(plan: &Plan) -> ! {    if libc::prctl(libc::PR_SET_PDEATHSI
     if plan.args.len() >= argv.len() || plan.envs.len() >= envp.len() { fail(26); }
     for (i, a) in plan.args.iter().enumerate() { argv[i] = a.as_ptr(); }
     for (i, e) in plan.envs.iter().enumerate() { envp[i] = e.as_ptr(); }
+    // FIND-001 start barrier: PID 1 has completed its namespace/mount/credential
+    // setup but must not fork/exec the parser before the trusted parent attached
+    // this PID to the target cgroup v2. cgroup membership is inherited by the
+    // forked parser, so attach-before-fork closes the race instead of moving the
+    // already-forked parser afterwards (which cgroup v2 never does). Consume the
+    // gate before the descriptor sweep closes the inherited read end.
+    if !start::wait_gate(plan.gate_r) { fail(27); }
+    libc::close(plan.gate_r);
     for fd in 4..1024 { if fd != ERR_FD { libc::close(fd); } }
     let parser = libc::syscall(libc::SYS_fork) as libc::pid_t; // PID 1 = reaper
     if parser < 0 { fail(23); }
@@ -356,152 +367,46 @@ fn cleanup_root(root_dir: &Path) {
 }
 /// Spawn one parser cell. Returned PID is PID 1 of the cell (host view); the
 /// lifecycle layer owns cgroup/freeze/state and overrides the handle fields.
+/// Spawn one parser cell up to the start barrier: namespaces, mount tree,
+/// credentials and the pinned input are ready, but PID 1 waits for
+/// [`start`]. The lifecycle layer must attach the verified cgroup first.
 pub fn spawn(spec: &CellSpec) -> Result<CellHandle, ErrorCode> {
     let mut plan = build_plan(spec)?;
     let mut pipe = [0 as RawFd; 2];
     if unsafe { libc::pipe2(pipe.as_mut_ptr(), libc::O_CLOEXEC) } != 0 { return Err(ErrorCode::SandboxUnavailable); }
     let pipe_r = unsafe { OwnedFd::from_raw_fd(pipe[0]) }; let pipe_w = unsafe { OwnedFd::from_raw_fd(pipe[1]) };
-    plan.err_w = pipe_w.as_raw_fd(); plan.pipe_r = pipe_r.as_raw_fd();
+    let mut gate = [0 as RawFd; 2];
+    if unsafe { libc::pipe2(gate.as_mut_ptr(), libc::O_CLOEXEC) } != 0 { return Err(ErrorCode::SandboxUnavailable); }
+    let gate_r = unsafe { OwnedFd::from_raw_fd(gate[0]) };
+    let gate_w = unsafe { OwnedFd::from_raw_fd(gate[1]) };
+    plan.err_w = pipe_w.as_raw_fd(); plan.pipe_r = pipe_r.as_raw_fd(); plan.gate_r = gate_r.as_raw_fd();
     let child = unsafe { libc::syscall(libc::SYS_clone, CLONE_FLAGS as libc::c_long, 0 as libc::c_long, 0 as libc::c_long, 0 as libc::c_long, 0 as libc::c_long) as libc::pid_t };
-    if child == 0 { unsafe { child_main(&plan) } }
+    if child == 0 {
+        // The child keeps the read end (raw fd in the plan) and must close the
+        // gate write end so the parent's release write can never be self-served.
+        drop(gate_w);
+        std::mem::forget(gate_r);
+        unsafe { child_main(&plan) }
+    }
     if child < 0 { return Err(ErrorCode::SandboxUnavailable); }
     drop(pipe_w);
-    let sync = sync_wait(pipe_r.as_raw_fd());
-    drop(pipe_r);
-    if let Err(e) = sync { terminate(child); cleanup_root(&spec.root_dir); return Err(e); }
+    drop(gate_r);
     Ok(CellHandle {
         pid: child, uuid: spec.uuid.clone(), generation: spec.generation, cgroup_id: 0, cgroup_path: PathBuf::new(),
-        root_dir: spec.root_dir.clone(), export_fd: spec.export_fd, export_path: spec.export_path.clone(), started_at: 0, expires_at: 0,
+        root_dir: spec.root_dir.clone(), export_fd: spec.export_fd, export_path: spec.export_path.clone(),
+        started_at: 0, expires_at: 0, gate_fd: gate_w.into_raw_fd(), sync_fd: pipe_r.into_raw_fd(),
     })
 }
+
 /// Kill + reap one cell (idempotent) and drop its private tmpfs directory.
-pub fn kill(handle: &CellHandle) -> Result<(), ErrorCode> {
+pub fn kill(handle: &mut CellHandle) -> Result<(), ErrorCode> {
     if handle.pid <= 0 { return Err(ErrorCode::UnknownCell); }
+    if handle.gate_fd >= 0 { unsafe { libc::close(handle.gate_fd) }; handle.gate_fd = -1; }
+    if handle.sync_fd >= 0 { unsafe { libc::close(handle.sync_fd) }; handle.sync_fd = -1; }
     let dead = terminate(handle.pid);
     cleanup_root(&handle.root_dir);
     if dead { Ok(()) } else { Err(ErrorCode::BurnFailed) }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::types::test_support::TempDir;
-    fn spec(td: &TempDir, binary: &str, argv: Vec<String>) -> CellSpec {
-        let input_path = td.write("in.bin", b"hello").expect("input");
-        let input_file = std::fs::File::open(&input_path).expect("open input");
-        CellSpec {
-            uuid: "ab".repeat(16), generation: 1, profile_id: "test".into(), binary: PathBuf::from(binary),
-            binary_sha256: "cd".repeat(32), argv, env_allow: vec![], wayland: false, pipewire: false,
-            input_path, input_fd: Some(std::sync::Arc::new(OwnedFd::from(input_file))), input_size: 5, input_sha256: "ef".repeat(32),
-            input_token: "01".repeat(16), export_fd: -1, export_path: td.child("export.bin"),
-            limits: Limits::new(30, 256 << 20, 16, 1 << 20), uid: 0, gid: 65534, root_dir: td.child("cell"),
-        }
-    }
-    fn with_export(td: &TempDir, mut s: CellSpec) -> (CellSpec, std::fs::File) {
-        let f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(td.child("export.bin")).expect("export");
-        s.export_fd = f.as_raw_fd();
-        (s, f)
-    }
-
-    #[test]
-    fn validation_and_credentials_reject_hostile_specs() {
-        assert_eq!(cell_ids(0, 0), (DEFAULT_CELL_UID, DEFAULT_CELL_GID));
-        assert_eq!(cell_ids(1000, 1001), (1000, 1001));
-        assert!(!clean_abs(Path::new("/a/../b")) && !clean_abs(Path::new("rel/x")) && clean_abs(Path::new("/")));
-        let td = TempDir::new("sandbox-val").expect("tempdir");
-        let good = spec(&td, "/bin/true", vec!["/bin/true".into(), "{input}".into()]);
-        assert_eq!(validate_spec(&good), Ok(()));
-        assert_eq!(check_export_fd(-1), Err(ErrorCode::Internal));
-        let mut cases: Vec<(CellSpec, ErrorCode)> = Vec::new();
-        let mut x = good.clone(); x.binary = PathBuf::from("/etc/shadow"); cases.push((x, ErrorCode::ProfileInvalid));
-        let mut x = good.clone(); x.binary = PathBuf::from("bin/true"); cases.push((x, ErrorCode::ProfileInvalid));
-        let mut x = good.clone(); x.input_path = PathBuf::from("/tmp/../etc/passwd"); cases.push((x, ErrorCode::ProfileInvalid));
-        let mut x = good.clone(); x.argv = vec!["{input}".into(), "{input}".into()]; cases.push((x, ErrorCode::ProfileInvalid));
-        let mut x = good.clone(); x.argv = (0..=MAX_ARGV).map(|i| i.to_string()).collect(); cases.push((x, ErrorCode::ProfileInvalid));
-        let mut x = good.clone(); x.limits.ttl_seconds = 0; cases.push((x, ErrorCode::BadRequest));
-        let mut x = good.clone(); x.uuid = "../".into(); cases.push((x, ErrorCode::BadRequest));
-        for (s, want) in cases { assert_eq!(validate_spec(&s), Err(want)); }
-    }
-
-    #[test]
-    fn display_plan_refuses_x11_and_requires_verified_socket() {
-        let e = Err(ErrorCode::display_unavailable());
-        assert_eq!(display_from(false, false, &["DISPLAY".into()], 0, None, None), e);
-        assert_eq!(display_from(false, false, &["XAUTHORITY".into()], 0, None, None), e);
-        assert_eq!(display_from(true, false, &[], 0, None, None), e);
-        assert_eq!(display_from(true, false, &[], 0, Some(OsString::from("rel/dir")), None), e);
-        let td = TempDir::new("sandbox-display").expect("tempdir");
-        assert_eq!(display_from(false, true, &[], 0, Some(td.path.clone().into()), None), e);
-        let sock = td.child("wayland-0");
-        let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
-        let mut addr: libc::sockaddr_un = unsafe { std::mem::zeroed() };
-        addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
-        for (i, b) in sock.as_os_str().as_bytes().iter().enumerate() { addr.sun_path[i] = *b as libc::c_char; }
-        let bound = unsafe { libc::bind(fd, &addr as *const libc::sockaddr_un as *const libc::sockaddr, std::mem::size_of::<libc::sockaddr_un>() as u32) == 0 };
-        unsafe { libc::close(fd) };
-        if bound {
-            let uid = unsafe { libc::geteuid() }; let rt = Some(td.path.clone().into());
-            assert_eq!(display_from(true, false, &[], uid, rt.clone(), Some("wayland-0".into())).map(|d| d.wayland), Ok(Some(sock)));
-            assert_eq!(display_from(true, false, &[], uid + 1, rt.clone(), Some("wayland-0".into())), e);
-            assert_eq!(display_from(true, false, &[], uid, rt, Some("../w".into())), e);
-        }
-    }
-
-    #[test]
-    fn plan_layout_and_argument_substitution() {
-        let td = TempDir::new("sandbox-plan").expect("tempdir");
-        let (s, _export) = with_export(&td, spec(&td, "/bin/true", vec!["/bin/true".into(), "{input}".into()]));
-        let plan = build_plan(&s).expect("plan");
-        assert_eq!(plan.uid, DEFAULT_CELL_UID);
-        assert!(plan.envs.iter().any(|e| e.to_str() == Ok("HOME=/home/parser")) && !plan.seccomp.is_empty());
-        assert_eq!(plan.args[1].to_str(), Ok(CELL_INPUT));
-        assert!(plan.ops.iter().any(|o| matches!(o, Op::Proc(_))) && plan.ops.iter().any(|o| matches!(o, Op::Dir(..))));
-        assert_eq!(plan.ops.iter().filter(|o| matches!(o, Op::Tmpfs(..))).count(), 4);
-        assert!(plan.ops.iter().any(|o| matches!(o, Op::File { dst, exec: true, .. } if dst.to_str().map(|s| s.ends_with("/bin/true")).unwrap_or(false))));
-        assert_eq!(plan.ops.iter().filter(|o| matches!(o, Op::File { src, .. } if src.to_str().map(|s| s.starts_with("/dev/")).unwrap_or(false))).count(), 3);
-        let s2 = spec(&td, "/bin/true", vec!["/bin/true".into(), "{export}".into()]);
-        assert_eq!(build_args(&s2).unwrap()[1].to_str(), Ok("/proc/self/fd/3"));
-        assert!(plan.input_target.to_str().unwrap().ends_with("/input/document.bin"));
-    }
-    /// Environment gate: verified root + pid/mount namespace capability, else documented SKIP.
-    fn env_ready() -> bool {
-        if unsafe { libc::geteuid() } != 0 { eprintln!("SKIP root_gated_namespace_isolation_and_kill: requires root (EUID != 0)"); return false; }
-        let pid = unsafe { libc::fork() };
-        if pid == 0 { unsafe { libc::_exit(if libc::unshare(libc::CLONE_NEWPID | libc::CLONE_NEWNS) == 0 { 0 } else { 1 }) } }
-        let mut st: libc::c_int = 0; let ok = unsafe { libc::waitpid(pid, &mut st, 0) } == pid && libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0;
-        if !ok { eprintln!("SKIP root_gated_namespace_isolation_and_kill: CLONE_NEWPID/CLONE_NEWNS unavailable"); }
-        ok
-    }
-    /// Root-gated integration test (WSL: `sudo -n cargo test ... -- --ignored`).
-    #[test]
-    #[ignore = "requires root + mount/pid/net namespace capabilities"]
-    fn root_gated_namespace_isolation_and_kill() {
-        if !env_ready() { return; }
-        let td = TempDir::new("sandbox-root").expect("tempdir");
-        let (mut s, _export) = with_export(&td, spec(&td, "/bin/sleep", vec!["/bin/sleep".into(), "30".into()]));
-        s.root_dir = td.child("cell-root");
-        let h = match spawn(&s) {
-            Ok(h) => h,
-            Err(e) => panic!("spawn failed (required root/namespace capability missing): {}", e.as_str()),
-        };
-        let pid = h.pid; assert!(pid > 0);
-        for ns in ["mnt", "net", "pid", "ipc", "uts"] {
-            assert_ne!(std::fs::read_link(format!("/proc/{pid}/ns/{ns}")).ok(), std::fs::read_link(format!("/proc/self/ns/{ns}")).ok(), "ns {ns} not separated");
-        }
-        let root = PathBuf::from(format!("/proc/{pid}/root"));
-        assert!(root.join("home/parser").is_dir() && !root.join("home").join(std::env::var("SUDO_USER").unwrap_or_else(|_| "operator".into())).exists() && !root.join("etc/shadow").exists());
-        assert_eq!(std::fs::metadata(root.join("input/document.bin")).map(|m| m.len()).ok(), Some(5));
-        let netdev = std::fs::read_to_string(format!("/proc/{pid}/net/dev")).unwrap_or_default();
-        assert!(netdev.contains("lo:") && !netdev.contains("eth0"), "interfaces visible: {netdev}");
-        assert_eq!(kill(&h), Ok(()));
-        assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "cell survived kill");
-        let td2 = TempDir::new("sandbox-cat").expect("tempdir");
-        let (mut c, _e2) = with_export(&td2, spec(&td2, "/bin/cat", vec!["/bin/cat".into(), "{input}".into()]));
-        c.root_dir = td2.child("cell-root");
-        let h2 = spawn(&c).expect("spawn cat");
-        let mut status: libc::c_int = 0;
-        assert_eq!(unsafe { libc::waitpid(h2.pid, &mut status, 0) }, h2.pid);
-        assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0, "cat could not read {{input}}: status={status}");
-        assert_eq!(kill(&h2), Ok(()));
-    }
-}
+mod tests;

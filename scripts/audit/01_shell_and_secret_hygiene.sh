@@ -460,3 +460,27 @@ if missing:
 PY
 pass 'HTTPS-only feeds with proxy disabled and dial-time local/private IP rejection'
 
+python3 - "$ROOT" <<'PY'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+# Hygiene: `go build ./...` in a single-main-package module writes the binary into
+# the source directory. Compiled ELF artifacts belong in dist/ (or a temp dir), never
+# in control/ or gateway/ where they would be committed by accident.
+leaks=[]
+for component in ('control','gateway'):
+    for path in sorted((root/component).iterdir()):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            with path.open('rb') as handle:
+                magic=handle.read(4)
+        except OSError:
+            continue
+        if magic == b'\x7fELF':
+            leaks.append(str(path.relative_to(root)))
+if leaks:
+    raise SystemExit('compiled ELF binaries found inside source packages (move to dist/): '+', '.join(leaks))
+PY
+pass 'no compiled ELF build artifacts inside control/ or gateway/ source trees'
+

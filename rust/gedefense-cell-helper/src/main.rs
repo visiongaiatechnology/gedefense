@@ -1,6 +1,6 @@
 //! `gedefense-cell-helper` — privileged ephemeral parser-cell helper (P2-T1).
 //!
-//! VGTGC2 listener (docs/POINT2-PARSER-CELLS.md §3): owns cell lifecycle,
+//! VGT5 listener (docs/POINT2-PARSER-CELLS.md §3): owns cell lifecycle,
 //! cgroups, TTL burn, sealed-export brokering and the burn ledger.  Go-Control
 //! stays unprivileged; only `sandbox.rs`/`seccomp.rs` (P2-T2) spawn cells.
 //! Safety: no secret is logged, requests are authenticated (HMAC + SO_PEERCRED
@@ -12,13 +12,15 @@ mod protocol;
 mod sandbox;
 mod seccomp;
 mod types;
-use std::io::{BufRead, Write};
+use std::io::Write;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::lifecycle::{CellRegistry, CreateRequest, MonotonicTimer, TimeSample};
 use crate::protocol::{Command, ReplayCache, Request};
+mod ipc_io;
+use ipc_io::{read_line_bounded, send_err};
 use crate::types::*;
 const DEFAULT_SOCKET: &str = "/run/vgt-gedefense/cell-helper.sock";
 const DEFAULT_KEY: &str = "/etc/vgt/gedefense/secrets/cell-helper.key";
@@ -110,7 +112,7 @@ static CGROUP_PROBE_OK: AtomicBool = AtomicBool::new(false);
 /// `CFTYPE_NOT_ON_ROOT` (never on `/sys/fs/cgroup` itself), so the probe runs
 /// against a throwaway child of the dedicated `--cgroup-root`.
 const CGROUP_PROBE_FILES: [&str; 3] = ["cgroup.kill", "cgroup.freeze", "cgroup.procs"];
-/// Operator-facing `--check` failure (diagnostic codes; the VGTGC2 wire code
+/// Operator-facing `--check` failure (diagnostic codes; the VGT5 wire code
 /// list stays closed — these strings are never sent to Go-Control).
 struct CheckFailure { code: &'static str, detail: String }
 impl CheckFailure {
@@ -328,23 +330,6 @@ fn handle_connection(stream: UnixStream, key: &[u8], profiles: &[Profile], cli: 
     }
     Ok(())
 }
-fn send_err(writer: &mut UnixStream, id: &str, code: ErrorCode, key: &[u8]) -> Result<(), ErrorCode> {
-    writer.write_all(&protocol::encode_err(id, code, key)?).map_err(|_| ErrorCode::Internal)
-}
-/// Read one newline-terminated request line, bounded to `MAX_REQUEST_BYTES`+1.
-fn read_line_bounded<R: BufRead>(reader: &mut R) -> Result<Option<Vec<u8>>, ErrorCode> {
-    let mut out: Vec<u8> = Vec::with_capacity(256);
-    loop {
-        let chunk = reader.fill_buf().map_err(|_| ErrorCode::BadRequest)?;
-        if chunk.is_empty() { return Ok(if out.is_empty() { None } else { Some(out) }); }
-        let pos = chunk.iter().position(|b| *b == b'\n');
-        let take = pos.map(|p| p + 1).unwrap_or(chunk.len());
-        if out.len() + take > protocol::MAX_REQUEST_BYTES + 1 { return Err(ErrorCode::BadRequest); }
-        out.extend_from_slice(&chunk[..take]);
-        reader.consume(take);
-        if pos.is_some() { return Ok(Some(out)); }
-    }
-}
 /// One protocol reply: bounded `k=v` fields or a raw payload (LIST), optional FD.
 struct Reply { fields: Vec<(&'static str, String)>, raw: Option<Vec<u8>>, fd: Option<RawFd> }
 impl Reply {
@@ -373,6 +358,25 @@ fn dispatch(req: &Request, profiles: &[Profile], cli: &Cli, registry: &mut CellR
                 ("pid", record.pid.to_string()), ("expires_at", record.expires_at.to_string()),
                 ("sandbox", "true".to_string()), ("netns", "true".to_string()),
             ]))
+        }
+        Command::CellPrepare => {
+            let create = CreateRequest {
+                profile_id: req.get("profile")?.to_string(), input_token: req.get("input_token")?.to_string(),
+                input_sha256: req.get("input_sha256")?.to_string(), input_size: num("input_size")?,
+                ttl_seconds: num("ttl_seconds")?, max_rss_bytes: num("max_rss_bytes")?, max_pids: num("max_pids")?,
+            };
+            let uid = lookup_user(CONTROL_USER).map(|(uid, _)| uid).ok_or(ErrorCode::Internal)?;
+            let record = registry.prepare(profiles, &create, &cli.staging_inputs, &cli.staging_exports, uid, TimeSample::now())?;
+            Ok(Reply::fields(vec![
+                ("uuid", record.uuid), ("generation", record.generation.to_string()),
+                ("cgroup_id", record.cgroup_id.to_string()), ("cgroup_path", record.cgroup_path.display().to_string()),
+                ("pid", record.pid.to_string()), ("expires_at", record.expires_at.to_string()),
+                ("sandbox", "true".to_string()), ("netns", "true".to_string()),
+            ]))
+        }
+        Command::CellStart => {
+            registry.start(req.get("uuid")?, num("generation")?, num("cgroup_id")?)?;
+            Ok(Reply::fields(vec![("state", "isolated".to_string())]))
         }
         Command::CellList => {
             let rows: Vec<Vec<(&str, String)>> = registry.list().into_iter().map(|r| vec![

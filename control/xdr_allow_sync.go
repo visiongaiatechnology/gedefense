@@ -47,6 +47,9 @@ type allowSyncEntry struct {
 	Ino      uint64
 	Added    bool
 	Attempts int
+	// Flags is the narrow trust mask to add; zero means the historical
+	// ALLOW_RANSOM_FULL default for operator-configured allow processes.
+	Flags uint8
 }
 
 // AllowSyncStatus is the bounded, path-free operator projection of one sync.
@@ -181,6 +184,14 @@ func (engine *XDREngine) SyncAllowProcesses(paths []string, revision uint64, cor
 	}
 
 	desired := make(map[string]allowSyncEntry, len(paths))
+	// V6.4.1 AP E4: the installed PQC session binary is trusted narrowly
+	// (ALLOW_CRED_READ only). Missing/unsafe nodes are silently absent, never an error.
+	if flags, _ := pqcSSHTrustFlags(pqcSSHExecutablePath); flags != 0 {
+		if canonical, entry, reason := validateAllowProcessPath(pqcSSHExecutablePath); reason == "" {
+			entry.Flags = flags
+			desired[canonical] = entry
+		}
+	}
 	for _, raw := range paths {
 		canonical, entry, reason := validateAllowProcessPath(raw)
 		if reason != "" {
@@ -222,7 +233,11 @@ func (engine *XDREngine) SyncAllowProcesses(paths []string, revision uint64, cor
 			status.reason("retry-exhausted")
 			continue
 		}
-		if err := core.ExecInodeAllowAdd(path, ExecInodeAllowRansomFull); err != nil {
+		flags := entry.Flags
+		if flags == 0 {
+			flags = ExecInodeAllowRansomFull
+		}
+		if err := core.ExecInodeAllowAdd(path, flags); err != nil {
 			entry.Attempts++
 			entry.Added = false
 			status.Failed++

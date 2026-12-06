@@ -129,10 +129,17 @@ func (r *KineticResponseEngine) UpdateAllowlist(allowlist []string) {
 	r.allowlistNets = nil
 	r.allowlistIPs = make(map[string]bool)
 
-	// Built-in unroutable and loopback addresses
+	// Built-in unroutable and loopback addresses. The whole IPv4 loopback /8 is
+	// exempt, not only 127.0.0.1 (FIND-019): response enforcement must never
+	// block a management service merely because it bound another 127/8 address.
 	defaults := []string{"127.0.0.1", "::1", "0.0.0.0", "::"}
 	for _, d := range defaults {
 		r.allowlistIPs[d] = true
+	}
+	for _, cidr := range []string{"127.0.0.0/8", "::1/128"} {
+		if _, loopbackNet, err := net.ParseCIDR(cidr); err == nil && loopbackNet != nil {
+			r.allowlistNets = append(r.allowlistNets, loopbackNet)
+		}
 	}
 
 	// Link-local prefix
@@ -372,17 +379,17 @@ func (r *KineticResponseEngine) ExecuteDecision(decision NetworkDecision) (Block
 			}
 			return BlockEntry{}, fmt.Errorf("%w: kernel core is nil", ErrResponseNotReady)
 		}
-		if err := r.core.Add(entry.Target); err != nil {
-			// Compensate a possibly-partial privileged mutation. Restore userspace
-			// truth regardless, then surface explicit divergence if compensation
-			// cannot prove the kernel clean.
-			deleteErr := r.core.Delete(entry.Target)
+		if err := coreAddContainment(r.core, entry.Target); err != nil {
+			// Compensate only if a partial kernel mutation may have occurred; idempotent
+			// CONTAIN_DEL succeeds when the key was never inserted, while target-level
+			// validation errors fail before any BPF map write.
+			deleteErr := coreDeleteContainment(r.core, entry.Target)
 			if hadPrevious {
 				r.state.RestoreBlock(previous)
 			} else {
 				r.state.RemoveBlockByID(entry.ID)
 			}
-			if deleteErr != nil {
+			if deleteErr != nil && !strings.Contains(err.Error(), "core rejected command") {
 				return BlockEntry{}, errors.Join(
 					fmt.Errorf("kernel LPM trie sync failed: %w", err),
 					fmt.Errorf("%w: compensating delete failed: %v", ErrKernelStateDivergent, deleteErr),
@@ -410,6 +417,21 @@ func (r *KineticResponseEngine) ExecuteDecision(decision NetworkDecision) (Block
 // has been durably persisted. ExecuteDecision intentionally stops before this
 // point so failed persistence cannot leave success evidence behind.
 func (r *KineticResponseEngine) CommitApplied(decision NetworkDecision, entry BlockEntry) error {
+	record, ok := r.commitAppliedState(decision, entry)
+	if !ok {
+		return nil
+	}
+	return r.state.RecordEvidence(record)
+}
+
+// commitAppliedState performs the in-memory commit and telemetry for one applied
+// block and returns the per-target evidence record without writing it. Batch
+// producers commit one aggregate ledger record through RecordEvidenceBatch instead
+// of paying one signature/fsync per target; direct callers keep CommitApplied.
+func (r *KineticResponseEngine) commitAppliedState(decision NetworkDecision, entry BlockEntry) (EvidenceRecord, bool) {
+	if r == nil || r.state == nil {
+		return EvidenceRecord{}, false
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if change, ok := r.pending[entry.ID]; ok {
@@ -440,7 +462,7 @@ func (r *KineticResponseEngine) CommitApplied(decision NetworkDecision, entry Bl
 	if ttl < 0 {
 		ttl = 0
 	}
-	evidenceErr := r.state.RecordEvidence(EvidenceRecord{
+	record := EvidenceRecord{
 		ID:       entry.ID,
 		Time:     now,
 		Severity: "high",
@@ -448,17 +470,15 @@ func (r *KineticResponseEngine) CommitApplied(decision NetworkDecision, entry Bl
 		Source:   "kinetic_response_engine",
 		Message:  fmt.Sprintf("Contained target %s for %s (%s, Score: %d)", entry.Target, ttl, decision.Reason, decision.Score),
 		Target:   entry.Target,
-	})
-	r.bansEnforcedTotal++
-	if r.state != nil {
-		r.state.UpdateKineticTelemetry(func(t *KineticTelemetry) {
-			t.BansEnforcedTotal++
-			t.ResponseAppliedTotal++
-			strike := now.UTC()
-			t.LastStrikeAt = &strike
-		})
 	}
-	return evidenceErr
+	r.bansEnforcedTotal++
+	r.state.UpdateKineticTelemetry(func(t *KineticTelemetry) {
+		t.BansEnforcedTotal++
+		t.ResponseAppliedTotal++
+		strike := now.UTC()
+		t.LastStrikeAt = &strike
+	})
+	return record, true
 }
 
 // RollbackApplied restores the exact pre-decision userspace state and undoes
@@ -478,7 +498,7 @@ func (r *KineticResponseEngine) RollbackApplied(entry BlockEntry) error {
 	if change.kernelAdded {
 		if r.core == nil {
 			kernelErr = errors.New("kernel rollback core is unavailable")
-		} else if err := r.core.Delete(entry.Target); err != nil {
+		} else if err := coreDeleteContainment(r.core, entry.Target); err != nil {
 			kernelErr = err
 		}
 	}

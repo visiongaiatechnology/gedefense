@@ -50,8 +50,10 @@ import (
 const (
 	// crossViewStatusInterval is the status+report cadence.
 	crossViewStatusInterval = 15 * time.Second
-	// crossViewDrainInterval is the event drain cadence.
-	crossViewDrainInterval = time.Second
+	// crossViewDrainInterval is the event drain cadence: 200 ms keeps the
+	// lightweight verifier below the former ~824 ms TTFA while the report/status
+	// cadence stays at 15 s.
+	crossViewDrainInterval = 200 * time.Millisecond
 	// crossViewDedupeTTL bounds the record dedupe window.
 	crossViewDedupeTTL = 10 * time.Minute
 	// crossViewSeenLimit bounds the dedupe bookkeeping map.
@@ -75,7 +77,7 @@ var crossViewToleratedRawTaps = map[string]struct{}{
 }
 
 // pollCrossView runs one status/report/drain cycle and returns the next due time.
-// The XDR loop ticks every 100 ms; this returns the 1 s drain cadence and
+// The XDR loop ticks every 100 ms; this returns the 200 ms drain cadence and
 // performs the status+report query only when the 15 s cadence is due. Nothing
 // here changes enforcement: there is no arm and no response request.
 func (e *XDREngine) pollCrossView(runtime RuntimeSettings, now time.Time, retryAfter time.Time) time.Time {
@@ -267,6 +269,13 @@ func (e *XDREngine) crossViewRawTapTolerated(event CoreCrossViewEvent) (bool, st
 	}
 	comm := strings.ToLower(strings.TrimSpace(event.Comm))
 	path := crossViewTapOwnerPath(event)
+	// FIND-012: a writable/dropped executable path is never tolerated on a mutable
+	// task name alone (prctl PR_SET_NAME). The suspicious identity is checked
+	// before any comm/base-name allowlist so `/tmp/x (deleted)` cannot masquerade
+	// as tcpdump.
+	if crossViewSuspiciousExecPath(path) {
+		return false, ""
+	}
 	base := ""
 	if path != "unknown" {
 		base = strings.ToLower(filepath.Base(path))

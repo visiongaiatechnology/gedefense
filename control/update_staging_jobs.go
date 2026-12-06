@@ -385,6 +385,12 @@ func moveIntoPlace(source, destination string) error {
 		return err
 	}
 	tempName := temp.Name()
+	// FIND-015: close the placeholder descriptor before the bounded copy reopens
+	// the exclusive temp name; the previous code leaked one FD per cross-device move.
+	if closeErr := temp.Close(); closeErr != nil {
+		_ = os.Remove(tempName)
+		return closeErr
+	}
 	cleanup := func() { _ = os.Remove(tempName) }
 	cleanup()
 	sourceFile, err := os.Open(source)

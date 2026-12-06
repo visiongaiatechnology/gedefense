@@ -14,36 +14,60 @@ fn resolve_exe(pid: i32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
-/// Pure hard protection predicate: PID 1..4, own core, systemd*/sshd/gedefense
-/// tasks, kernel threads (no readable `exe`) and every process running one of
-/// the protected system executables. Never widened by callers.
-fn protected_comm_or_exe(pid: i32, comm: &str, exe: Option<&Path>, own_pid: i32) -> bool {
-    if pid <= 4 || pid == own_pid {
-        return true;
+/// Canonical path prefixes of kernel/system executables the hard protection
+/// allowlist may shield. The comm name is process-controlled
+/// (`prctl(PR_SET_NAME)`), so it is never a protection key on its own.
+const PROTECTED_EXE_PREFIXES: &[&str] =
+    &["/usr/lib/systemd/", "/lib/systemd/", "/opt/vgt/gedefense/"];
+const PROTECTED_EXE_PATHS: &[&str] = &[
+    "/usr/lib/systemd/systemd",
+    "/lib/systemd/systemd",
+    "/usr/sbin/sshd",
+    "/usr/bin/sshd",
+    "/usr/bin/udevadm",
+    "/usr/sbin/udevadm",
+];
+
+/// Pure path shape of a protectable system executable. Used by tests and by
+/// [`verified_root_owned_executable`] after canonicalisation.
+fn protected_exe_shape(exe: &Path) -> bool {
+    let text = exe.to_string_lossy();
+    PROTECTED_EXE_PREFIXES
+        .iter()
+        .any(|prefix| text.starts_with(prefix))
+        || PROTECTED_EXE_PATHS.iter().any(|path| text == *path)
+}
+
+/// A process is protected only when its `/proc/<pid>/exe` link resolves to a
+/// regular, root-owned executable without group/world write permissions and
+/// its canonical path is a system executable path. The spoofable `comm` name
+/// is deliberately not an input.
+fn verified_root_owned_executable(exe: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(metadata) = fs::metadata(exe) else {
+        return false;
+    };
+    if !metadata.is_file() || metadata.uid() != 0 || metadata.mode() & 0o022 != 0 {
+        return false;
     }
-    if comm == "systemd"
-        || comm.starts_with("systemd-")
-        || comm == "(systemd)"
-        || comm == "(sd-executor)"
-        || comm == "(sd-pam)"
-        || comm == "(udev-worker)"
-        || comm == "udevadm"
-        || comm == "sshd"
-        || comm.starts_with("sshd:")
-        || comm.starts_with("gedefense")
-    {
+    let Ok(canonical) = fs::canonicalize(exe) else {
+        return false;
+    };
+    protected_exe_shape(&canonical)
+}
+
+/// Pure hard protection predicate: PID 1..4, own core, kernel threads handled by
+/// [`protected_proc_entry`], and verified root-owned system executables. The
+/// unprivileged `comm` field is never sufficient because it is forgeable with
+/// `prctl(PR_SET_NAME)`.
+fn protected_comm_or_exe(pid: i32, _comm: &str, exe: Option<&Path>, own_pid: i32) -> bool {
+    if pid <= 4 || pid == own_pid {
         return true;
     }
     let Some(exe) = exe else {
         return false;
     };
-    let exe = exe.to_string_lossy();
-    exe.starts_with("/opt/vgt/gedefense")
-        || exe.contains("/systemd")
-        || exe.ends_with("/sshd")
-        || exe.ends_with("/sshd-session")
-        || exe.starts_with("/usr/lib/systemd")
-        || exe.starts_with("/lib/systemd")
+    verified_root_owned_executable(exe)
 }
 
 /// Pure hard protection predicate for a live `/proc/<pid>` entry: PID 1..4,
@@ -51,17 +75,19 @@ fn protected_comm_or_exe(pid: i32, comm: &str, exe: Option<&Path>, own_pid: i32)
 /// every process running one of the protected system executables. Unreadable
 /// `/proc/<pid>/exe` on a non-kernel userspace process (`ppid != 2`, expected
 /// for `uid != 0` when `CAP_SYS_PTRACE` is absent) does not shield malware.
-pub(crate) fn protected_proc_entry(
-    entry: &ProcEntry,
-    exe: Option<&Path>,
-    own_pid: i32,
-) -> bool {
+pub(crate) fn protected_proc_entry(entry: &ProcEntry, exe: Option<&Path>, own_pid: i32) -> bool {
     entry.ppid == 2 || protected_comm_or_exe(entry.pid, &entry.comm, exe, own_pid)
 }
 
 #[cfg(test)]
-pub(crate) fn protected_target(pid: i32, comm: &str, exe: Option<&Path>, own_pid: i32) -> bool {
-    protected_comm_or_exe(pid, comm, exe, own_pid) || exe.is_none()
+pub(crate) fn protected_target(pid: i32, _comm: &str, exe: Option<&Path>, own_pid: i32) -> bool {
+    if pid <= 4 || pid == own_pid {
+        return true;
+    }
+    let Some(exe) = exe else {
+        return false;
+    };
+    protected_exe_shape(exe)
 }
 
 /// Pure check over a `/proc` snapshot: true when any member of `pgid` satisfies
@@ -80,8 +106,7 @@ where
         return true;
     }
     table.iter().any(|entry| {
-        entry.pgrp == pgid
-            && protected_proc_entry(entry, exe_lookup(entry.pid).as_deref(), own_pid)
+        entry.pgrp == pgid && protected_proc_entry(entry, exe_lookup(entry.pid).as_deref(), own_pid)
     })
 }
 
@@ -90,7 +115,12 @@ where
 pub(crate) fn process_group_has_protected_target(pgid: i32) -> Result<bool, BoxError> {
     let table = read_process_table()?;
     let own_pid = std::process::id() as i32;
-    Ok(group_has_protected_target(pgid, &table, own_pid, resolve_exe))
+    Ok(group_has_protected_target(
+        pgid,
+        &table,
+        own_pid,
+        resolve_exe,
+    ))
 }
 
 fn is_benign_kill_error(error: &std::io::Error) -> bool {
@@ -198,6 +228,21 @@ pub(crate) fn signal_process_tree(
     let table = read_process_table()?;
     let members = collect_tree_live(root_pid, &table)?;
     let own_pid = std::process::id() as i32;
+    // FIND-003 (VGT-AUDIT-20261206-6410): verify the root itself *before* any
+    // child is signaled. Previously a protected root was only noticed while the
+    // loop reached it, after its unprotected children had already been killed.
+    let Some(root_entry) = members.iter().find(|member| member.pid == root_pid) else {
+        return Err("tree root is missing from the collected tree".into());
+    };
+    let root_exe = resolve_exe(root_pid);
+    if protected_proc_entry(root_entry, root_exe.as_deref(), own_pid) {
+        return Err("kill tree root is protected".into());
+    }
+    // FIND-018: the tree snapshot must not have raced a PID reuse between the
+    // caller's identity proof and the actual signaling.
+    if proc_start_ticks(root_pid)? != expected_start {
+        return Err("PID identity mismatch after tree collection".into());
+    }
     // SAFETY: getpgrp has no arguments and cannot fail.
     let own_pgrp = unsafe { libc::getpgrp() };
     let mut killed = 0u32;

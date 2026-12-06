@@ -352,12 +352,23 @@ func parseCoreBpfGuardEvent(record string) (CoreBpfGuardEvent, error) {
 		}
 		helperIDs[index] = uint32(identifier)
 	}
+	// VGT-AUDIT-20261206-6410 FIND-005: the eBPF producer emits a non-zero
+	// helper_mask for OBSERVED/DENIED records when a high-risk helper was seen
+	// (raw helper_ids stay zero; the separate HELPER_RISK record carries them).
+	// The parser mirrors that contract: ids are only legal for HELPER_RISK, while
+	// the bounded helper mask is legal for every action.
+	//
+	// The mask is deliberately not cross-checked against the id lanes for
+	// HELPER_RISK: the verifier runs per thread and two threads of one loader can
+	// interleave the per-TGID mask/ids updates, so a genuine record may carry an
+	// id lane whose bit the racing mask write did not see (same contract as
+	// rust/gedefense-common).
 	if action == uint64(BpfGuardActionHelperRisk) {
 		if helperMask == 0 || nonZeroIDs == 0 {
 			return CoreBpfGuardEvent{}, errors.New("core returned a helper-risk event without helpers")
 		}
-	} else if helperMask != 0 || nonZeroIDs != 0 {
-		return CoreBpfGuardEvent{}, errors.New("core returned an observed event with helper metadata")
+	} else if nonZeroIDs != 0 {
+		return CoreBpfGuardEvent{}, errors.New("core returned helper ids outside a helper-risk event")
 	}
 	exeDev, devErr := parseBpfGuardUint(fields[12], 32)
 	exeIno, inoErr := parseBpfGuardUint(fields[13], 64)

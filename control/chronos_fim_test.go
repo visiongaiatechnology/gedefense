@@ -78,8 +78,11 @@ func TestChronosFIM_ResumableScan(t *testing.T) {
 	defer cancel()
 
 	cp1, _ := scanner.Scan(ctxCancel, false)
-	if cp1.Phase != "PAUSED" && cp1.Phase != "COMPLETED" {
-		t.Fatalf("expected PAUSED or COMPLETED, got %s", cp1.Phase)
+	// An interrupted walk may be observed in its resumable RUNNING phase (the
+	// cancellation timer can expire before the first batch boundary). The resume
+	// contract treats RUNNING and PAUSED identically.
+	if cp1.Phase != "PAUSED" && cp1.Phase != "COMPLETED" && cp1.Phase != "RUNNING" {
+		t.Fatalf("expected PAUSED, COMPLETED or resumable RUNNING, got %s", cp1.Phase)
 	}
 
 	// Resume scan to completion

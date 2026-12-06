@@ -285,3 +285,10 @@ export const getChameleonStatus = () => api('/api/v1/chameleon/status');
 export const revealChameleon = (reason, confirm, stepUpProof) => api('/api/v1/chameleon/reveal', { method: 'POST', json: { reason, confirm }, stepUpProof });
 export const overrideUpdateWindow = (input, stepUpProof) => api('/api/v1/xdr/update-window/override', { method: 'POST', json: input, stepUpProof });
 export const getAntispywareStatus = () => api('/api/v1/antispyware/status');
+
+// V6.4.1 AP C/D: compliance control mapping, reporting aid and signed dossier.
+export const getComplianceStatus = (framework = 'all') =>
+  api(`/api/v1/compliance/status?framework=${encodeURIComponent(framework)}`, { feedback: true });
+export const getComplianceIncidents = () => api('/api/v1/compliance/incidents', { feedback: true });
+export const exportComplianceDossier = () => api('/api/v1/compliance/export', { feedback: true });
+export const buildIncidentNotice = input => api('/api/v1/compliance/incident-report', { method: 'POST', json: input, feedback: true });

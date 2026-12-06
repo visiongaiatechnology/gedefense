@@ -13,9 +13,13 @@ import (
 // Maps kernel observations onto `XDR.LKM_LOAD` (a module load outside the
 // boot/package path, score 120) and `XDR.IO_URING_ANOMALY` (an io_uring ring
 // operation by a process whose lineage or executable is unusual, score 90).
-// Both rules are evidence-first and observe-only: `Decision:"alert"`,
-// `Action:"none"`, an explicit observe-only outcome, no kill path and no change
-// to `combineMatches`.
+// Both rules are evidence-first. Observe mode keeps the historical contract:
+// `Decision:"alert"`, `Action:"none"`, no kill path. AP 6.4.1 adds an opt-in
+// enforce overlay in EDR/Hardened Max: the eBPF LSM hooks may return -EPERM for
+// an untrusted/marked TGID (kernel record action DENY) and this control plane
+// then records evidence first and contains only a drop-root/shell/deleted
+// lineage through pidfd SIGKILL; trusted workers and every observe record are
+// never killed.
 //
 // TOLERATED policy (enforced here in the control plane, never silently in the
 // kernel):
@@ -35,7 +39,7 @@ import (
 // record is deduplicated by `(ts, kind, pid)`.
 
 // pollKernelHooks runs one status + drain cycle and returns the next due time.
-// The XDR loop ticks every 100 ms; this returns the drain cadence (1 s) and
+// The XDR loop ticks every 100 ms; this returns the 100 ms drain cadence and
 // performs the status query only when its 5 s cadence is due, so neither can
 // delay the other ingestion path.
 func (e *XDREngine) pollKernelHooks(runtime RuntimeSettings, now time.Time, retryAfter time.Time) time.Time {
@@ -57,6 +61,13 @@ func (e *XDREngine) pollKernelHooks(runtime RuntimeSettings, now time.Time, retr
 				}
 			}
 			e.kernelHooksFetchEpoch()
+		}
+		// The prevention trust sync must run even when a hooks capability is
+		// degraded, because it also covers the independent BPF-loader family.
+		if err := e.syncKernelPreventionTrust(); err != nil {
+			e.reportKernelPreventionSyncError(err)
+		} else {
+			e.reportKernelPreventionSyncError(nil)
 		}
 	}
 	events, dropped, drainErr := e.kernelHooksCore.KernelHookEvents()
@@ -213,6 +224,22 @@ func (e *XDREngine) recordKernelHookFinding(event CoreKernelHookEvent, now time.
 		e.recordKernelHookModuleFinding(event, path, parentComm, deleted, now)
 		return
 	}
+	if event.Action == KernelHookActionDeny && KernelHookKindIsIoUring(event.Kind) {
+		// The kernel already returned -EPERM (enforce mode). Evidence first, then
+		// the bounded pidfd containment for a drop-root/shell lineage only. One
+		// deny batch per TGID is enough evidence; repeated hook denials are the
+		// same incident until containment has acted.
+		if !e.claimKernelHookDenyWindow(event.TGID, now) {
+			return
+		}
+		unusual, trigger := kernelHookIoUringUnusual(event.Comm, path, parentComm, deleted)
+		if !unusual {
+			trigger = "kernel trust-map deny"
+		}
+		e.recordKernelHookIoUringFinding(event, path, parentComm, deleted, trigger, now, true)
+		e.containKernelHookIoUring(event, path, parentComm, deleted, trigger, now, e.kernelPreventionEnforce())
+		return
+	}
 	if KernelHookKindIsIoUring(event.Kind) {
 		if tolerated, reason := kernelHookIoUringTolerated(event.Comm, path, coreProcess); tolerated {
 			// `submit_req` is sampled per second; a tolerated process must not
@@ -236,7 +263,7 @@ func (e *XDREngine) recordKernelHookFinding(event CoreKernelHookEvent, now time.
 			// evidence; the kernel keeps sampling the records.
 			return
 		}
-		e.recordKernelHookIoUringFinding(event, path, parentComm, deleted, trigger, now)
+		e.recordKernelHookIoUringFinding(event, path, parentComm, deleted, trigger, now, false)
 	}
 }
 
@@ -275,12 +302,13 @@ func (e *XDREngine) recordKernelHookModuleFinding(
 		entityID:  fmt.Sprintf("pid:%d", event.TGID),
 		target:    fmt.Sprintf("pid:%d:kind:%d:code:%d", event.PID, event.Kind, event.DetailCode),
 		extraMeta: map[string]string{"family": "lkm", "module": moduleText, "taint": taintText},
-	}, event, path, parentComm, deleted, now)
+	}, event, path, parentComm, deleted, now, false)
 }
 
 // recordKernelHookIoUringFinding creates the `XDR.IO_URING_ANOMALY` incident.
 func (e *XDREngine) recordKernelHookIoUringFinding(
-	event CoreKernelHookEvent, path, parentComm string, deleted bool, trigger string, now time.Time,
+	event CoreKernelHookEvent, path, parentComm string, deleted bool, trigger string,
+	now time.Time, enforced bool,
 ) {
 	detailText := kernelHookDetailText(event.Kind, []byte(event.Detail))
 	summary := fmt.Sprintf(
@@ -304,7 +332,7 @@ func (e *XDREngine) recordKernelHookIoUringFinding(
 		entityID:   fmt.Sprintf("pid:%d", event.TGID),
 		target:     fmt.Sprintf("pid:%d:kind:%d:code:%d", event.PID, event.Kind, event.DetailCode),
 		extraMeta:  map[string]string{"family": "io_uring", "trigger": trigger, "detail": detailText},
-	}, event, path, parentComm, deleted, now)
+	}, event, path, parentComm, deleted, now, enforced)
 }
 
 // kernelHookIncidentInput groups the per-rule constants of one incident.
@@ -327,12 +355,15 @@ type kernelHookIncidentInput struct {
 // alert-only incident, exactly like the other V6.3.0 sensor families.
 func (e *XDREngine) recordKernelHookIncident(
 	input kernelHookIncidentInput, event CoreKernelHookEvent,
-	path, parentComm string, deleted bool, now time.Time,
+	path, parentComm string, deleted bool, now time.Time, enforced bool,
 ) {
 	if e == nil {
 		return
 	}
 	outcome := "observed only; the io_uring/LKM kernel hooks are observe-only and no active response was derived"
+	if enforced {
+		outcome = "kernel enforcement denied the operation with -EPERM; evidence was committed first and the containment correlation runs only for a drop-root/shell/deleted lineage"
+	}
 	if e.state != nil {
 		evidenceErr := e.state.RecordEvidence(EvidenceRecord{
 			Severity: input.severity, Kind: input.eventKind, Source: "kernel",
@@ -355,7 +386,7 @@ func (e *XDREngine) recordKernelHookIncident(
 		"parent_comm":  parentComm,
 		"deleted_exe":  fmt.Sprintf("%t", deleted),
 		"ts_ns":        fmt.Sprintf("%d", event.TsNS),
-		"observe_only": "true",
+		"observe_only": fmt.Sprintf("%t", !enforced),
 	}
 	for key, value := range input.extraMeta {
 		metadata[key] = value

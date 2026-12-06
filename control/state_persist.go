@@ -355,7 +355,20 @@ func (s *State) RecordEvidence(record EvidenceRecord) error {
 		return nil
 	}
 	_, err := ledger.Append(record)
+	line := s.applyEvidenceAppendResult(ledger, err)
+	if line != "" {
+		log.Print(line)
+	}
+	return err
+}
+
+// applyEvidenceAppendResult publishes the ledger state after one append/batch
+// attempt and returns the operator-facing line (if any) the caller must log.
+// It keeps single-record and batch producers on exactly the same evidence/XDR
+// health semantics.
+func (s *State) applyEvidenceAppendResult(ledger *EvidenceLedger, err error) string {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	var line string
 	switch {
 	case err == nil:
@@ -377,11 +390,7 @@ func (s *State) RecordEvidence(record EvidenceRecord) error {
 		s.evidenceStatus.Error = "evidence integrity unavailable"
 		line = s.markXDRCauseLocked(xdrCauseEvidence, "mandatory evidence ledger unavailable")
 	}
-	s.mu.Unlock()
-	if line != "" {
-		log.Print(line)
-	}
-	return err
+	return line
 }
 
 func (s *State) EvidenceHealthy() error {

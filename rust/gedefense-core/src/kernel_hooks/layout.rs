@@ -24,33 +24,45 @@ impl KernelHookLayout {
     }
 }
 
-/// Derives the payload offsets from the four tracepoint format files.
+/// Derives the payload offsets from the six tracepoint format files.
 pub(super) fn derive_layout() -> KernelHookLayout {
     let create = read_format_file("io_uring", "io_uring_create");
     let register = read_format_file("io_uring", "io_uring_register");
     let submit = read_format_file("io_uring", "io_uring_submit_req");
     let module_load = read_format_file("module", "module_load");
+    // FIND-004 lifecycle tracepoints. Neither layout is assumed: the 6.16 kernel
+    // changed the fork record's comm arrays to `__data_loc` strings (which moved
+    // `child_pid`), and `group_dead` only exists once the kernel publishes it.
+    let sched_fork = read_format_file("sched", "sched_process_fork");
+    let sched_exit = read_format_file("sched", "sched_process_exit");
     eprintln!(
-        "kernel hooks tracepoint format availability: io_uring_create={} io_uring_register={} io_uring_submit_req={} module_load={}",
+        "kernel hooks tracepoint format availability: io_uring_create={} io_uring_register={} io_uring_submit_req={} module_load={} sched_process_fork={} sched_process_exit={}",
         u8::from(create.is_some()),
         u8::from(register.is_some()),
         u8::from(submit.is_some()),
-        u8::from(module_load.is_some())
+        u8::from(module_load.is_some()),
+        u8::from(sched_fork.is_some()),
+        u8::from(sched_exit.is_some())
     );
     derive_layout_from_formats(
         create.as_deref(),
         register.as_deref(),
         submit.as_deref(),
         module_load.as_deref(),
+        sched_fork.as_deref(),
+        sched_exit.as_deref(),
     )
 }
 
 /// Pure layout derivation (unit-tested against real kernel format text).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn derive_layout_from_formats(
     create: Option<&str>,
     register: Option<&str>,
     submit: Option<&str>,
     module_load: Option<&str>,
+    sched_fork: Option<&str>,
+    sched_exit: Option<&str>,
 ) -> KernelHookLayout {
     let mut layout = KernelHookLayout::empty();
     if let Some(text) = create {
@@ -82,6 +94,20 @@ pub(super) fn derive_layout_from_formats(
         }
         if let Some(offset) = field_offset_in_format(text, &["name"]) {
             layout.set(KERNEL_HOOK_OFFSET_MODULE_LOAD_NAME, offset);
+        }
+    }
+    // FIND-004 lifecycle fields. `child_pid` is the only child identity the fork
+    // record carries (the child's TGID is not in the record); `group_dead` is
+    // absent on kernels that predate the field, which degrades the cleanup plan
+    // conservatively (see `gedefense_common::exit_cleanup`).
+    if let Some(text) = sched_fork {
+        if let Some(offset) = field_offset_in_format(text, &["child_pid"]) {
+            layout.set(KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID, offset);
+        }
+    }
+    if let Some(text) = sched_exit {
+        if let Some(offset) = field_offset_in_format(text, &["group_dead"]) {
+            layout.set(KERNEL_HOOK_OFFSET_SCHED_EXIT_GROUP_DEAD, offset);
         }
     }
     layout

@@ -6,7 +6,7 @@ use aya_ebpf::{
     programs::LsmContext,
 };
 use gedefense_common::{
-    cell_lsm_socket_create_denied, CellLsmDenyEvent, ACTION_DROP, CELL_LSM_DENY_NON_UNIX_SOCKET,
+    cell_lsm_socket_create_denied, CellLsmDenyEvent, ACTION_DROP, AF_RDS, CELL_LSM_DENY_NON_UNIX_SOCKET,
     KERNEL_PROBE_ACTION_DENY, KERNEL_PROBE_KIND_PROTOCOL,
 };
 use crate::maps::{CELL_LSM_EVENTS, CELL_LSM_POLICIES};
@@ -16,7 +16,6 @@ use crate::xdr_kernel;
 const AF_UNIX: i32 = 1;
 const AF_INET: i32 = 2;
 const AF_INET6: i32 = 10;
-const IPPROTO_RDS: i32 = 21;
 const IPPROTO_DCCP: i32 = 33;
 const IPPROTO_SCTP: i32 = 132;
 
@@ -71,20 +70,28 @@ fn try_cell_socket_create(ctx: LsmContext) -> Result<i32, i32> {
         return Ok(-EPERM);
     }
     if (family == AF_INET || family == AF_INET6)
-        && (protocol == IPPROTO_SCTP || protocol == IPPROTO_DCCP || protocol == IPPROTO_RDS)
+        && (protocol == IPPROTO_SCTP || protocol == IPPROTO_DCCP)
     {
         xdr_kernel::emit_kernel_probe(
             KERNEL_PROBE_KIND_PROTOCOL,
             KERNEL_PROBE_ACTION_DENY,
             0,
             protocol as u32,
-            if protocol == IPPROTO_SCTP {
-                b"SCTP"
-            } else if protocol == IPPROTO_DCCP {
-                b"DCCP"
-            } else {
-                b"RDS"
-            },
+            if protocol == IPPROTO_SCTP { b"SCTP" } else { b"DCCP" },
+        );
+        return Ok(-EPERM);
+    }
+    // Linux creates RDS as socket(AF_RDS /*21*/, SOCK_SEQPACKET, 0): the
+    // marker is the address family, never the protocol value. The previous
+    // `protocol == IPPROTO_RDS` test let the real AF_RDS socket through
+    // (FIND-002 / FIND-020).
+    if family == AF_RDS {
+        xdr_kernel::emit_kernel_probe(
+            KERNEL_PROBE_KIND_PROTOCOL,
+            KERNEL_PROBE_ACTION_DENY,
+            0,
+            AF_RDS as u32,
+            b"RDS",
         );
         return Ok(-EPERM);
     }

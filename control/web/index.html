@@ -24,7 +24,8 @@
   <link rel="stylesheet" href="/assets/overview-connections.css">
   <link rel="stylesheet" href="/assets/setup-wizard.css">
   <link rel="stylesheet" href="/assets/css/updates.css">
-  <script type="module" src="/assets/app.js"></script>
+  <link rel="stylesheet" href="/assets/compliance.css">
+<script type="module" src="/assets/app.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#workspace" data-i18n="skip.content">Zum Inhalt</a>
@@ -94,6 +95,11 @@
           <button class="nav-item" type="button" data-view="protection">
             <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
             <b data-i18n="nav.protectionCenter">Protection Center</b>
+          </button>
+          <button class="nav-item" type="button" data-view="compliance">
+            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 3l8 4v5c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
+            <b data-i18n="nav.compliance">Compliance</b>
+            <span class="nav-badge-l7">EU</span>
           </button>
           <button class="nav-item" type="button" data-view="l7">
             <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
@@ -3969,6 +3975,101 @@
             <p id="restartState" class="restart-state mt-sm" role="status" aria-live="polite"></p>
           </article>
         </section>
+  <section id="complianceView" class="view v64-view" data-page="compliance" aria-labelledby="complianceHeading" hidden>
+    <div class="view-context-bar glass-panel">
+      <div>
+        <p class="eyebrow" data-i18n="compliance.eyebrow">EU / DE COMPLIANCE READINESS</p>
+        <h2 id="complianceHeading" data-i18n="compliance.title">Live Technical Control Mapping &amp; Cryptographic Audit Evidence</h2>
+        <p class="view-context-desc" data-i18n="compliance.description">NIS2 / § 30 BSIG, ISO/IEC 27001:2022 und BSI IT-Grundschutz: GeDefense ordnet seine technischen Live-Kontrollen zu, weist Lücken ehrlich aus und erzeugt signierte Prüfer-Nachweise. Organisatorische Pflichten bleiben beim Betreiber.</p>
+      </div>
+      <div class="view-context-actions">
+        <button id="complianceRefreshBtn" class="button button-quiet" type="button" data-i18n="compliance.refresh">Aktualisieren</button>
+        <button id="complianceExportBtn" class="button button-primary" type="button" data-i18n="compliance.export.button">Prüfer-Dossier herunterladen</button>
+      </div>
+    </div>
+
+    <p id="complianceNotice" class="compliance-notice" role="status" aria-live="polite" hidden></p>
+    <p id="complianceBanner" class="compliance-banner" data-i18n="compliance.banner">Technische Controls &amp; Nachweise durch GeDefense — ISMS, § 38 BSIG, physische und vertragliche Kontrollen verbleiben in Betreiberverantwortung.</p>
+    <div class="compliance-meta">
+      <span id="complianceGeneratedAt" class="fs-xs text-dim"></span>
+      <span id="complianceVersion" class="fs-xs text-dim"></span>
+      <span id="complianceTotals" class="fs-xs text-dim"></span>
+    </div>
+
+    <div class="compliance-cards">
+      <article id="complianceNis2Card" class="glass-panel compliance-card" data-tone="neutral">
+        <p class="eyebrow" data-i18n="compliance.cards.nis2">NIS2 / § 30 BSIG Tech-Score</p>
+        <div id="complianceNis2Score" class="compliance-score">—</div>
+        <p id="complianceNis2Counts" class="fs-xs text-dim"></p>
+      </article>
+      <article class="glass-panel compliance-card" data-tone="neutral">
+        <p class="eyebrow" data-i18n="compliance.cards.iso">ISO/IEC 27001:2022 Annex A</p>
+        <div id="complianceIsoScore" class="compliance-score">—</div>
+        <p id="complianceIsoCounts" class="fs-xs text-dim"></p>
+      </article>
+      <article class="glass-panel compliance-card" data-tone="warn">
+        <p class="eyebrow" data-i18n="compliance.cards.reporting">§ 32 BSIG / Art. 23 NIS2 Meldefristen</p>
+        <div id="complianceIncidentCount" class="compliance-score">0</div>
+        <p class="fs-xs text-dim" data-i18n="compliance.cards.reportingHint">Meldepflichtige kritische Vorfälle in Beobachtung</p>
+        <p id="complianceIncidentDeadlines" class="fs-xs"></p>
+      </article>
+      <article class="glass-panel compliance-card" data-tone="good">
+        <p class="eyebrow" data-i18n="compliance.cards.evidence">Prüfer-Beweiskette</p>
+        <div id="complianceEvidenceState" class="compliance-score fs-md">—</div>
+        <p id="complianceEvidenceScope" class="fs-xs text-dim"></p>
+        <p class="fs-xs text-dim" data-i18n="compliance.cards.evidenceHint">Evidence Chain + Witness + FIM, signiert mit dem Audit-/Evidence-Schlüssel</p>
+      </article>
+    </div>
+
+    <article class="glass-panel panel-padded mt-lg">
+      <div class="section-head flex-between">
+        <div>
+          <p class="eyebrow" data-i18n="compliance.matrix.eyebrow">LIVE CONTROL MAPPING</p>
+          <h3 class="m-0" data-i18n="compliance.matrix.title">Normative Anforderungen &amp; technische GeDefense-Kontrollen</h3>
+        </div>
+        <div class="compliance-controls">
+          <div id="complianceTabs" class="compliance-tabs" role="tablist" aria-label="Frameworks"></div>
+          <label class="fs-xs compliance-filter">
+            <span data-i18n="compliance.filter.label">Filter</span>
+            <select id="complianceFilter">
+              <option value="all" data-i18n="compliance.filter.all">Alle</option>
+              <option value="action" data-i18n="compliance.filter.action">Handlungsbedarf</option>
+              <option value="verified" data-i18n="compliance.filter.verified">Verified</option>
+              <option value="org" data-i18n="compliance.filter.org">Org-Required</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <p id="complianceMatrixCount" class="fs-xs text-dim"></p>
+      <div class="table-wrap">
+        <table class="data-table compliance-table">
+          <thead>
+            <tr>
+              <th data-i18n="compliance.table.reference">Norm / Paragraph</th>
+              <th data-i18n="compliance.table.requirement">Anforderung</th>
+              <th data-i18n="compliance.table.controls">GeDefense-Kontrolle(n)</th>
+              <th data-i18n="compliance.table.status">Live-Status</th>
+              <th data-i18n="compliance.table.evidence">Begründender Live-Wert</th>
+            </tr>
+          </thead>
+          <tbody id="complianceMatrixBody"></tbody>
+        </table>
+      </div>
+    </article>
+
+    <article class="glass-panel panel-padded mt-lg">
+      <div class="section-head flex-between">
+        <div>
+          <p class="eyebrow" data-i18n="compliance.incidents.eyebrow">§ 32 BSIG / ART. 23 NIS2</p>
+          <h3 class="m-0" data-i18n="compliance.incidents.title">Meldungskandidaten &amp; Fristen (24 h / 72 h / 30 d)</h3>
+        </div>
+        <button id="complianceIncidentRefresh" class="button button-quiet" type="button" data-i18n="compliance.incidents.refresh">Fristen aktualisieren</button>
+      </div>
+      <p class="fs-xs text-dim" data-i18n="compliance.incidents.hint">Der Meldehelfer erzeugt eine Vorlage. Die Meldung selbst wird nicht versendet; Inhalt und Meldeweg sind menschlich zu prüfen.</p>
+      <div id="complianceIncidentList" class="compliance-incidents"></div>
+    </article>
+  </section>
+
       </main>
     </div>
   </div>

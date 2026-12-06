@@ -8,6 +8,7 @@ package main
 import (
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -279,5 +280,66 @@ func TestParserCellsManagerRequireHostLayers(t *testing.T) {
 		if !completeCore.has(call) {
 			t.Fatalf("burn did not remove layer scope %s: %v", call, completeCore.recorded())
 		}
+	}
+}
+
+func TestParserCellsManagerPreparesBeforeHostLayersAndStartsAfterACK(t *testing.T) {
+	complete := newParserCellFixture(t, true)
+	complete.enableStyx(t)
+	core := &parserCellFakeCore{}
+	complete.manager.kernel = newParserCellFakeKernelDynamic(core, complete.settings.Get, true)
+	complete.updateCells(t, func(cells *ParserCellsFabricSettings) { cells.RequireHostLayers = true })
+	var sawStartAfterLayers atomic.Bool
+	complete.helper.set(func(h *parserCellFakeHelper) {
+		h.onCall = func(command string) {
+			complete.log.mu.Lock()
+			complete.log.order = append(complete.log.order, "helper:"+command)
+			complete.log.mu.Unlock()
+			if command == "CELL_START" {
+				if core.has("CELL_POLICY_SET") && core.has("STYX_MODE_SET") && core.has("TITAN_EXEC_SCOPE_SET") {
+					sawStartAfterLayers.Store(true)
+				}
+			}
+		}
+	})
+	opened := complete.openCell(t, 120)
+	commands := complete.helper.commands()
+	prepare, started := -1, -1
+	for index, command := range commands {
+		switch command {
+		case "CELL_PREPARE":
+			if prepare < 0 {
+				prepare = index
+			}
+		case "CELL_START":
+			if started < 0 {
+				started = index
+			}
+		}
+	}
+	if prepare < 0 || started < 0 || started < prepare {
+		t.Fatalf("prepare/start ordering wrong: %v", commands)
+	}
+	if !sawStartAfterLayers.Load() {
+		t.Fatal("CELL_START was sent before the L2/L3/L4 policy ACKs")
+	}
+	if opened.State != parserCellStateIsolated || !opened.Layers.Satisfied {
+		t.Fatalf("verified start did not produce an isolated cell: %+v", opened)
+	}
+}
+
+func TestParserCellsManagerStartFailureIsFailClosed(t *testing.T) {
+	fixture := newParserCellFixture(t, true)
+	fixture.helper.set(func(h *parserCellFakeHelper) { h.startErr = "start-unverified" })
+	_, err := fixture.openCellExpectError(t)
+	if parserCellErrorCode(err) != "start-failed" {
+		t.Fatalf("unverified start was not refused with start-failed: %v", err)
+	}
+	status := fixture.manager.Status()
+	if status.Active != 0 || len(status.Cells) != 0 {
+		t.Fatalf("a cell whose start was not verified is tracked active: %+v", status)
+	}
+	if fixture.log.orderIndex("helper:CELL_BURN") < 0 {
+		t.Fatal("the unverified cell was not burned")
 	}
 }

@@ -42,6 +42,14 @@ type incidentRecoveryFile struct {
 	Size    int64  `json:"size"`
 	Mode    uint32 `json:"mode"`
 	SHA256  string `json:"sha256,omitempty"`
+	// V6.4.1 AP E2: gzip sealing metadata. Old archives carry only SHA256/Size and
+	// remain readable (Compression empty = plaintext).
+	Compression      string `json:"compression,omitempty"`
+	PlainName        string `json:"plain_name,omitempty"`
+	PlainSize        int64  `json:"plain_size,omitempty"`
+	PlainSHA256      string `json:"plain_sha256,omitempty"`
+	CompressedSize   int64  `json:"compressed_size,omitempty"`
+	CompressedSHA256 string `json:"compressed_sha256,omitempty"`
 }
 
 type incidentRecoveryManifest struct {
@@ -249,7 +257,7 @@ func (l *IncidentLogger) archiveIncidentSegments(ctx context.Context, reasonSHA2
 		return IncidentRecoveryResult{}, err
 	}
 
-	logMeta, err := archiveRecoveryFile(ctx, l.path, filepath.Join(archiveDir, "incident-log.bin"), l.maxBytes)
+	logMeta, err := archiveCompressedRecoveryFile(ctx, l.path, filepath.Join(archiveDir, "incident-log.bin.gz"), l.maxBytes)
 	if err != nil {
 		return IncidentRecoveryResult{}, fmt.Errorf("archive incident log: %w", err)
 	}
@@ -280,12 +288,12 @@ func (l *IncidentLogger) archiveIncidentSegments(ctx context.Context, reasonSHA2
 	// the disk. It is skipped entirely while a marker file lies in the recovery root: a start-up that
 	// finds a marker without its archive refuses to run, and being conservative here costs a little
 	// disk while being wrong costs the operator their recovery path.
-	const incidentArchiveRetention = 24
+	policy := effectiveArchiveRetention()
 	if markers, markerErr := filepath.Glob(filepath.Join(recoveryRoot, "*.json")); markerErr == nil && len(markers) == 0 {
-		if removed, pruneErr := pruneCompleteArchives(recoveryRoot, "", incidentArchiveRetention, ""); pruneErr != nil {
+		if removed, pruneErr := pruneArchivesByRetention(recoveryRoot, "", policy, ""); pruneErr != nil {
 			log.Printf("incident archive retention: %v", pruneErr)
 		} else if removed > 0 {
-			log.Printf("incident archive retention: removed %d of %d sealed archives", removed, incidentArchiveRetention)
+			log.Printf("incident archive retention: removed %d archive(s) (age=%dd bytes=%d count=%d)", removed, policy.MaxAgeDays, policy.MaxBytes, policy.MaxCount)
 		}
 	}
 	manifestDigest := sha256.Sum256(manifestBytes)

@@ -14,7 +14,9 @@ impl BpfGuardCore {
             eprintln!("bpf guard LSM hook inactive: BPF-LSM BTF unavailable");
             return;
         };
-        let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(BPF_GUARD_LSM_PROGRAM)) else {
+        let Some(program) =
+            ebpf.program_mut(&crate::chameleon::program_name(BPF_GUARD_LSM_PROGRAM))
+        else {
             eprintln!("bpf guard program {BPF_GUARD_LSM_PROGRAM} missing; not attached");
             return;
         };
@@ -36,7 +38,8 @@ impl BpfGuardCore {
 impl BpfGuardCore {
     /// `syscalls/sys_enter_bpf` tracepoint. Attached independently of BPF-LSM.
     pub(super) fn attach_tracepoint(&mut self, ebpf: &mut Ebpf) {
-        let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(BPF_GUARD_TP_PROGRAM)) else {
+        let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(BPF_GUARD_TP_PROGRAM))
+        else {
             eprintln!("bpf guard program {BPF_GUARD_TP_PROGRAM} missing; tracepoint not attached");
             return;
         };
@@ -69,7 +72,9 @@ impl BpfGuardCore {
             );
             return;
         }
-        let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(BPF_GUARD_HELPER_PROGRAM)) else {
+        let Some(program) =
+            ebpf.program_mut(&crate::chameleon::program_name(BPF_GUARD_HELPER_PROGRAM))
+        else {
             eprintln!("bpf guard program {BPF_GUARD_HELPER_PROGRAM} missing; kprobe not attached");
             return;
         };
@@ -102,7 +107,7 @@ impl BpfGuardCore {
 
 impl BpfGuardCore {
     pub(super) fn set_armed(&mut self, armed: bool) -> Result<String, BoxError> {
-        let word = encode_state_word(self.epoch, armed);
+        let word = encode_state_word(self.epoch, armed, self.enforce);
         self.state.set(BPF_GUARD_STATE_INDEX, word, 0)?;
         self.enabled = armed;
         if !armed {

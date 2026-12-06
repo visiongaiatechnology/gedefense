@@ -48,17 +48,35 @@ func (s *APIServer) evidenceStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"status": ledger.Status(), "records": ledger.Recent(limit)})
 }
 
+// evidenceVerifyCooldown bounds how often an observer GET can trigger the full
+// (mutex-holding) ledger walk. The cached result is the authenticated status of
+// the walk that just completed; a new record or explicit operator action still
+// invalidates after the short cooldown.
+const evidenceVerifyCooldown = 30 * time.Second
+
 func (s *APIServer) evidenceVerify(w http.ResponseWriter, _ *http.Request) {
 	ledger := s.state.EvidenceLedger()
 	if ledger == nil {
 		apiError(w, http.StatusServiceUnavailable, "evidence ledger unavailable", nil)
 		return
 	}
+	if !s.evidenceVerifyMu.TryLock() {
+		apiError(w, http.StatusConflict, "evidence verification already in progress", nil)
+		return
+	}
+	defer s.evidenceVerifyMu.Unlock()
+	now := time.Now()
+	if !s.evidenceVerifyAt.IsZero() && now.Sub(s.evidenceVerifyAt) < evidenceVerifyCooldown {
+		writeJSON(w, http.StatusOK, s.evidenceVerifyStatus)
+		return
+	}
 	if err := ledger.Verify(); err != nil {
 		apiError(w, http.StatusServiceUnavailable, "evidence verification failed", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, ledger.Status())
+	s.evidenceVerifyStatus = ledger.Status()
+	s.evidenceVerifyAt = now
+	writeJSON(w, http.StatusOK, s.evidenceVerifyStatus)
 }
 
 func (s *APIServer) ackIncident(w http.ResponseWriter, r *http.Request) {

@@ -242,7 +242,7 @@ func TestKernelHookIoUringFindingIsObserveOnly(t *testing.T) {
 	event.DetailCode = 9
 	event.Detail = "\x20\x80\x00\x00"
 	engine.recordKernelHookIoUringFinding(event, "/tmp/worker", "bash", false,
-		"executable lives in a temporary writable path", now)
+		"executable lives in a temporary writable path", now, false)
 	incidents := kernelHookIncidentsWithRule(engine, "XDR.IO_URING_ANOMALY")
 	if len(incidents) != 1 {
 		t.Fatalf("expected one XDR.IO_URING_ANOMALY incident, got %d", len(incidents))
@@ -380,12 +380,12 @@ func TestKernelHookPollCadenceArmsOnceAndDrains(t *testing.T) {
 		t.Fatalf("first poll scheduled %v, want drain cadence", next.Sub(start))
 	}
 	// Inside the drain interval nothing runs.
-	next = engine.pollKernelHooks(runtime, start.Add(100*time.Millisecond), next)
+	next = engine.pollKernelHooks(runtime, start.Add(10*time.Millisecond), next)
 	if fake.eventCalls != 1 || fake.statusCalls != 1 {
 		t.Fatalf("early poll ran: status=%d events=%d", fake.statusCalls, fake.eventCalls)
 	}
-	// One second later the drain runs, the 5 s status cadence does not.
-	next = engine.pollKernelHooks(runtime, start.Add(time.Second), next)
+	// One drain interval later the drain runs, the 5 s status cadence does not.
+	next = engine.pollKernelHooks(runtime, start.Add(100*time.Millisecond), next)
 	if fake.eventCalls != 2 || fake.statusCalls != 1 {
 		t.Fatalf("drain cadence calls: status=%d events=%d", fake.statusCalls, fake.eventCalls)
 	}

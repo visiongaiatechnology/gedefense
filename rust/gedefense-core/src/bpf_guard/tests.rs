@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod tests {
+    use super::super::attach::*;
+    use super::super::drain::*;
     use super::super::*;
-use super::super::attach::*;
-use super::super::drain::*;
     use gedefense_common::{
         BPF_GUARD_STATE_ABI, BPF_GUARD_STATE_ABI_SHIFT, BPF_GUARD_STATE_ARMED_SHIFT,
         BPF_GUARD_STATE_MAGIC, BPF_GUARD_STATE_MAGIC_SHIFT,
@@ -28,8 +28,12 @@ use super::super::drain::*;
 
     #[test]
     fn state_word_carries_epoch_armed_magic_and_abi() {
-        let word = encode_state_word(0xdead_beef_cafe_f00d, true);
+        let word = encode_state_word(0xdead_beef_cafe_f00d, true, false);
         assert!(gedefense_common::bpf_guard_state_armed(word));
+        assert!(!gedefense_common::bpf_guard_state_enforce(word));
+        let enforced = encode_state_word(0xdead_beef_cafe_f00d, true, true);
+        assert!(gedefense_common::bpf_guard_state_armed(enforced));
+        assert!(gedefense_common::bpf_guard_state_enforce(enforced));
         assert_eq!((word & u64::from(u32::MAX)) as u32, 0xcafe_f00d);
         assert_eq!((word >> BPF_GUARD_STATE_ARMED_SHIFT) & 1, 1, "armed bit");
         assert_eq!(
@@ -41,7 +45,7 @@ use super::super::drain::*;
             u64::from(BPF_GUARD_STATE_ABI)
         );
         assert!(!gedefense_common::bpf_guard_state_armed(encode_state_word(
-            7, false
+            7, false, false
         )));
         assert!(!gedefense_common::bpf_guard_state_armed(0));
     }
@@ -97,6 +101,76 @@ use super::super::drain::*;
         image.extend_from_slice(&types);
         image.extend_from_slice(strings.as_bytes());
         image
+    }
+
+    /// Encodes one event in the fixed 64-byte wire layout so the shared decoder
+    /// can be exercised from the core side (the wire contract itself is
+    /// asserted in `gedefense-common`).
+    fn encode_wire(event: &BpfGuardEvent) -> [u8; gedefense_common::BPF_GUARD_EVENT_WIRE_BYTES] {
+        let mut raw = [0u8; gedefense_common::BPF_GUARD_EVENT_WIRE_BYTES];
+        raw[0..8].copy_from_slice(&event.ts_ns.to_ne_bytes());
+        raw[8..12].copy_from_slice(&event.pid.to_ne_bytes());
+        raw[12..16].copy_from_slice(&event.tgid.to_ne_bytes());
+        raw[16..20].copy_from_slice(&event.uid.to_ne_bytes());
+        raw[20] = event.action;
+        raw[21] = event.command;
+        raw[22] = event.prog_type;
+        raw[23] = event.reserved;
+        raw[24..28].copy_from_slice(&event.helper_mask.to_ne_bytes());
+        raw[28..30].copy_from_slice(&event.helper_ids[0].to_ne_bytes());
+        raw[30..32].copy_from_slice(&event.helper_ids[1].to_ne_bytes());
+        raw[32..34].copy_from_slice(&event.helper_ids[2].to_ne_bytes());
+        raw[34..36].copy_from_slice(&event.helper_ids[3].to_ne_bytes());
+        raw[36..40].copy_from_slice(&event.exe_dev.to_ne_bytes());
+        raw[40..48].copy_from_slice(&event.exe_ino.to_ne_bytes());
+        raw[48..64].copy_from_slice(&event.comm);
+        raw
+    }
+
+    #[test]
+    fn event_text_record_keeps_the_high_risk_denied_context() {
+        // FIND-005: a DENIED record that follows a high-risk helper keeps its
+        // accumulated `helper_mask` on the 15-field text wire, with the raw id
+        // lanes zero (ids stay HELPER_RISK-only). The Go parser accepts this
+        // shape unchanged; only the Rust decoder used to reject it.
+        let mut event = sample_event();
+        event.action = gedefense_common::BPF_GUARD_ACTION_DENIED;
+        event.helper_mask = gedefense_common::HELPER_BIT_PROBE_WRITE_USER
+            | gedefense_common::HELPER_BIT_SEND_SIGNAL;
+        let record = encode_event_text(&event);
+        let fields: Vec<&str> = record.split(':').collect();
+        assert_eq!(fields.len(), 15);
+        assert_eq!(fields[4], "3");
+        assert_eq!(
+            fields[7],
+            (gedefense_common::HELPER_BIT_PROBE_WRITE_USER
+                | gedefense_common::HELPER_BIT_SEND_SIGNAL)
+                .to_string()
+        );
+        assert_eq!(&fields[8..12], &["0", "0", "0", "0"]);
+        // The re-encoded record still round-trips through the shared decoder.
+        assert_eq!(
+            gedefense_common::decode_bpf_guard_event(&encode_wire(&event)),
+            Some(event)
+        );
+        // And the same mask on an OBSERVED high-risk record survives too.
+        let mut observed = sample_event();
+        observed.helper_mask = gedefense_common::HELPER_BIT_SEND_SIGNAL;
+        assert_eq!(
+            gedefense_common::decode_bpf_guard_event(&encode_wire(&observed)),
+            Some(observed)
+        );
+    }
+
+    #[test]
+    fn empty_drain_answers_use_the_reject_delta() {
+        // FIND-005 regression: `empty` is a per-drain fact. A reject in an
+        // earlier drain must not leak into later empty answers, while a reject
+        // or a ring drop in *this* drain still produces `"<dropped>|"`.
+        assert_eq!(empty_drain_text(0, 0), "empty");
+        assert_eq!(empty_drain_text(0, 1), "0|");
+        assert_eq!(empty_drain_text(3, 0), "3|");
+        assert_eq!(empty_drain_text(2, 2), "2|");
     }
 
     #[test]

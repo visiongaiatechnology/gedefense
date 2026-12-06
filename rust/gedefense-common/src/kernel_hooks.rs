@@ -15,7 +15,15 @@
 //!   probe attached to a direct-argument symbol (see `KERNEL_HOOK_FLAG_*`),
 //! - BTF-optional `lsm/uring_override_creds|uring_sqpoll|uring_cmd`: the LSM
 //!   hooks that exist only on kernels which expose them. They are observe-only
-//!   and always return the previous LSM program's verdict.
+//!   and always return the previous LSM program's verdict,
+//! - `tp/sched/sched_process_exit|sched_process_fork` (FIND-004): the lifecycle
+//!   coupling of the io_uring untrusted mark. The exit tracepoint removes the
+//!   marked TGID (and its bounded helper tracking) exactly when the final task
+//!   of the thread group exits, and removes per-thread entries on every thread
+//!   exit; the fork tracepoint propagates the mark to a marked process's
+//!   children. Both programs are silent map maintenance: they emit no ring
+//!   record (fork/exit are system-wide high-frequency events) and they never
+//!   deny on their own.
 //!
 //! The guard is observe-only: it never denies, kills or changes kernel policy.
 //! The control plane maps the records onto `XDR.IO_URING_ANOMALY` /
@@ -77,10 +85,34 @@
 //! means "not known on this kernel": the eBPF program then emits the event with
 //! identity only and records a read failure instead of reading a wrong offset.
 //! This is the honest degraded detail mode; it is never a fake claim.
+//!
+//! # Lifecycle coupling of the io_uring mark (`FIND-004`)
+//!
+//! A TGID mark without a lifecycle is a PID-reuse hazard: after the process
+//! exits, its pid can be recycled by an unrelated process that would then
+//! inherit the kernel's `-EPERM` silence. The definition therefore couples the
+//! mark to the process lifecycle:
+//!
+//! - a mark is planted only when the core attached the exit-cleanup tracepoint
+//!   and published [`KERNEL_HOOK_FLAG_LIFECYCLE`] in the state word
+//!   ([`kernel_hook_state_lifecycle`]); without a cleanup path the kernel half
+//!   keeps emitting the DENY evidence but never plants a mark,
+//! - `sched_process_exit` removes the TGID mark/helper tracking when the final
+//!   thread of the group exits, and removes a per-thread entry on every thread
+//!   exit ([`exit_cleanup`]),
+//! - `sched_process_fork` propagates the mark to a marked parent's child
+//!   ([`fork_mark_target`]). A thread clone shares the already-marked parent
+//!   TGID; the TID entry it creates is removed at that thread's exit.
+//!
+//! The bounded LRU maps stay bounded: a mark can still be evicted under
+//! pressure (documented residual risk), but it can no longer outlive its
+//! process's pid.
 
 mod helpers;
+mod lifecycle;
 
 pub use self::helpers::*;
+pub use self::lifecycle::*;
 
 /// Wire size of one [`KernelHookEvent`].
 pub const KERNEL_HOOK_EVENT_WIRE_BYTES: usize = 64;
@@ -97,9 +129,10 @@ pub const KERNEL_HOOK_COMM_BYTES: usize = 16;
 /// Highest representable kind; a record above this cannot be produced.
 pub const KERNEL_HOOK_MAX_KIND: u8 = 10;
 
-/// `KERNEL_HOOK_OFFSETS` capacity. Slots 0..6 carry tracepoint field byte
-/// offsets; slot 7 is reserved and must stay zero.
-pub const KERNEL_HOOK_OFFSET_SLOTS: u32 = 8;
+/// `KERNEL_HOOK_OFFSETS` capacity. Slots 0..=6 carry tracepoint field byte
+/// offsets, slot 7 stays reserved, slots 8..=9 carry the lifecycle-tracepoint
+/// fields of the `io_uring` mark coupling (FIND-004, see below).
+pub const KERNEL_HOOK_OFFSET_SLOTS: u32 = 10;
 
 /// `io_uring_create`: `int fd` field offset.
 pub const KERNEL_HOOK_OFFSET_IO_URING_CREATE_FD: u32 = 0;
@@ -116,6 +149,19 @@ pub const KERNEL_HOOK_OFFSET_IO_URING_SUBMIT_OPCODE: u32 = 4;
 pub const KERNEL_HOOK_OFFSET_MODULE_LOAD_TAINTS: u32 = 5;
 /// `module_load`: `__data_loc char[] name` field offset.
 pub const KERNEL_HOOK_OFFSET_MODULE_LOAD_NAME: u32 = 6;
+/// `sched_process_fork` (lifecycle coupling, FIND-004): `pid_t child_pid` field
+/// offset. The fork tracepoint runs in the parent's context, so the child id is
+/// the only identity the record carries; for a real process fork it is also the
+/// child TGID. Derived at load time from the kernel's format file, never
+/// hardcoded (the record layout changed in 6.16 when the comm arrays became
+/// `__data_loc` strings).
+pub const KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID: u32 = 8;
+/// `sched_process_exit` (lifecycle coupling, FIND-004): `bool group_dead` field
+/// offset. `true` only for the final task of a thread group, i.e. the moment
+/// the TGID may be recycled. Kernels that do not publish the field leave this
+/// slot `0` and the cleanup plan degrades conservatively (see
+/// [`exit_cleanup`]).
+pub const KERNEL_HOOK_OFFSET_SCHED_EXIT_GROUP_DEAD: u32 = 9;
 /// Upper bound applied to a `__data_loc` name offset before it is used as a
 /// pointer offset onto the tracepoint record (defensive bound, not a layout).
 pub const KERNEL_HOOK_MAX_RECORD_OFFSET: u32 = 4096;
@@ -166,7 +212,7 @@ const _: () = assert!(core::mem::align_of::<KernelHookEvent>() == 8);
 const _: () = assert!(KERNEL_HOOK_STATE_MAGIC == 0x4b);
 const _: () = assert!(KERNEL_HOOK_STATE_ABI == 1);
 const _: () = assert!(KERNEL_HOOK_STATE_FLAGS_SHIFT == 33);
-const _: () = assert!(KERNEL_HOOK_FLAG_ALL == 0b0000_0011);
+const _: () = assert!(KERNEL_HOOK_FLAG_ALL == 0b0000_1111);
 
 /// Decodes one fixed-size kernel-hook record; `None` for every record the
 /// kernel producer cannot have emitted.

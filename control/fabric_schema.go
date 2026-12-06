@@ -480,6 +480,12 @@ var fabricSettingDefinitions = []fabricSettingDefinition{
 		desc: "Records returned when the caller does not request a page size."},
 	{module: "integrity", group: "Evidence Ledger", key: "evidence.api_recent_max", label: "Maximum Page Size", kind: FabricTypeInteger, def: 500, min: intPtr(1), max: intPtr(4096), class: FabricApplyHot, risk: FabricRiskLow,
 		desc: "Ceiling for a caller-requested page size."},
+	{module: "integrity", group: "Evidence Ledger", key: "evidence.archive_max_age_days", label: "Archive Max Age", kind: FabricTypeInteger, unit: "days", def: 30, min: intPtr(1), max: intPtr(3650), class: FabricApplyHot, risk: FabricRiskMedium,
+		desc: "Maximum age of a sealed evidence/incident archive. Older complete archives are pruned."},
+	{module: "integrity", group: "Evidence Ledger", key: "evidence.archive_max_bytes", label: "Archive Byte Ceiling", kind: FabricTypeInteger, unit: "bytes", def: 2147483648, min: intPtr(268435456), max: intPtr(68719476736), class: FabricApplyHot, risk: FabricRiskMedium,
+		desc: "Combined ceiling for archive/ and xdr-recovery/; oldest complete archives are pruned first."},
+	{module: "integrity", group: "Evidence Ledger", key: "evidence.archive_max_count", label: "Archive Count Ceiling", kind: FabricTypeInteger, def: 24, min: intPtr(2), max: intPtr(1024), class: FabricApplyHot, risk: FabricRiskMedium,
+		desc: "Maximum number of complete sealed archives kept; the marker-protected archive is never removed."},
 
 	// ------------------------------------------------------------ boot trust
 	{module: "boot_trust", group: "Evidence Cache", key: "ttl_seconds", label: "Evidence Lifetime", kind: FabricTypeInteger, unit: "s", def: 300, min: intPtr(5), max: intPtr(86400), class: FabricApplyHot, risk: FabricRiskMedium,

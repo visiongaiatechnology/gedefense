@@ -256,6 +256,7 @@ func validateRuntimeSettings(settings *RuntimeSettings) error {
 			return fmt.Errorf("integrity settings: %w", err)
 		}
 		settings.Integrity = &integrity
+		archiveRetentionFromIntegrity(&integrity)
 	}
 	if settings.BootTrust != nil {
 		bootTrust := cloneBootTrustFabricSettings(*settings.BootTrust)

@@ -91,7 +91,10 @@ fn wire_layout_matches_the_64_byte_contract() {
         offset_of!(KernelHookEvent, comm) + KERNEL_HOOK_COMM_BYTES,
         KERNEL_HOOK_EVENT_WIRE_BYTES
     );
-    assert_eq!(KERNEL_HOOK_EVENT_RING_BYTES as usize / KERNEL_HOOK_EVENT_WIRE_BYTES, 1024);
+    assert_eq!(
+        KERNEL_HOOK_EVENT_RING_BYTES as usize / KERNEL_HOOK_EVENT_WIRE_BYTES,
+        1024
+    );
     assert_eq!(KERNEL_HOOK_DETAIL_BYTES, 20);
     assert_eq!(KERNEL_HOOK_COMM_BYTES, 16);
     assert_eq!(KERNEL_HOOK_MAX_EVENTS_PER_DRAIN, 16);
@@ -117,7 +120,10 @@ fn decoder_roundtrips_every_kind() {
 fn decoder_rejects_records_the_kernel_cannot_have_emitted() {
     let good = encode(&sample_create());
     for length in [0usize, 1, 32, 63] {
-        assert!(decode_kernel_hook_event(&good[..length]).is_none(), "{length}");
+        assert!(
+            decode_kernel_hook_event(&good[..length]).is_none(),
+            "{length}"
+        );
     }
     let mut extra = [0u8; KERNEL_HOOK_EVENT_WIRE_BYTES + 1];
     extra[..KERNEL_HOOK_EVENT_WIRE_BYTES].copy_from_slice(&good);
@@ -211,9 +217,16 @@ fn offset_slots_are_distinct_and_bounded() {
         assert_eq!(*slot as usize, index);
         assert!(*slot < KERNEL_HOOK_OFFSET_SLOTS);
     }
-    // Slot 7 is reserved for a future field and must stay unassigned.
+    // FIND-004 lifecycle slots are additive; the formerly reserved slot 7 stays
+    // unused so the historical slot numbering is unchanged.
+    assert_eq!(KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID, 8);
+    assert_eq!(KERNEL_HOOK_OFFSET_SCHED_EXIT_GROUP_DEAD, 9);
     assert!(!slots.contains(&7));
-    assert_eq!(KERNEL_HOOK_OFFSET_SLOTS, 8);
+    assert!(!slots.contains(&KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID));
+    assert!(!slots.contains(&KERNEL_HOOK_OFFSET_SCHED_EXIT_GROUP_DEAD));
+    assert!(KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID < KERNEL_HOOK_OFFSET_SLOTS);
+    assert!(KERNEL_HOOK_OFFSET_SCHED_EXIT_GROUP_DEAD < KERNEL_HOOK_OFFSET_SLOTS);
+    assert_eq!(KERNEL_HOOK_OFFSET_SLOTS, 10);
     assert!(KERNEL_HOOK_MAX_RECORD_OFFSET <= u32::from(u16::MAX));
     assert_eq!(KERNEL_HOOK_WINDOW_ENTRIES, 4096);
     assert_eq!(KERNEL_HOOK_WINDOW_NS, 1_000_000_000);
@@ -233,7 +246,9 @@ fn state_word_is_armed_only_for_the_current_magic_abi_and_armed_bit() {
         (word >> KERNEL_HOOK_STATE_ABI_SHIFT) & KERNEL_HOOK_STATE_BYTE_MASK,
         u64::from(KERNEL_HOOK_STATE_ABI)
     );
-    assert!(!kernel_hook_state_armed(kernel_hook_state_word(1, false, 0)));
+    assert!(!kernel_hook_state_armed(kernel_hook_state_word(
+        1, false, 0
+    )));
     assert!(!kernel_hook_state_armed(0));
     assert!(!kernel_hook_state_armed(u64::MAX));
     assert!(!kernel_hook_state_armed(0));
@@ -259,4 +274,68 @@ fn state_word_is_armed_only_for_the_current_magic_abi_and_armed_bit() {
     assert_eq!(kernel_hook_state_flags(stale), 0);
     assert_eq!(KERNEL_HOOK_STATE_MAGIC, b'K');
     assert_eq!(KERNEL_HOOK_STATE_ABI, 1);
+}
+
+#[test]
+fn lifecycle_flag_is_additive_and_old_words_plant_no_marks() {
+    // FIND-004: a core without the exit-cleanup tracepoint never sets the
+    // lifecycle flag, so the kernel half keeps its marks disabled even when the
+    // enforce bit is set (evidence-only degradation instead of PID-reuse DoS).
+    let lifecycle = kernel_hook_state_word(7, true, KERNEL_HOOK_FLAG_LIFECYCLE);
+    assert!(kernel_hook_state_armed(lifecycle));
+    assert!(kernel_hook_state_lifecycle(lifecycle));
+    let old_core = kernel_hook_state_word(
+        7,
+        true,
+        KERNEL_HOOK_FLAG_FINIT_DIRECT_ARGS | KERNEL_HOOK_FLAG_ENFORCE,
+    );
+    assert!(kernel_hook_state_armed(old_core));
+    assert!(!kernel_hook_state_lifecycle(old_core));
+    // A disarmed/foreign word never exposes the capability.
+    assert!(!kernel_hook_state_lifecycle(kernel_hook_state_word(
+        7,
+        false,
+        KERNEL_HOOK_FLAG_LIFECYCLE
+    )));
+    assert!(!kernel_hook_state_lifecycle(0));
+    assert_eq!(
+        KERNEL_HOOK_FLAG_ALL & KERNEL_HOOK_FLAG_LIFECYCLE,
+        KERNEL_HOOK_FLAG_LIFECYCLE
+    );
+    // ADDITIVE ONLY: the historical flags keep their bit values.
+    assert_eq!(KERNEL_HOOK_FLAG_FINIT_DIRECT_ARGS, 0b0000_0001);
+    assert_eq!(KERNEL_HOOK_FLAG_DELETE_DIRECT_ARGS, 0b0000_0010);
+    assert_eq!(KERNEL_HOOK_FLAG_ENFORCE, 0b0000_0100);
+    assert_eq!(KERNEL_HOOK_FLAG_LIFECYCLE, 0b0000_1000);
+}
+
+#[test]
+fn enforce_flag_is_additive_and_old_words_stay_observe_only() {
+    let observe = kernel_hook_state_word(7, true, KERNEL_HOOK_FLAG_FINIT_DIRECT_ARGS);
+    assert!(kernel_hook_state_armed(observe));
+    assert!(!kernel_hook_state_enforce(observe));
+    let enforce = kernel_hook_state_word(
+        7,
+        true,
+        KERNEL_HOOK_FLAG_FINIT_DIRECT_ARGS | KERNEL_HOOK_FLAG_ENFORCE,
+    );
+    assert!(kernel_hook_state_armed(enforce));
+    assert!(kernel_hook_state_enforce(enforce));
+    assert_eq!(
+        KERNEL_HOOK_FLAG_ALL & KERNEL_HOOK_FLAG_ENFORCE,
+        KERNEL_HOOK_FLAG_ENFORCE
+    );
+    assert!(!kernel_hook_state_enforce(kernel_hook_state_word(
+        7,
+        false,
+        KERNEL_HOOK_FLAG_ENFORCE
+    )));
+    let mut foreign = enforce;
+    foreign &= !(0xff << KERNEL_HOOK_STATE_ABI_SHIFT);
+    foreign |= 2 << KERNEL_HOOK_STATE_ABI_SHIFT;
+    assert!(!kernel_hook_state_enforce(foreign));
+    assert_eq!(IO_URING_TRUSTED_INODES_ENTRIES, 1024);
+    assert_eq!(IO_URING_UNTRUSTED_TGIDS_ENTRIES, 4096);
+    assert_eq!(KERNEL_HOOK_TRUST_MAX_SYNC_ENTRIES, 64);
+    assert_eq!(IO_URING_TRUST_VALUE, 1);
 }

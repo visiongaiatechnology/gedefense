@@ -1,30 +1,29 @@
-use aya_ebpf::{
-    helpers::{
-        bpf_get_current_ancestor_cgroup_id, bpf_get_current_cgroup_id, bpf_get_current_comm,
-        bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns,
-        bpf_probe_read_kernel, bpf_probe_read_kernel_str_bytes,
-    },
-    macros::lsm,
-    programs::LsmContext,
-};
-use gedefense_common::{
-    kernel_s_dev_to_stat_u32, strip_ctime_queried_flag, EXEC_COMM_BYTES,
-    TITAN_EXEC_ACTION_AUDIT, TITAN_EXEC_ACTION_DENY, TITAN_EXEC_HOOK_BPRM, TITAN_EXEC_HOOK_MMAP,
-    TITAN_EXEC_MODE_OFF, TITAN_EXEC_MODE_OBSERVE, TITAN_EXEC_MODE_STRICT,
-    TITAN_EXEC_MODE_UNTRUSTED, TITAN_EXEC_OFFSETS_ABI, TITAN_EXEC_OFFSETS_MAGIC,
-    TITAN_EXEC_REASON_ANON_NO_JIT, TITAN_EXEC_REASON_CTIME_MISMATCH, TITAN_EXEC_REASON_FS_HARD,
-    TITAN_EXEC_REASON_MEMFD, TITAN_EXEC_REASON_NON_ROOT_OWNER, TITAN_EXEC_REASON_NOT_ALLOWLISTED,
-    TITAN_EXEC_REASON_READ_FAILURE, TITAN_EXEC_REASON_TMPFS, TITAN_EXEC_REASON_UNLINKED,
-    TITAN_EXEC_REASON_UNTRUSTED_PATH, TITAN_EXEC_REASON_WORLD_WRITABLE_PATH,
-    TITAN_EXEC_REASON_WX, TITAN_EXEC_SCOPE_FLAG_JIT_ALLOW, TITAN_EXEC_STATE_ABI,
-    TITAN_EXEC_STATE_MAGIC, TitanExecEvent,
-};
 use crate::maps::{
     TITAN_EXEC_CTIME_REJECTS, TITAN_EXEC_EVENTS, TITAN_EXEC_EVENTS_EMITTED, TITAN_EXEC_MODE,
     TITAN_EXEC_OFFSETS, TITAN_EXEC_POLICY, TITAN_EXEC_POLICY_AUDITS, TITAN_EXEC_POLICY_DENIES,
     TITAN_EXEC_READ_FAILURES, TITAN_EXEC_RING_DROPS, TITAN_EXEC_STATE,
 };
 use crate::util::{increment_counter, EPERM, MAX_CGROUP_ANCESTOR_LEVELS, NS_PER_SECOND};
+use aya_ebpf::{
+    helpers::{
+        bpf_get_current_ancestor_cgroup_id, bpf_get_current_cgroup_id, bpf_get_current_comm,
+        bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns, bpf_probe_read_kernel,
+        bpf_probe_read_kernel_str_bytes,
+    },
+    macros::lsm,
+    programs::LsmContext,
+};
+use gedefense_common::{
+    kernel_s_dev_to_stat_u32, strip_ctime_queried_flag, TitanExecEvent, EXEC_COMM_BYTES,
+    TITAN_EXEC_ACTION_AUDIT, TITAN_EXEC_ACTION_DENY, TITAN_EXEC_HOOK_BPRM, TITAN_EXEC_HOOK_MMAP,
+    TITAN_EXEC_MODE_OBSERVE, TITAN_EXEC_MODE_OFF, TITAN_EXEC_MODE_STRICT,
+    TITAN_EXEC_MODE_UNTRUSTED, TITAN_EXEC_OFFSETS_ABI, TITAN_EXEC_OFFSETS_MAGIC,
+    TITAN_EXEC_REASON_ANON_NO_JIT, TITAN_EXEC_REASON_CTIME_MISMATCH, TITAN_EXEC_REASON_FS_HARD,
+    TITAN_EXEC_REASON_MEMFD, TITAN_EXEC_REASON_NON_ROOT_OWNER, TITAN_EXEC_REASON_NOT_ALLOWLISTED,
+    TITAN_EXEC_REASON_READ_FAILURE, TITAN_EXEC_REASON_TMPFS, TITAN_EXEC_REASON_UNLINKED,
+    TITAN_EXEC_REASON_UNTRUSTED_PATH, TITAN_EXEC_REASON_WORLD_WRITABLE_PATH, TITAN_EXEC_REASON_WX,
+    TITAN_EXEC_SCOPE_FLAG_JIT_ALLOW, TITAN_EXEC_STATE_ABI, TITAN_EXEC_STATE_MAGIC,
+};
 
 // ---------------------------------------------------------------------------
 // Point 1 (Phase 1): Titan exec/library gate.
@@ -92,9 +91,9 @@ const TITAN_UNTRUSTED_ANCESTOR_LEVELS: u8 = 4;
 /// /var/tmp, /dev/shm, a 0777 upload directory); the sticky bit is irrelevant
 /// for the refusal because both variants are untrusted for execution.
 const TITAN_S_IWOTH: u16 = 0o002;
-const UNTRUSTED_ROOT_TMP: &[u8] = b"/tmp/";
-const UNTRUSTED_ROOT_VAR_TMP: &[u8] = b"/var/tmp/";
-const UNTRUSTED_ROOT_DEV_SHM: &[u8] = b"/dev/shm/";
+const UNTRUSTED_ROOT_TMP: &[u8] = b"tmp/";
+const UNTRUSTED_ROOT_VAR_TMP: &[u8] = b"var/tmp/";
+const UNTRUSTED_ROOT_DEV_SHM: &[u8] = b"dev/shm/";
 
 /// `TITAN_EXEC_OFFSETS` index enum (§4.1): the core resolves these from vmlinux
 /// BTF and validates them; eBPF re-checks everything it dereferences.
@@ -350,14 +349,12 @@ fn titan_field_fits(offset: u32, width: u64, size: u32) -> bool {
 fn titan_arguments_match(hook: u8) -> bool {
     if hook == TITAN_EXEC_HOOK_BPRM {
         titan_offset(TITAN_OFF_BPRM_NARGS) == Some(TITAN_BPRM_NARGS)
-            && titan_offset(TITAN_OFF_BPRM_RETVAL_SLOT)
-                == Some(TITAN_LSM_BPRM_PREVIOUS_ARG as u32)
+            && titan_offset(TITAN_OFF_BPRM_RETVAL_SLOT) == Some(TITAN_LSM_BPRM_PREVIOUS_ARG as u32)
     } else {
         titan_offset(TITAN_OFF_MMAP_NARGS) == Some(TITAN_MMAP_NARGS)
             && titan_offset(TITAN_OFF_MMAP_FILE_ARG) == Some(TITAN_LSM_MMAP_FILE_ARG as u32)
             && titan_offset(TITAN_OFF_MMAP_PROT_ARG) == Some(TITAN_LSM_MMAP_PROT_ARG as u32)
-            && titan_offset(TITAN_OFF_MMAP_RETVAL_SLOT)
-                == Some(TITAN_LSM_MMAP_PREVIOUS_ARG as u32)
+            && titan_offset(TITAN_OFF_MMAP_RETVAL_SLOT) == Some(TITAN_LSM_MMAP_PREVIOUS_ARG as u32)
     }
 }
 
@@ -370,7 +367,8 @@ fn titan_global() -> Option<TitanGlobal> {
     let abi = ((word >> TITAN_EXEC_STATE_ABI_SHIFT) & TITAN_EXEC_STATE_BYTE_MASK) as u8;
     let mode = ((word >> TITAN_EXEC_STATE_MODE_SHIFT) & TITAN_EXEC_STATE_BYTE_MASK) as u8;
     let flags = ((word >> TITAN_EXEC_STATE_FLAGS_SHIFT) & TITAN_EXEC_STATE_BYTE_MASK) as u8;
-    if magic != TITAN_EXEC_STATE_MAGIC || abi != TITAN_EXEC_STATE_ABI
+    if magic != TITAN_EXEC_STATE_MAGIC
+        || abi != TITAN_EXEC_STATE_ABI
         || mode > TITAN_EXEC_MODE_UNTRUSTED
     {
         return None;
@@ -442,7 +440,15 @@ fn titan_read_file(file: u64, offsets: &TitanOffsets) -> Option<TitanFile> {
     let inode_mode = titan_probe::<u16>(inode, offsets.inode_mode)? as u32;
     let generation = titan_probe::<u32>(inode, offsets.inode_gen)?;
     let dev = kernel_s_dev_to_stat_u32(titan_probe::<u32>(sb, offsets.sb_dev)?);
-    Some(TitanFile { dev, inode_mode, ino, generation, inode, sb, file_ptr: file })
+    Some(TitanFile {
+        dev,
+        inode_mode,
+        ino,
+        generation,
+        inode,
+        sb,
+        file_ptr: file,
+    })
 }
 
 #[inline(always)]
@@ -457,7 +463,11 @@ fn titan_read_containment(file: &TitanFile, offsets: &TitanOffsets) -> Option<Ti
 /// never match a policy entry because the core rejects zero dev/ino on write.
 #[inline(always)]
 fn titan_policy(file: &TitanFile, global: &TitanGlobal) -> TitanPolicy {
-    let mut policy = TitanPolicy { allow: false, require_ctime: false, ctime_ns: 0 };
+    let mut policy = TitanPolicy {
+        allow: false,
+        require_ctime: false,
+        ctime_ns: 0,
+    };
     if file.dev == 0 || file.ino == 0 {
         return policy;
     }
@@ -467,10 +477,9 @@ fn titan_policy(file: &TitanFile, global: &TitanGlobal) -> TitanPolicy {
     if let Some(value) = unsafe { TITAN_EXEC_POLICY.get(&key) } {
         if value[TITAN_EXEC_POLICY_ACTION_OFFSET] == TITAN_EXEC_POLICY_ACTION_ALLOW {
             policy.allow = true;
-            policy.require_ctime = (value[TITAN_EXEC_POLICY_FLAGS_OFFSET]
-                & TITAN_EXEC_POLICY_FLAG_REQUIRE_CTIME)
-                != 0
-                && (global.flags & TITAN_EXEC_STATE_FLAG_CTIME_CHECK) != 0;
+            policy.require_ctime =
+                (value[TITAN_EXEC_POLICY_FLAGS_OFFSET] & TITAN_EXEC_POLICY_FLAG_REQUIRE_CTIME) != 0
+                    && (global.flags & TITAN_EXEC_STATE_FLAG_CTIME_CHECK) != 0;
             let ctime = &value[TITAN_EXEC_POLICY_CTIME_OFFSET..TITAN_EXEC_POLICY_CTIME_OFFSET + 8];
             policy.ctime_ns = u64::from_le_bytes([
                 ctime[0], ctime[1], ctime[2], ctime[3], ctime[4], ctime[5], ctime[6], ctime[7],
@@ -493,7 +502,10 @@ fn titan_ctime_mismatch(
 ) -> Option<bool> {
     let sec: u64 = titan_probe(file.inode, offsets.ctime_sec)?;
     let nsec: u64 = if offsets.ctime_nsec_width == TITAN_CTIME_NSEC_WIDTH_32 {
-        u64::from(strip_ctime_queried_flag(titan_probe::<u32>(file.inode, offsets.ctime_nsec)?))
+        u64::from(strip_ctime_queried_flag(titan_probe::<u32>(
+            file.inode,
+            offsets.ctime_nsec,
+        )?))
     } else {
         titan_probe::<u64>(file.inode, offsets.ctime_nsec)?
     };
@@ -514,29 +526,39 @@ fn titan_ctime_mismatch(
     Some(actual_ns != expected_ns)
 }
 
-/// §4.2 ABI 2: lifts the three UNTRUSTED-mode facts with bounded reads only.
-/// `None` is a read failure and keeps the §4.2 fail-safe contract (allow + a
-/// READ_FAILURE audit event that the control plane counts and alarms on).
+/// §4.2 ABI 2: normalizes the untrusted path check. `prctl`/relative/`//`-prefixed
+/// exec paths must not evade the drop-root prefixes; every non-absolute filename
+/// is treated as untrusted because the kernel resolves it against the (mutable)
+/// working directory.
 #[inline(always)]
-fn titan_untrusted(bprm: u64, file: &TitanFile, offsets: &TitanOffsets) -> Option<TitanUntrusted> {
-    let mut facts = TitanUntrusted::default();
-    let filename: u64 = titan_probe(bprm, offsets.bprm_filename)?;
-    if filename == 0 {
-        return None;
+fn titan_path_denied(path: &[u8]) -> bool {
+    let mut index = 0usize;
+    while index < path.len() && path[index] == b'/' {
+        index += 1;
     }
-    let mut path = [0u8; TITAN_UNTRUSTED_PATH_BYTES];
-    let path = unsafe { bpf_probe_read_kernel_str_bytes(filename as *const u8, &mut path).ok()? };
-    facts.path_denied = path.starts_with(UNTRUSTED_ROOT_TMP)
-        || path.starts_with(UNTRUSTED_ROOT_VAR_TMP)
-        || path.starts_with(UNTRUSTED_ROOT_DEV_SHM);
+    if index == 0 {
+        return true;
+    }
+    let rest = &path[index..];
+    rest.starts_with(UNTRUSTED_ROOT_TMP)
+        || rest.starts_with(UNTRUSTED_ROOT_VAR_TMP)
+        || rest.starts_with(UNTRUSTED_ROOT_DEV_SHM)
+}
+
+/// §4.2 ABI 2: file-side UNTRUSTED facts (owner + world-writable file and the
+/// four ancestor directories). The walk starts at the containing directory
+/// (`file.f_path.dentry.d_parent`), not at the file's own dentry, so all four
+/// levels describe ancestors (FIND-011 off-by-one fix).
+#[inline(always)]
+fn titan_untrusted_file(file: &TitanFile, offsets: &TitanOffsets) -> Option<TitanUntrusted> {
+    let mut facts = TitanUntrusted::default();
     let owner: u32 = titan_probe(file.inode, offsets.inode_uid)?;
     facts.non_root_owner = owner != 0;
-    // World-writable file or a bounded ancestor-directory walk. `/` is 0755 and
-    // the loop is capped, so the cost is at most four pointer + mode reads.
     if file.inode_mode as u16 & TITAN_S_IWOTH != 0 {
         facts.world_writable_path = true;
     }
     let mut dentry: u64 = titan_probe(file.file_ptr, offsets.file_f_path_dentry)?;
+    dentry = titan_probe(dentry, offsets.dentry_parent)?;
     let mut level = 0u8;
     while level < TITAN_UNTRUSTED_ANCESTOR_LEVELS && !facts.world_writable_path {
         if dentry == 0 {
@@ -552,6 +574,22 @@ fn titan_untrusted(bprm: u64, file: &TitanFile, offsets: &TitanOffsets) -> Optio
         dentry = titan_probe(dentry, offsets.dentry_parent)?;
         level += 1;
     }
+    Some(facts)
+}
+
+/// §4.2 ABI 2: lifts the three UNTRUSTED-mode facts with bounded reads only.
+/// `None` is a read failure and keeps the §4.2 fail-safe contract (allow + a
+/// READ_FAILURE audit event that the control plane counts and alarms on).
+#[inline(always)]
+fn titan_untrusted(bprm: u64, file: &TitanFile, offsets: &TitanOffsets) -> Option<TitanUntrusted> {
+    let mut facts = titan_untrusted_file(file, offsets)?;
+    let filename: u64 = titan_probe(bprm, offsets.bprm_filename)?;
+    if filename == 0 {
+        return None;
+    }
+    let mut path = [0u8; TITAN_UNTRUSTED_PATH_BYTES];
+    let path = unsafe { bpf_probe_read_kernel_str_bytes(filename as *const u8, &mut path).ok()? };
+    facts.path_denied = titan_path_denied(path);
     Some(facts)
 }
 
@@ -585,9 +623,7 @@ fn titan_decide(
     }
     // §4.2 CONTAIN/STRICT: W|X file mappings are always a ground; an inode
     // policy ALLOW never lifts a W^X violation.
-    if hook == TITAN_EXEC_HOOK_MMAP
-        && prot & (PROT_WRITE | PROT_EXEC) == (PROT_WRITE | PROT_EXEC)
-    {
+    if hook == TITAN_EXEC_HOOK_MMAP && prot & (PROT_WRITE | PROT_EXEC) == (PROT_WRITE | PROT_EXEC) {
         return Some(TITAN_EXEC_REASON_WX);
     }
     if ctime_mismatch {
@@ -664,7 +700,16 @@ fn titan_finish(
     // §3.2 event flags: bit0 ctime mismatch observed, bit1 scope snapshot.
     let flags = (ctime_mismatch as u8) | ((scope.matched as u8) << 1);
     emit_titan_exec_event(
-        hook, action, reason, scope.cgroup_id, dev, inode_mode, ino, generation, prot, flags,
+        hook,
+        action,
+        reason,
+        scope.cgroup_id,
+        dev,
+        inode_mode,
+        ino,
+        generation,
+        prot,
+        flags,
     );
     if action == TITAN_EXEC_ACTION_DENY {
         increment_counter(&TITAN_EXEC_POLICY_DENIES);
@@ -798,7 +843,10 @@ fn try_titan_exec_bprm(ctx: LsmContext) -> i32 {
     };
     // §4.2 STRICT does not use the containment facts; skip those two reads.
     let containment = if scope.mode == TITAN_EXEC_MODE_STRICT {
-        TitanContainment { nlink: 1, fs_magic: 0 }
+        TitanContainment {
+            nlink: 1,
+            fs_magic: 0,
+        }
     } else {
         match titan_read_containment(&file, &offsets) {
             Some(containment) => containment,
@@ -904,7 +952,10 @@ fn try_titan_exec_mmap(ctx: LsmContext) -> i32 {
             TITAN_EXEC_HOOK_MMAP,
             prot,
             true,
-            TitanContainment { nlink: 1, fs_magic: 0 },
+            TitanContainment {
+                nlink: 1,
+                fs_magic: 0,
+            },
             TitanUntrusted::default(),
             &offsets,
             false,
@@ -917,7 +968,10 @@ fn try_titan_exec_mmap(ctx: LsmContext) -> i32 {
         None => return titan_read_failure(TITAN_EXEC_HOOK_MMAP, prot),
     };
     let containment = if scope.mode == TITAN_EXEC_MODE_STRICT {
-        TitanContainment { nlink: 1, fs_magic: 0 }
+        TitanContainment {
+            nlink: 1,
+            fs_magic: 0,
+        }
     } else {
         match titan_read_containment(&file, &offsets) {
             Some(containment) => containment,
@@ -937,9 +991,13 @@ fn try_titan_exec_mmap(ctx: LsmContext) -> i32 {
             None => return titan_read_failure(TITAN_EXEC_HOOK_MMAP, prot),
         }
     }
-    // UNTRUSTED path facts are an execve (bprm) gate; an mmap of a file that
-    // cannot be execve'd is covered by the containment rules and never grants a
-    // new capability, so the mmap hook passes the neutral fact set.
+    // UNTRUSTED path facts apply to executable mappings as well: an
+    // `mmap(PROT_EXEC)` of a non-root-owned or drop-path file is the same
+    // capability as executing it (FIND-011).
+    let untrusted = match titan_untrusted_file(&file, &offsets) {
+        Some(untrusted) => untrusted,
+        None => return titan_read_failure(TITAN_EXEC_HOOK_MMAP, prot),
+    };
     let reason = titan_decide(
         scope.mode,
         scope.jit_allow,
@@ -947,7 +1005,7 @@ fn try_titan_exec_mmap(ctx: LsmContext) -> i32 {
         prot,
         false,
         containment,
-        TitanUntrusted::default(),
+        untrusted,
         &offsets,
         policy.allow && !ctime_mismatch,
         ctime_mismatch,

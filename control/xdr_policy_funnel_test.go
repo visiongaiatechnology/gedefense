@@ -23,6 +23,9 @@ func policyFunnelFixture(t *testing.T) (Config, *PolicyStore, *State) {
 		t.Fatal(err)
 	}
 	state := NewState("xdr-policy-funnel-test", cfg)
+	// FIND-019: remote quarantine requires a synchronized management allowlist;
+	// these funnel tests exercise the persistence path, not startup sync.
+	state.SetAllowlistReady(true)
 	return cfg, policy, state
 }
 

@@ -315,3 +315,51 @@ fn cross_language_mac_vector_matches_go() {
     );
     assert_eq!(parse_response(&short_mac, KEY), Err(ErrorCode::BadMac));
 }
+
+#[test]
+fn replay_cache_is_monotonic_and_rejects_backwards_timestamps() {
+    let mut cache = ReplayCache::new(4);
+    assert!(cache.check_and_insert_at("aaaaaaaaaaaaaaaa", 100));
+    assert!(cache.check_and_insert_at("bbbbbbbbbbbbbbbb", 100));
+    // A backwards clock step must fail closed even for a never-seen ID.
+    assert!(!cache.check_and_insert_at("cccccccccccccccc", 99));
+    // A replayed ID is rejected even with a newer timestamp.
+    assert!(!cache.check_and_insert_at("aaaaaaaaaaaaaaaa", 101));
+    assert!(cache.check_and_insert_at("dddddddddddddddd", 102));
+    // Old timestamps stay rejected after their IDs left the bounded FIFO.
+    for index in 0..8u8 {
+        let id = format!("{:016x}", index);
+        assert!(cache.check_and_insert_at(&id, 200 + u64::from(index)));
+    }
+    assert!(!cache.check_and_insert_at("eeeeeeeeeeeeeeee", 150));
+}
+#[test]
+fn prepare_and_start_command_shapes_are_closed_and_validated() {
+    let mut cache = ReplayCache::new(8);
+    let prepare = encode_request(ID, NOW, Command::CellPrepare, &create_fields(), KEY).unwrap();
+    assert_eq!(
+        parse(&prepare, &mut cache).unwrap().command,
+        Command::CellPrepare
+    );
+    let start_fields = [
+        ("uuid", "ab".repeat(16)),
+        ("generation", "7".to_string()),
+        ("cgroup_id", "42".to_string()),
+    ];
+    let start = encode_request(ID, NOW, Command::CellStart, &start_fields, KEY).unwrap();
+    assert_eq!(
+        parse(&start, &mut ReplayCache::new(8)).unwrap().command,
+        Command::CellStart
+    );
+    // Missing required fields are rejected on both new commands.
+    for (command, fields) in [
+        (Command::CellPrepare, vec![("uuid", "ab".repeat(16))]),
+        (Command::CellStart, vec![("uuid", "ab".repeat(16))]),
+    ] {
+        let line = encode_request(ID, NOW, command, &fields, KEY).unwrap();
+        assert_eq!(
+            parse(&line, &mut ReplayCache::new(4)),
+            Err(ErrorCode::BadRequest)
+        );
+    }
+}

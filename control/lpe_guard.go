@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"sync"
@@ -295,18 +296,22 @@ func (s *APIServer) lpeGuardApply(w http.ResponseWriter, r *http.Request) {
 	socketRows, socketErr := engine.applySocketPolicy(plan)
 	result["socket_policy"] = socketRows
 	if socketErr != nil {
-		result["socket_error"] = socketErr.Error()
+		// FIND-023: bounded public projection; the full error stays in the journal.
+		log.Printf("lpe guard socket policy failed: %v", socketErr)
+		result["socket_error"] = "socket policy could not be applied"
 	}
 	styxState, styxErr := engine.applyStyxProfile(plan)
 	result["styx_apply_state"] = styxState
 	if styxErr != nil {
-		result["styx_error"] = styxErr.Error()
+		log.Printf("lpe guard styx profile failed: %v", styxErr)
+		result["styx_error"] = "styx profile could not be applied"
 	} else if plan.settings.StyxProfile && styxState != "applied" {
 		result["styx_error"] = "styX web-ingress profile not applied (state " + styxState + ")"
 	}
 	aslrState, hardeningErr := engine.applyHardening(plan)
 	if hardeningErr != nil {
-		result["hardening_error"] = hardeningErr.Error()
+		log.Printf("lpe guard hardening failed: %v", hardeningErr)
+		result["hardening_error"] = "hardening could not be applied"
 	}
 	// Module blacklisting is a modprobe.d/package-manager action: plan only, manual.
 	blockState := "not_requested"
@@ -338,18 +343,12 @@ func (s *APIServer) lpeGuardApply(w http.ResponseWriter, r *http.Request) {
 	if socketOK {
 		socketState = "applied"
 	}
+	// FIND-023: never return raw core/socket/styx error text to the caller. The
+	// public response names only the three bounded state words; the detailed
+	// cause stays in the local journal for the operator.
 	result["error"] = "lpe guard apply state: socket=" + socketState + " styx=" + styxState + " aslr=" + aslrState
-	// Make the concrete failure visible to the operator even though the generic
-	// API error wrapper only surfaces a message: the summary names which path
-	// failed and why, without hiding it behind the state word.
-	if socketErr != nil {
-		result["error"] = result["error"].(string) + "; socket_error=" + socketErr.Error()
-	}
-	if styxErr != nil {
-		result["error"] = result["error"].(string) + "; styx_error=" + styxErr.Error()
-	}
-	if hardeningErr != nil {
-		result["error"] = result["error"].(string) + "; hardening_error=" + hardeningErr.Error()
+	if socketErr != nil || styxErr != nil || hardeningErr != nil {
+		log.Printf("lpe guard apply failure: socket_error=%v styx_error=%v hardening_error=%v", socketErr, styxErr, hardeningErr)
 	}
 	writeJSON(w, status, result)
 }

@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const version = "6.4.0-access"
+const version = "6.4.1-access"
 const cookieName = "__Host-vgt_gedefense_session"
 const csrfCookieName = "vgt_gedefense_login_csrf"
 
@@ -234,10 +234,13 @@ func main() {
 	mux := g.routes()
 
 	server := &http.Server{
-		Addr:              *listenFlag,
-		Handler:           g.security(mux),
+		Addr:    *listenFlag,
+		Handler: g.security(mux),
+		// FIND-015: a signed A/B bundle upload can legitimately take minutes even
+		// within the 1 GiB stream cap; ReadHeaderTimeout still bounds slow clients
+		// before any body byte and IdleTimeout bounds keep-alive connections.
 		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
+		ReadTimeout:       10 * time.Minute,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    32 << 10,
 		TLSConfig:         hardenedTLSConfig(loopbackListener),

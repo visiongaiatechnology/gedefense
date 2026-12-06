@@ -94,8 +94,15 @@ func (e *KineticEngine) createEventLocked(ruleID string, pkt IngressPacket, buck
 	evt.ComputeFingerprint()
 	e.eventQueue.Push(evt)
 
-	// Propagate to global state events
-	if e.state != nil {
+	// V6.4.1 AP E1: aggregate every strike in the bounded cache. Only the first
+	// distinct bucket per flush window is also emitted as one detailed sample
+	// event; the runtime writes one kinetic.strike_summary per window instead of
+	// one signed ledger record per packet. High-value (non-aggregatable) events
+	// keep their individual evidence sites elsewhere.
+	if e.strikeCache == nil {
+		e.strikeCache = NewKineticStrikeCache(defaultKineticStrikeCacheEntries)
+	}
+	if sample := e.strikeCache.Observe(evt); sample && e.state != nil {
 		e.state.AddEvent(Event{
 			ID:       evt.ID,
 			Time:     evt.Time,

@@ -2,8 +2,8 @@
 # Maintainer: VisionGaia Technology
 
 pkgname=gedefense
-pkgver=6.4.0
-_release=6.4.0
+pkgver=6.4.1
+_release=6.4.1
 pkgrel=1
 pkgdesc='GeDefense Linux security platform: XDP, XDR, evidence and response plane'
 arch=('x86_64')
@@ -162,6 +162,8 @@ package() {
   # First-boot provisioning contract (secrets, token, TLS identity, state dirs).
   install -Dm755 "${_source_root}/packaging/scripts/gedefense-provision" \
     "${pkgdir}/usr/libexec/gedefense/gedefense-provision"
+  install -Dm755 "${_source_root}/packaging/scripts/gedefense-access-secret-copy" \
+    "${pkgdir}/usr/libexec/gedefense/gedefense-access-secret-copy"
   # AP 2: scoped AIDE canary exclusion helper, executed by the provisioner. It
   # writes exactly one AIDE include rule for /var/lib/vgt/gedefense/canaries and
   # is a no-op on hosts without /etc/aide/aide.conf.d.

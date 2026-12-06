@@ -262,6 +262,13 @@ func (s *APIServer) fabricSettingsRollback(w http.ResponseWriter, r *http.Reques
 		apiError(w, http.StatusNotFound, "settings revision not found", targetErr)
 		return
 	}
+	// FIND-017: the import path enforces the release-phase guards; a rollback to
+	// an older revision must not bypass them and re-enable direct kernel changes
+	// (XDR rule/restart wiring, L7 registry) while the release is Applied.
+	if err := s.importGuards(current, target); err != nil {
+		apiError(w, http.StatusConflict, "settings rollback rejected by release guards", err)
+		return
+	}
 	allowlistTxn, err := s.stageManagementAllowlistChange(current.ManagementAllowlist, target.ManagementAllowlist)
 	if err != nil {
 		apiError(w, http.StatusConflict, "management allowlist rollback pre-apply failed", err)

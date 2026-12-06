@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# VGT GeDefense 6.4.0 Universal Linux One-Click Installer
+# VGT GeDefense 6.4.1 Universal Linux One-Click Installer
 set -Eeuo pipefail
 umask 0077
 
-readonly SETUP_VERSION="6.4.0"
-readonly PRODUCT_VERSION="6.4.0"
+readonly SETUP_VERSION="6.4.1"
+readonly PRODUCT_VERSION="6.4.1"
 readonly PAYLOAD_SHA256="__PAYLOAD_SHA256__"
 readonly CONTROL_SHA256="__CONTROL_SHA256__"
 readonly ACCESS_SHA256="__ACCESS_SHA256__"
@@ -78,6 +78,10 @@ readonly LOG_FILE="/var/log/vgt-gedefense-install.log"
 # only /var/lib/vgt/gedefense/canaries from the AIDE scan. The access protection
 # itself stays unchanged. The helper is installed for later repair/removal.
 readonly AIDE_CANARY_HELPER="/usr/libexec/gedefense/gedefense-aide-canary-exclusion"
+# FIND-002: root-owned O_NOFOLLOW credential copier used by the gateway unit's
+# ExecStartPre. The signed payload carries it; the installer validates and
+# installs it before any unit is enabled.
+readonly ACCESS_SECRET_COPY="/usr/libexec/gedefense/gedefense-access-secret-copy"
 # AP 6 B2: privileged A/B offline updater worker (systemd oneshot triggered by
 # the staged *.vgtupdate queue; applies verified bundles and rolls back when the
 # post-swap health gate fails).
@@ -507,6 +511,9 @@ PY
   fi
   [[ -f "$PAYLOAD/bin/gedefense-updater" && ! -L "$PAYLOAD/bin/gedefense-updater" ]] || fail "A/B-Updater-Worker fehlt im Payload."
   [[ -f "$PAYLOAD/systemd/gedefense-updater.service" && -f "$PAYLOAD/systemd/gedefense-updater.path" ]] || fail "A/B-Updater-Units fehlen im Payload."
+  # FIND-002: the gateway credential copier is part of the signed payload and
+  # must be a regular, non-symlink file before the installer executes it as root.
+  [[ -f "$PAYLOAD/scripts/gedefense-access-secret-copy" && ! -L "$PAYLOAD/scripts/gedefense-access-secret-copy" ]] || fail "Gateway-Credential-Copy-Helper fehlt im Payload."
   verify_release_payload
 }
 
@@ -1233,10 +1240,18 @@ install_units(){
   if grep -q '@RELEASE@' "/etc/systemd/system/${CELL_HELPER_UNIT}"; then
     fail "Parser-Cell-Helper-Unit enthält einen unaufgelösten @RELEASE@-Platzhalter."
   fi
+  # FIND-002: install the O_NOFOLLOW credential copier that the access unit's
+  # ExecStartPre invokes as root. It is root-owned 0755 and never writable by the
+  # gateway/control accounts; a missing or symlinked payload entry fails closed.
+  install -d -o root -g root -m 0755 /usr/libexec/gedefense
+  [[ -f "$PAYLOAD/scripts/gedefense-access-secret-copy" && ! -L "$PAYLOAD/scripts/gedefense-access-secret-copy" ]] \
+    || fail "Gateway-Credential-Copy-Helper fehlt im Payload."
+  install -o root -g root -m 0755 "$PAYLOAD/scripts/gedefense-access-secret-copy" "$ACCESS_SECRET_COPY"
+  [[ $(stat -c '%U:%G:%a' "$ACCESS_SECRET_COPY") == 'root:root:755' ]] \
+    || fail "Gateway-Credential-Copy-Helper-Rechte sind inkonsistent."
   # AP 6 B2: native A/B offline updater worker + path trigger. The worker is
   # installed root-only; releases/, current and previous are runtime layout and
   # are never modified here beyond the normal activation swap above.
-  install -d -o root -g root -m 0755 /usr/libexec/gedefense
   install -o root -g root -m 0755 "$PAYLOAD/bin/gedefense-updater" "$UPDATER_BIN"
   [[ $("$UPDATER_BIN" --version) == "gedefense-updater ${PRODUCT_VERSION}" ]] || fail "Updater-Worker-Version ist falsch."
   install -o root -g root -m 0644 "$PAYLOAD/systemd/gedefense-updater.service" /etc/systemd/system/gedefense-updater.service

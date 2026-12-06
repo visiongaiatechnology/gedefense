@@ -58,10 +58,21 @@ func (s *APIServer) enforceManagementRole(w http.ResponseWriter, r *http.Request
 		writeRBACRefusal(w, http.StatusForbidden, "the presented role does not permit this action")
 		return false
 	}
-	if _, critical := criticalManagementAction(r.Method, r.URL.Path); !critical {
+	if _, critical := criticalManagementActionRequest(r); !critical {
 		return true
 	}
 	return s.enforceCriticalAction(w, r, token)
+}
+
+// criticalManagementActionRequest classifies a request using the escaped path,
+// matching the Go ServeMux routing view. r.URL.Path is already decoded, so a
+// request such as /api/v1/quarantine%2Fprune would otherwise be classified as
+// critical although the mux does not route it there (FIND-021).
+func criticalManagementActionRequest(r *http.Request) (string, bool) {
+	if r == nil || r.URL == nil {
+		return "", false
+	}
+	return criticalManagementAction(r.Method, r.URL.EscapedPath())
 }
 
 // criticalLockoutIdentity isolates critical-unlock lockouts by attested gateway

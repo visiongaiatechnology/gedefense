@@ -4,10 +4,7 @@
 
 use crate::*;
 
-pub(crate) fn dispatch(
-    core: &mut KernelCore,
-    parts: &[&str],
-) -> Result<Option<String>, BoxError> {
+pub(crate) fn dispatch(core: &mut KernelCore, parts: &[&str]) -> Result<Option<String>, BoxError> {
     let result = match parts {
         ["EXEC_EVENTS"] => core.take_exec_events(),
         ["EXEC_ARGV_EVENTS"] => core.xdr_kernel.take_exec_argv_events(),
@@ -49,6 +46,12 @@ pub(crate) fn dispatch(
         ["BPF_GUARD_STATUS"] => Ok(core.bpf_guard.status()),
         ["BPF_GUARD_EVENTS"] => core.bpf_guard.take_events(),
         ["BPF_GUARD_SET", state] => core.bpf_guard.set_enabled_token(state),
+        // AP 6.4.1 additive prevention plumbing (no existing format changes):
+        // bounded trust-map sync, additive enforce bit and a separate status.
+        ["BPF_GUARD_TRUST_CLEAR"] => core.bpf_guard.trust_clear(),
+        ["BPF_GUARD_TRUST_SYNC", payload] => core.bpf_guard.trust_sync(payload),
+        ["BPF_GUARD_ENFORCE_SET", state] => core.bpf_guard.enforce_set(state),
+        ["BPF_GUARD_TRUST_STATUS"] => Ok(core.bpf_guard.trust_status()),
         // V6.3.0 AP-3: 8-domain cross-view verifier (contradictions are evidence,
         // never a block).
         ["CROSS_VIEW_STATUS"] => Ok(core.cross_view.status()),

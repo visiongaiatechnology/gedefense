@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# VGT GeDefense 6.4.0 source-self-contained one-click bootstrap installer
+# VGT GeDefense 6.4.1 source-self-contained one-click bootstrap installer
 set -Eeuo pipefail
 umask 0077
 
-readonly PRODUCT_VERSION="6.4.0"
+readonly PRODUCT_VERSION="6.4.1"
 readonly PAYLOAD_SHA256="__SOURCE_PAYLOAD_SHA256__"
 readonly GO_VERSION="1.27.4"
 readonly GO_LINUX_AMD64_SHA256="7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
@@ -36,14 +36,14 @@ trap cleanup EXIT
 
 usage(){
   cat <<'USAGE'
-VGT GeDefense 6.4.0 One-Click Installer
+VGT GeDefense 6.4.1 One-Click Installer
 
 Usage:
-  ./GeDefense-6.4.0-OneClick.run              Install or upgrade GeDefense
-  ./GeDefense-6.4.0-OneClick.run --self-test  Verify this installer and inspect host readiness without modifying the host
-  ./GeDefense-6.4.0-OneClick.run --verify     Alias for --self-test
-  ./GeDefense-6.4.0-OneClick.run --allow-downgrade  Explicit recovery downgrade (still blocked below the release floor)
-  ./GeDefense-6.4.0-OneClick.run --help       Show this help
+  ./GeDefense-6.4.1-OneClick.run              Install or upgrade GeDefense
+  ./GeDefense-6.4.1-OneClick.run --self-test  Verify this installer and inspect host readiness without modifying the host
+  ./GeDefense-6.4.1-OneClick.run --verify     Alias for --self-test
+  ./GeDefense-6.4.1-OneClick.run --allow-downgrade  Explicit recovery downgrade (still blocked below the release floor)
+  ./GeDefense-6.4.1-OneClick.run --help       Show this help
 
 The installer verifies the embedded signed release index with the pinned
 Ed25519 release public key and enforces semantic version monotonicity before any
@@ -337,8 +337,11 @@ build_go_release(){
   (cd "$SOURCE_ROOT/control" && umask 0022 && TMPDIR="$gotmp" GOTMPDIR="$gotmp" GOTOOLCHAIN=local "$go_bin" test ./... && TMPDIR="$gotmp" GOTMPDIR="$gotmp" GOTOOLCHAIN=local "$go_bin" vet ./...)
   (cd "$SOURCE_ROOT/gateway" && umask 0022 && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" test ./... && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" vet ./...)
   log "Building release Go binaries."
-  (cd "$SOURCE_ROOT/control" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$build/gedefense-control" .)
-  (cd "$SOURCE_ROOT/control" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$build/gedefense-updater" ./cmd/gedefense-updater)
+  (cd "$SOURCE_ROOT/control" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X github.com/visiongaiatechnology/gedefense/control/internal/updater.PinnedReleasePublicKeyHex=$RELEASE_PUBKEY_HEX" -o "$build/gedefense-control" .)
+  # FIND-020: the source-built privileged updater worker must carry the same
+  # pinned release key as the control binary; without the -X pin it would fall
+  # back to its source default and reject the signed release index.
+  (cd "$SOURCE_ROOT/control" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X github.com/visiongaiatechnology/gedefense/control/internal/updater.PinnedReleasePublicKeyHex=$RELEASE_PUBKEY_HEX" -o "$build/gedefense-updater" ./cmd/gedefense-updater)
   (cd "$SOURCE_ROOT/gateway" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags='-s -w -buildid= -extldflags=-Wl,--build-id=none' -o "$build/gedefense-access" .)
   [[ $("$build/gedefense-control" --version) == "$PRODUCT_VERSION" ]] || fail "Built control version mismatch."
   [[ $("$build/gedefense-updater" --version) == "gedefense-updater $PRODUCT_VERSION" ]] || fail "Built updater worker version mismatch."
@@ -357,6 +360,11 @@ make_inner_payload(){
   # to /usr/libexec/gedefense and applies it when /etc/aide/aide.conf.d exists.
   install -m 0755 "$SOURCE_ROOT/packaging/scripts/gedefense-aide-canary-exclusion" \
     "$payload/scripts/gedefense-aide-canary-exclusion"
+  # FIND-002: the gateway unit's root ExecStartPre runs this O_NOFOLLOW credential
+  # copier; it must travel in the inner signed payload and be installed to
+  # /usr/libexec/gedefense by the inner installer.
+  install -m 0755 "$SOURCE_ROOT/packaging/scripts/gedefense-access-secret-copy" \
+    "$payload/scripts/gedefense-access-secret-copy"
   # AP 6 B2: privileged A/B offline updater worker (units are shipped by the
   # packaging/systemd wildcard copy below).
   install -m 0755 "$go_build/gedefense-updater" "$payload/bin/gedefense-updater"

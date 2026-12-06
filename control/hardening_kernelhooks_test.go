@@ -325,8 +325,8 @@ func TestHardeningOptInSelectionRemainsTyped(t *testing.T) {
 			}
 		}
 	}
-	if description := sysctlHardeningRecommendationCatalogue(); len(description) != 4 {
-		t.Fatalf("recommendation schedule has %d entries, want 4", len(description))
+	if description := sysctlHardeningRecommendationCatalogue(); len(description) != 5 {
+		t.Fatalf("recommendation schedule has %d entries, want 5", len(description))
 	}
 	// The catalogue's opt-in controls are exactly the two managed recommendations.
 	for _, control := range []string{"kernel.io-uring", "vm.memfd-noexec"} {

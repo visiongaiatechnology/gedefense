@@ -15,8 +15,8 @@ LoadCredential=tls-key:/etc/vgt/gedefense/tls/access.key
 # The gateway refuses any backend token that is not 0600 and its own property. The control plane cannot
 # hand the file over (its sandbox forbids chown), so a root pre-step copies it into the gateway's own
 # directory with the required ownership. order note: systemd ignores directive order within a section.
-ExecStartPre=+/usr/bin/install -o gedefense-access -g gedefense-access -m 0600 /var/lib/vgt/gedefense-access/dashboard.token /var/lib/vgt/gedefense-access/state/backend-token
-ExecStartPre=+/usr/bin/install -o gedefense-access -g gedefense-access -m 0600 /var/lib/vgt/gedefense-access/dashboard.token.gateway-claim /var/lib/vgt/gedefense-access/state/gateway-claim.key
+ExecStartPre=+/usr/libexec/gedefense/gedefense-access-secret-copy /var/lib/vgt/gedefense-access/dashboard.token /var/lib/vgt/gedefense-access/state/backend-token
+ExecStartPre=+/usr/libexec/gedefense/gedefense-access-secret-copy /var/lib/vgt/gedefense-access/dashboard.token.gateway-claim /var/lib/vgt/gedefense-access/state/gateway-claim.key
 # The key is served from the canonical TLS directory as a systemd credential, because /etc/vgt/gedefense
 # is mode 0750 and therefore not traversable for this account. The certificate must come from that same
 # directory: two independently written copies drift apart and the gateway then dies with

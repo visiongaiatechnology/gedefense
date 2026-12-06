@@ -5,8 +5,9 @@
 
 use crate::process_tree::{
     is_maintenance_unit, maintenance_chain_verified, maintenance_chain_verified_in,
-    maintenance_proc_verified, MaintenanceProc, MAINTENANCE_INTERPRETER_COMMS,
-    MAINTENANCE_SYSTEMD_UNITS, MAINTENANCE_TRUSTED_ROOTS, MAX_MAINTENANCE_ANCESTRY,
+    maintenance_proc_verified, maintenance_script_path_allowed, MaintenanceProc,
+    MAINTENANCE_INTERPRETER_COMMS, MAINTENANCE_SCRIPT_ROOTS, MAINTENANCE_SYSTEMD_UNITS,
+    MAINTENANCE_TRUSTED_ROOTS, MAX_MAINTENANCE_ANCESTRY,
 };
 use crate::ransom::{MAINTENANCE_RENAME_COMMS, TRUSTED_COMMS};
 
@@ -24,6 +25,15 @@ fn entry(pid: i32, ppid: i32, comm: &str, euid: u32, exe: &str) -> MaintenancePr
 
 fn with_script(mut entry: MaintenanceProc) -> MaintenanceProc {
     entry.script_verified = true;
+    if entry.cgroup_unit.is_empty() {
+        // FIND-012: a script-verified interpreter is only exempt inside a
+        // packaged maintenance unit; tests default to one to exercise the
+        // remaining predicate.
+        entry.cgroup_unit = MAINTENANCE_SYSTEMD_UNITS
+            .first()
+            .expect("maintenance unit list is non-empty")
+            .to_string();
+    }
     entry
 }
 
@@ -37,7 +47,10 @@ fn maintenance_comm_vocabulary_fits_the_kernel_task_name_abi() {
     assert!(!MAINTENANCE_RENAME_COMMS.is_empty());
     for name in MAINTENANCE_RENAME_COMMS {
         assert!(!name.is_empty(), "empty maintenance comm");
-        assert!(name.len() < 16, "tuple exceeds the 16-byte comm ABI: {name}");
+        assert!(
+            name.len() < 16,
+            "tuple exceeds the 16-byte comm ABI: {name}"
+        );
         assert!(
             name.bytes().all(|byte| byte.is_ascii_graphic()),
             "non-printable maintenance comm: {name:?}"
@@ -131,13 +144,7 @@ fn verified_systemd_maintenance_unit_inherits_the_exemption() {
 
 #[test]
 fn shebang_interpreter_maintenance_requires_a_verified_script() {
-    let python = with_script(entry(
-        700,
-        1,
-        "python3",
-        0,
-        "/usr/bin/python3.12",
-    ));
+    let python = with_script(entry(700, 1, "python3", 0, "/usr/bin/python3.12"));
     assert!(maintenance_proc_verified(&python));
 
     let dash = with_script(entry(701, 1, "sh", 0, "/usr/bin/dash"));
@@ -149,6 +156,41 @@ fn shebang_interpreter_maintenance_requires_a_verified_script() {
 
     let unverified = entry(703, 1, "python3", 0, "/usr/bin/python3.12");
     assert!(!maintenance_proc_verified(&unverified));
+
+    // FIND-012: a script-verified interpreter outside a packaged maintenance
+    // unit must not gain the exemption, even with a trusted interpreter exe.
+    let mut escaped_unit = with_script(entry(704, 1, "python3", 0, "/usr/bin/python3.12"));
+    escaped_unit.cgroup_unit.clear();
+    assert!(!maintenance_proc_verified(&escaped_unit));
+    let mut user_unit = with_script(entry(705, 1, "python3", 0, "/usr/bin/python3.12"));
+    user_unit.cgroup_unit = "user@1000.service".to_owned();
+    assert!(!maintenance_proc_verified(&user_unit));
+}
+
+#[test]
+fn maintenance_script_roots_are_narrow_and_clean() {
+    assert!(!MAINTENANCE_SCRIPT_ROOTS.is_empty());
+    for root in MAINTENANCE_SCRIPT_ROOTS {
+        assert!(root.starts_with('/'), "script root is not absolute: {root}");
+        assert!(
+            maintenance_script_path_allowed(&format!("{root}unattended-upgrade")),
+            "packaged script root was rejected: {root}"
+        );
+    }
+    for rejected in [
+        "/usr/bin/python3",
+        "/usr/bin/true",
+        "/tmp/apt.systemd.daily",
+        "/usr/lib/apt/../bin/true",
+        "/usr/lib/apt/./unattended-upgrade",
+        "",
+        "relative/apt",
+    ] {
+        assert!(
+            !maintenance_script_path_allowed(rejected),
+            "untrusted script path was accepted: {rejected:?}"
+        );
+    }
 }
 
 #[test]
@@ -213,9 +255,15 @@ fn ancestor_walk_is_bounded_and_cycle_safe() {
 #[test]
 fn vanished_or_protected_roots_are_not_exempt() {
     assert!(!maintenance_chain_verified_in(0, &[]));
-    assert!(!maintenance_chain_verified_in(1, &[entry(1, 0, "systemd", 0, "/usr/lib/systemd/systemd")]));
+    assert!(!maintenance_chain_verified_in(
+        1,
+        &[entry(1, 0, "systemd", 0, "/usr/lib/systemd/systemd")]
+    ));
     // A PID missing from the snapshot cannot be verified.
-    assert!(!maintenance_chain_verified_in(9999, &[entry(1, 0, "systemd", 0, "/usr/lib/systemd/systemd")]));
+    assert!(!maintenance_chain_verified_in(
+        9999,
+        &[entry(1, 0, "systemd", 0, "/usr/lib/systemd/systemd")]
+    ));
     // A missing ancestor breaks the chain instead of being skipped.
     let orphan = [entry(100, 42, "rm", 0, "/usr/bin/rm")];
     assert!(!maintenance_chain_verified_in(100, &orphan));

@@ -61,7 +61,7 @@ func builtinPermitProfiles() []permitProfile {
 		Reason:     "development toolchain profile: build/test/package work in temporary trees and non-baseline parents",
 		Scope: PermitScope{
 			Rules:        append([]string(nil), permitScopeRules...),
-			PathPrefixes: []string{"/usr", "/opt", "/home", "/root"},
+			PathPrefixes: []string{"/usr", "/opt", "/root"},
 		},
 	}
 	container := permitProfile{
@@ -71,7 +71,7 @@ func builtinPermitProfiles() []permitProfile {
 		Reason:     "container runtime profile: shim/runtime processes appear in temporary and non-baseline lineages",
 		Scope: PermitScope{
 			Rules:        append([]string(nil), permitScopeRules...),
-			PathPrefixes: []string{"/usr", "/opt", "/home", "/root"},
+			PathPrefixes: []string{"/usr", "/opt", "/root"},
 		},
 	}
 	security := permitProfile{
@@ -81,7 +81,7 @@ func builtinPermitProfiles() []permitProfile {
 		Reason:     "security/observability profile: tracing, capture and debugging tools legitimately load BPF and inspect processes",
 		Scope: PermitScope{
 			Rules:        append([]string(nil), permitScopeRulesSecurity...),
-			PathPrefixes: []string{"/usr", "/opt", "/home", "/root"},
+			PathPrefixes: []string{"/usr", "/opt", "/root"},
 		},
 	}
 	web := permitProfile{

@@ -332,3 +332,68 @@ func (s *APIServer) recordKineticBlockContext(event KineticEvent, entry BlockEnt
 		Message: incident.Summary, Target: entry.Target,
 	})
 }
+
+// recordKineticBlockBatchContext records one aggregated XDR observation for all kinetic
+// blocks applied in the same tick. It replaces N per-target incidents/events, which were a
+// dominant share of the live ledger growth, while keeping the bounded per-rule dedupe.
+func (s *APIServer) recordKineticBlockBatchContext(blocks []pendingKineticBlock, now time.Time) {
+	if s == nil || s.xdr == nil || len(blocks) == 0 {
+		return
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	ruleSet := make([]string, 0, 8)
+	ruleSeen := make(map[string]struct{}, len(blocks))
+	targets := make([]string, 0, 8)
+	targetSeen := make(map[string]struct{}, len(blocks))
+	technique, tactic, techniqueName := "", "", ""
+	for _, block := range blocks {
+		if len(ruleSet) < 8 {
+			if _, exists := ruleSeen[block.event.RuleID]; !exists {
+				ruleSeen[block.event.RuleID] = struct{}{}
+				ruleSet = append(ruleSet, block.event.RuleID)
+				if technique == "" {
+					technique, tactic, techniqueName, _ = kineticBlockedRuleTTP(block.event.RuleID)
+				}
+			}
+		}
+		if len(targets) < 8 {
+			if _, exists := targetSeen[block.entry.Target]; !exists {
+				targetSeen[block.entry.Target] = struct{}{}
+				targets = append(targets, block.entry.Target)
+			}
+		}
+	}
+	if len(ruleSet) == 0 {
+		return
+	}
+	sort.Strings(ruleSet)
+	fingerprint := "kinetic-xdr-batch:" + strings.Join(ruleSet, ",")
+	s.kineticContextMu.Lock()
+	if s.kineticContextSeen == nil {
+		s.kineticContextSeen = make(map[string]time.Time)
+	}
+	if until, exists := s.kineticContextSeen[fingerprint]; exists && now.Before(until) {
+		s.kineticContextMu.Unlock()
+		return
+	}
+	s.kineticContextSeen[fingerprint] = now.Add(5 * time.Minute)
+	if len(s.kineticContextSeen) > 4096 {
+		for key, until := range s.kineticContextSeen {
+			if !until.After(now) {
+				delete(s.kineticContextSeen, key)
+			}
+		}
+	}
+	s.kineticContextMu.Unlock()
+	summary := fmt.Sprintf("Kinetic ingress block batch applied: count=%d rules=%s targets=%s; MITRE %s/%s (%s)", len(blocks), strings.Join(ruleSet, ","), strings.Join(targets, ","), technique, tactic, techniqueName)
+	incident := XDRIncident{
+		ID: randomID(), Time: now, Severity: "high", Score: 85,
+		RuleIDs: ruleSet, Categories: []string{"network", "kinetic"},
+		Summary: summary, Decision: "block", Action: "contain",
+		Outcome: "kernel XDP blocks are enforced; batch context aggregated to keep O(1) evidence cost",
+	}
+	s.xdr.appendIncident(incident)
+	s.xdr.state.AddEvent(Event{Time: now, Severity: "high", Kind: "xdr.kinetic_block", Source: "kinetic", Message: summary, Target: "batch"})
+}

@@ -43,6 +43,8 @@ var webAssetAllowlist = map[string]bool{
 	"api.js":             true,
 	"app.js":             true,
 	"charts.js":          true,
+	"compliance.css":     true,
+	"compliance.js":      true,
 	"fabric-settings.js": true,
 	"fabric-surface.js":  true,
 	"gedefense-logo.png": true,

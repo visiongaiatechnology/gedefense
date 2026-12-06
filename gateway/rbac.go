@@ -30,6 +30,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	pathpkg "path"
 	"strings"
 	"time"
 )
@@ -158,27 +160,84 @@ func randomLowerHex(size int) (string, error) {
 // (criticalManagementAction): a new critical route must be added in both places,
 // and docs/V6.3.0-RBAC.md states that rule.
 func gatewayCriticalRoute(method, path string) bool {
+	path, canonical := gatewayCanonicalCriticalPath(path)
+	if !canonical {
+		return false
+	}
 	switch {
 	case method == http.MethodPost && path == "/api/v1/quarantine/prune":
 		return true
 	case method == http.MethodPost && strings.HasPrefix(path, "/api/v1/xdr/review/") &&
 		strings.HasSuffix(path, "/ack"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/api/v1/xdr/review/"), "/ack")
-		return id != "" && !strings.Contains(id, "/")
+		return gatewayCriticalID(id)
 	case method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/xdr/review/"):
 		id := strings.TrimPrefix(path, "/api/v1/xdr/review/")
-		return id != "" && !strings.Contains(id, "/")
+		return gatewayCriticalID(id)
 	case method == http.MethodPost && path == "/api/v1/xdr/permits":
 		return true
 	case method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/xdr/permits/"):
 		id := strings.TrimPrefix(path, "/api/v1/xdr/permits/")
-		return id != "" && !strings.Contains(id, "/")
+		return gatewayCriticalID(id)
 	case method == http.MethodPost && path == "/api/v1/chameleon/reveal":
 		return true
 	case method == http.MethodPost && path == "/api/v1/xdr/update-window/override":
 		return true
 	}
 	return false
+}
+
+func gatewayCriticalRouteRequest(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	return gatewayCriticalRoute(r.Method, r.URL.EscapedPath())
+}
+
+// gatewayCanonicalCriticalPath mirrors control/rbac_types.go canonicalCriticalPath
+// (FIND-021): decode once, require a clean absolute path without NUL/backslash or
+// dot segments, so an encoded `%2F` or traversal cannot create a critical intent
+// the Go ServeMux does not route to.
+func gatewayCanonicalCriticalPath(path string) (string, bool) {
+	// A path that carries an encoded separator can never be proven equivalent to
+	// the Go ServeMux route: the mux matches the escaped path, while decoding
+	// would turn the separator into a real segment boundary (FIND-021).
+	lower := strings.ToLower(path)
+	if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") {
+		return "", false
+	}
+	decoded, err := url.PathUnescape(path)
+	if err != nil {
+		return "", false
+	}
+	path = decoded
+	if path == "" || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "\\\x00") {
+		return "", false
+	}
+	if pathpkg.Clean(path) != path {
+		return "", false
+	}
+	return path, true
+}
+
+// gatewayCriticalID mirrors control/rbac_types.go rbacCriticalID: only a bounded
+// opaque identifier may form a destructive route.
+func gatewayCriticalID(value string) bool {
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for index := 0; index < len(value); index++ {
+		character := value[index]
+		switch {
+		case character >= 'a' && character <= 'z':
+		case character >= 'A' && character <= 'Z':
+		case character >= '0' && character <= '9':
+		case character == '-', character == '_':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // writeGatewayJSONError answers with a bounded JSON error. It never carries a

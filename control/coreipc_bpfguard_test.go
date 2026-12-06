@@ -13,7 +13,10 @@ import (
 
 const (
 	bpfGuardValidObserved = "1700000000000000000:4242:4241:1000:1:5:29:0:0:0:0:0:0:0:627066746f6f6c"
-	bpfGuardValidRisk     = "1700000000000000001:5000:5000:0:2:5:2:3:36:58:0:0:0:0:726f6f746b6974"
+	// FIND-005: OBSERVED/DENIED records from a high-risk helper carry the bounded
+	// helper mask (raw helper ids stay zero; HELPER_RISK carries the ids).
+	bpfGuardValidObservedHighRisk = "1700000000000000002:4242:4241:1000:1:5:29:3:0:0:0:0:0:0:627066746f6f6c"
+	bpfGuardValidRisk             = "1700000000000000001:5000:5000:0:2:5:2:3:36:58:0:0:0:0:726f6f746b6974"
 )
 
 func TestCoreBpfGuardStatusBoundedAndStrict(t *testing.T) {
@@ -79,6 +82,24 @@ func TestCoreBpfGuardEventsBoundedAndStrict(t *testing.T) {
 		events[1].HelperIDs[2] != 0 || events[1].Comm != "rootkit" {
 		t.Fatalf("helper-risk event decoded wrong: %+v", events[1])
 	}
+	// FIND-005: high-risk helper metadata on an OBSERVED record must survive the
+	// decoder (the producer sends mask with zero raw ids).
+	highRiskEvents, _, err := parseCoreBpfGuardEvents("0|" + bpfGuardValidObservedHighRisk)
+	if err != nil || len(highRiskEvents) != 1 {
+		t.Fatalf("high-risk observed record rejected: %v", err)
+	}
+	if highRiskEvents[0].Action != BpfGuardActionObserved || highRiskEvents[0].HelperMask != 3 ||
+		highRiskEvents[0].HelperIDs != [BpfGuardHelperBitsPerEvent]uint32{} {
+		t.Fatalf("high-risk observed record decoded wrong: %+v", highRiskEvents[0])
+	}
+	// FIND-005: the mask is deliberately not cross-checked against the id lanes;
+	// per-thread verifier races may produce an id whose bit the mask write did not
+	// see. The record is genuine evidence and must survive the parser.
+	crossCheckEvents, _, err := parseCoreBpfGuardEvents("0|" +
+		"1700000000000000003:4242:4241:1000:2:5:29:1:36:58:0:0:0:0:726f6f746b6974")
+	if err != nil || len(crossCheckEvents) != 1 {
+		t.Fatalf("helper-risk record with racing mask/id lanes rejected: %v", err)
+	}
 	if events, dropped, err := parseCoreBpfGuardEvents("5|"); err != nil || dropped != 5 || events != nil {
 		t.Fatalf("drop-only bpf-guard batch is wrong: dropped=%d err=%v", dropped, err)
 	}
@@ -96,7 +117,7 @@ func TestCoreBpfGuardEventsBoundedAndStrict(t *testing.T) {
 		"0|1700000000000000000:4242:4241:1000:1:5:64:0:0:0:0:0:0:0:",         // out-of-range prog type
 		"0|1700000000000000000:4242:4241:1000:1:5:29:8:0:0:0:0:0:0:",         // unknown helper bit
 		"0|1700000000000000000:4242:4241:1000:2:5:29:0:0:0:0:0:0:0:",         // helper risk without mask
-		"0|1700000000000000000:4242:4241:1000:1:5:29:3:36:58:0:0:0:0:",       // observed with helper mask
+		"0|1700000000000000000:4242:4241:1000:1:5:29:3:36:0:0:0:0:0:",        // observed with helper ids
 		"0|1700000000000000000:4242:4241:1000:2:5:29:3:0:36:0:0:0:0:",        // non-compact ids
 		"0|1700000000000000000:4242:4241:1000:2:5:29:3:36:1025:0:0:0:0:",     // helper id above bound
 		"0|1700000000000000000:4242:4241:1000:2:5:29:1:7:0:0:0:0:0:",         // non-risk helper id
@@ -168,8 +189,9 @@ func FuzzCoreBpfGuardParser(f *testing.F) {
 			}
 			switch event.Action {
 			case BpfGuardActionObserved, BpfGuardActionDenied:
-				if event.HelperMask != 0 || event.HelperIDs != [BpfGuardHelperBitsPerEvent]uint32{} {
-					t.Fatal("accepted helper metadata on a non-helper event")
+				// FIND-005: the bounded helper mask is legal here; raw ids are not.
+				if event.HelperIDs != [BpfGuardHelperBitsPerEvent]uint32{} {
+					t.Fatal("accepted helper ids on a non-helper event")
 				}
 			case BpfGuardActionHelperRisk:
 				if event.HelperMask == 0 || event.HelperIDs[0] == 0 {

@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod tests {
+    use super::super::attach::*;
     use super::super::*;
-use super::super::attach::*;
     use gedefense_common::{
         kernel_hook_state_armed, kernel_hook_state_flags, KERNEL_HOOK_ACTION_AUDIT,
         KERNEL_HOOK_COMM_BYTES, KERNEL_HOOK_FLAG_ALL, KERNEL_HOOK_KIND_LSM_URING_CMD,
@@ -70,6 +70,72 @@ use super::super::attach::*;
         "print fmt: \"%s %s\"\n",
     );
 
+    /// Real `sched/sched_process_fork` format from the 6.18 kernel (2026-12-06).
+    /// The 6.16 change turned the comm arrays into `__data_loc` strings, which
+    /// moved `child_pid` from offset 44 to offset 20 — exactly why the offset is
+    /// derived at runtime instead of compiled in.
+    const SCHED_FORK_FORMAT: &str = concat!(
+        "name: sched_process_fork\n",
+        "ID: 292\n",
+        "format:\n",
+        "\tfield:unsigned short common_type;\toffset:0;\tsize:2;\tsigned:0;\n",
+        "\tfield:unsigned char common_flags;\toffset:2;\tsize:1;\tsigned:0;\n",
+        "\tfield:unsigned char common_preempt_count;\toffset:3;\tsize:1;\tsigned:0;\n",
+        "\tfield:int common_pid;\toffset:4;\tsize:4;\tsigned:1;\n",
+        "\n",
+        "\tfield:__data_loc char[] parent_comm;\toffset:8;\tsize:4;\tsigned:0;\n",
+        "\tfield:pid_t parent_pid;\toffset:12;\tsize:4;\tsigned:1;\n",
+        "\tfield:__data_loc char[] child_comm;\toffset:16;\tsize:4;\tsigned:0;\n",
+        "\tfield:pid_t child_pid;\toffset:20;\tsize:4;\tsigned:1;\n",
+        "\n",
+        "print fmt: \"comm=%s pid=%d child_comm=%s child_pid=%d\", __get_str(parent_comm), REC->parent_pid, __get_str(child_comm), REC->child_pid\n",
+    );
+
+    /// Pre-6.16 `sched_process_fork` layout: 16-byte comm arrays, `child_pid` at
+    /// offset 44. The runtime derivation must accept both layouts.
+    const SCHED_FORK_FORMAT_LEGACY: &str = concat!(
+        "name: sched_process_fork\n",
+        "format:\n",
+        "\tfield:unsigned short common_type;\toffset:0;\tsize:2;\tsigned:0;\n",
+        "\tfield:int common_pid;\toffset:4;\tsize:4;\tsigned:1;\n",
+        "\n",
+        "\tfield:char parent_comm[16];\toffset:8;\tsize:16;\tsigned:1;\n",
+        "\tfield:pid_t parent_pid;\toffset:24;\tsize:4;\tsigned:1;\n",
+        "\tfield:char child_comm[16];\toffset:28;\tsize:16;\tsigned:1;\n",
+        "\tfield:pid_t child_pid;\toffset:44;\tsize:4;\tsigned:1;\n",
+    );
+
+    /// Real `sched/sched_process_exit` format from the 6.18 kernel: `group_dead`
+    /// is the final-task signal the cleanup plan keys on.
+    const SCHED_EXIT_FORMAT: &str = concat!(
+        "name: sched_process_exit\n",
+        "ID: 295\n",
+        "format:\n",
+        "\tfield:unsigned short common_type;\toffset:0;\tsize:2;\tsigned:0;\n",
+        "\tfield:unsigned char common_flags;\toffset:2;\tsize:1;\tsigned:0;\n",
+        "\tfield:unsigned char common_preempt_count;\toffset:3;\tsize:1;\tsigned:0;\n",
+        "\tfield:int common_pid;\toffset:4;\tsize:4;\tsigned:1;\n",
+        "\n",
+        "\tfield:char comm[16];\toffset:8;\tsize:16;\tsigned:0;\n",
+        "\tfield:pid_t pid;\toffset:24;\tsize:4;\tsigned:1;\n",
+        "\tfield:int prio;\toffset:28;\tsize:4;\tsigned:1;\n",
+        "\tfield:bool group_dead;\toffset:32;\tsize:1;\tsigned:0;\n",
+        "\n",
+        "print fmt: \"comm=%s pid=%d prio=%d group_dead=%s\", REC->comm, REC->pid, REC->prio, REC->group_dead ? \"true\" : \"false\"\n",
+    );
+
+    /// Older `sched_process_exit` layout without the `group_dead` field: the
+    /// slot must stay `0` and the cleanup plan degrades conservatively.
+    const SCHED_EXIT_FORMAT_LEGACY: &str = concat!(
+        "name: sched_process_exit\n",
+        "format:\n",
+        "\tfield:int common_pid;\toffset:4;\tsize:4;\tsigned:1;\n",
+        "\n",
+        "\tfield:char comm[16];\toffset:8;\tsize:16;\tsigned:0;\n",
+        "\tfield:pid_t pid;\toffset:24;\tsize:4;\tsigned:1;\n",
+        "\tfield:int prio;\toffset:28;\tsize:4;\tsigned:1;\n",
+    );
+
     fn sample_event(kind: u8, detail: &[u8]) -> KernelHookEvent {
         let mut bytes = [0u8; KERNEL_HOOK_DETAIL_BYTES];
         for (index, byte) in detail.iter().enumerate().take(KERNEL_HOOK_DETAIL_BYTES) {
@@ -97,6 +163,8 @@ use super::super::attach::*;
             Some(REGISTER_FORMAT),
             Some(SUBMIT_FORMAT),
             Some(MODULE_LOAD_FORMAT),
+            None,
+            None,
         );
         assert_eq!(
             layout.slots[KERNEL_HOOK_OFFSET_IO_URING_CREATE_FD as usize],
@@ -130,9 +198,105 @@ use super::super::attach::*;
     }
 
     #[test]
+    fn layout_derivation_covers_the_find_004_lifecycle_tracepoints() {
+        // 6.16+ `__data_loc` record layout of both lifecycle tracepoints.
+        let layout = derive_layout_from_formats(
+            None,
+            None,
+            None,
+            None,
+            Some(SCHED_FORK_FORMAT),
+            Some(SCHED_EXIT_FORMAT),
+        );
+        assert_eq!(
+            layout.slots[KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID as usize],
+            20
+        );
+        assert_eq!(
+            layout.slots[KERNEL_HOOK_OFFSET_SCHED_EXIT_GROUP_DEAD as usize],
+            32
+        );
+        assert_eq!(layout.known_fields(), 2);
+        // Pre-6.16 16-byte-array fork layout: same field, different offset. The
+        // offset must never be assumed.
+        let legacy = derive_layout_from_formats(
+            None,
+            None,
+            None,
+            None,
+            Some(SCHED_FORK_FORMAT_LEGACY),
+            None,
+        );
+        assert_eq!(
+            legacy.slots[KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID as usize],
+            44
+        );
+        assert_eq!(
+            legacy.slots[KERNEL_HOOK_OFFSET_SCHED_EXIT_GROUP_DEAD as usize],
+            0
+        );
+        // A kernel without the `group_dead` field degrades the slot to unknown
+        // (contract: `gedefense_common::exit_cleanup` then uses the leader-only
+        // fallback); no offset is invented.
+        let no_group_dead = derive_layout_from_formats(
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(SCHED_EXIT_FORMAT_LEGACY),
+        );
+        assert_eq!(
+            no_group_dead.slots[KERNEL_HOOK_OFFSET_SCHED_EXIT_GROUP_DEAD as usize],
+            0
+        );
+        assert_eq!(no_group_dead.known_fields(), 0);
+        // A foreign fork record without `child_pid` yields no invented offset.
+        let foreign = "name: x\nformat:\n\tfield:pid_t parent_pid;\toffset:12;\tsize:4;\n";
+        let layout = derive_layout_from_formats(None, None, None, None, Some(foreign), None);
+        assert_eq!(
+            layout.slots[KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID as usize],
+            0
+        );
+        // A malformed `child_pid` offset is refused like every other field.
+        let malformed = "name: x\nformat:\n\tfield:pid_t child_pid;\toffset:xx;\tsize:4;\n";
+        let layout = derive_layout_from_formats(None, None, None, None, Some(malformed), None);
+        assert_eq!(
+            layout.slots[KERNEL_HOOK_OFFSET_SCHED_FORK_CHILD_PID as usize],
+            0
+        );
+    }
+
+    #[test]
+    fn lifecycle_state_flag_requires_the_exit_cleanup_rung() {
+        // FIND-004: only an attached exit-cleanup tracepoint unlocks mark
+        // planting; the fork rung is reported but is not the gate.
+        assert_eq!(lifecycle_state_flags(false), 0);
+        assert_eq!(lifecycle_state_flags(true), KERNEL_HOOK_FLAG_LIFECYCLE);
+        assert_eq!(KERNEL_HOOK_FLAG_LIFECYCLE & KERNEL_HOOK_FLAG_ENFORCE, 0);
+        // Both additive capabilities stay independent in the state word: an
+        // enforce word without the lifecycle flag is evidence-only.
+        let coupled = kernel_hook_state_word(
+            7,
+            true,
+            KERNEL_HOOK_FLAG_ENFORCE | lifecycle_state_flags(true),
+        );
+        assert!(gedefense_common::kernel_hook_state_enforce(coupled));
+        assert!(gedefense_common::kernel_hook_state_lifecycle(coupled));
+        let evidence_only = kernel_hook_state_word(7, true, KERNEL_HOOK_FLAG_ENFORCE);
+        assert!(gedefense_common::kernel_hook_state_enforce(evidence_only));
+        assert!(!gedefense_common::kernel_hook_state_lifecycle(
+            evidence_only
+        ));
+        assert!(!gedefense_common::kernel_hook_state_lifecycle(
+            kernel_hook_state_word(7, false, KERNEL_HOOK_FLAG_LIFECYCLE)
+        ));
+    }
+
+    #[test]
     fn layout_derivation_accepts_the_pre_6_12_register_field_name() {
         let legacy = REGISTER_FORMAT.replace("unsigned nr_files;", "unsigned nr_args;");
-        let layout = derive_layout_from_formats(None, Some(&legacy), None, None);
+        let layout = derive_layout_from_formats(None, Some(&legacy), None, None, None, None);
         assert_eq!(
             layout.slots[KERNEL_HOOK_OFFSET_IO_URING_REGISTER_OPCODE as usize],
             16
@@ -149,12 +313,14 @@ use super::super::attach::*;
 
     #[test]
     fn unreadable_or_foreign_formats_degrade_to_zero_offsets() {
-        let layout = derive_layout_from_formats(None, None, None, None);
+        let layout = derive_layout_from_formats(None, None, None, None, None, None);
         assert_eq!(layout, KernelHookLayout::empty());
         assert_eq!(layout.known_fields(), 0);
         // A format without the expected fields yields no invented offsets.
         let layout = derive_layout_from_formats(
             Some("name: io_uring_create\nformat:\n\tfield:int unrelated;\toffset:8;\tsize:4;\n"),
+            None,
+            None,
             None,
             None,
             None,
@@ -164,7 +330,7 @@ use super::super::attach::*;
         // these fields: it must never be published as "known".
         let zero = "name: x\nformat:\n\tfield:u32 fd;\toffset:0;\tsize:4;\n";
         assert_eq!(field_offset_in_format(zero, &["fd"]), Some(0));
-        let layout = derive_layout_from_formats(Some(zero), None, None, None);
+        let layout = derive_layout_from_formats(Some(zero), None, None, None, None, None);
         assert_eq!(
             layout.slots[KERNEL_HOOK_OFFSET_IO_URING_CREATE_FD as usize],
             0

@@ -126,7 +126,7 @@ func (s *APIServer) undoBlock(w http.ResponseWriter, r *http.Request) {
 	}
 	enforced := false
 	if enforcement, _ := s.state.Modes(); enforcement == "enforce" {
-		if err := s.core.Add(entry.block.Target); err != nil {
+		if err := coreAddContainment(s.core, entry.block.Target); err != nil {
 			s.state.SetCore(false, "offline")
 			apiError(w, http.StatusServiceUnavailable, "kernel core unavailable", err)
 			return
@@ -136,7 +136,7 @@ func (s *APIServer) undoBlock(w http.ResponseWriter, r *http.Request) {
 	restored, err := s.state.AddBlock(entry.block.Target, entry.block.Reason, "operator.undo", remaining, enforced, network.MaxBlockEntries)
 	if err != nil {
 		if enforced {
-			_ = s.core.Delete(entry.block.Target)
+			_ = coreDeleteContainment(s.core, entry.block.Target)
 		}
 		apiError(w, http.StatusConflict, "undo rejected", err)
 		return
@@ -144,7 +144,7 @@ func (s *APIServer) undoBlock(w http.ResponseWriter, r *http.Request) {
 	if err := persistPolicy(s.policy, s.cfg, s.state); err != nil {
 		s.state.RemoveBlockByID(restored.ID)
 		if enforced {
-			if rollbackErr := s.core.Delete(restored.Target); rollbackErr != nil {
+			if rollbackErr := coreDeleteContainment(s.core, restored.Target); rollbackErr != nil {
 				_ = s.release.FailSafe("block undo policy rollback failed")
 				apiError(w, http.StatusServiceUnavailable, "kernel transaction reconciliation failed", errors.Join(err, rollbackErr))
 				return

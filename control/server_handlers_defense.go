@@ -125,7 +125,9 @@ func (s *APIServer) kernelMitigationApply(w http.ResponseWriter, r *http.Request
 	}
 	status, err := s.mitigationGuard.Apply(request.Reason)
 	if err != nil {
-		writePublicError(w, http.StatusConflict, err.Error())
+		// FIND-023: internal error text stays in the journal; the public response is bounded.
+		log.Printf("kernel mitigation apply failed: %v", err)
+		writePublicError(w, http.StatusConflict, "mitigation request was refused")
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
@@ -155,7 +157,8 @@ func (s *APIServer) kernelMitigationRollback(w http.ResponseWriter, r *http.Requ
 	}
 	status, err := s.mitigationGuard.Rollback(request.Reason)
 	if err != nil {
-		writePublicError(w, http.StatusConflict, err.Error())
+		log.Printf("kernel mitigation rollback failed: %v", err)
+		writePublicError(w, http.StatusConflict, "mitigation rollback was refused")
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
@@ -254,7 +257,7 @@ func (s *APIServer) addBlock(w http.ResponseWriter, r *http.Request) {
 	enforced := false
 	enforcement, _ := s.state.Modes()
 	if enforcement == "enforce" {
-		if err := s.core.Add(in.Target); err != nil {
+		if err := coreAddContainment(s.core, in.Target); err != nil {
 			s.state.SetCore(false, "offline")
 			apiError(w, http.StatusServiceUnavailable, "kernel core unavailable", err)
 			return
@@ -264,7 +267,7 @@ func (s *APIServer) addBlock(w http.ResponseWriter, r *http.Request) {
 	b, err := s.state.AddBlock(in.Target, in.Reason, "manual", time.Duration(in.TTLSeconds)*time.Second, enforced, network.MaxBlockEntries)
 	if err != nil {
 		if enforced {
-			if rollbackErr := s.core.Delete(in.Target); rollbackErr != nil {
+			if rollbackErr := coreDeleteContainment(s.core, in.Target); rollbackErr != nil {
 				failSafeErr := s.release.FailSafe("manual block rollback failed")
 				apiError(w, http.StatusServiceUnavailable, "kernel transaction reconciliation failed", errors.Join(err, rollbackErr, failSafeErr))
 				return
@@ -276,7 +279,7 @@ func (s *APIServer) addBlock(w http.ResponseWriter, r *http.Request) {
 	if err := persistPolicy(s.policy, s.cfg, s.state); err != nil {
 		s.state.RemoveBlockByID(b.ID)
 		if enforced {
-			if rollbackErr := s.core.Delete(b.Target); rollbackErr != nil {
+			if rollbackErr := coreDeleteContainment(s.core, b.Target); rollbackErr != nil {
 				failSafeErr := s.release.FailSafe("manual block policy rollback failed")
 				apiError(w, http.StatusServiceUnavailable, "kernel transaction reconciliation failed", errors.Join(err, rollbackErr, failSafeErr))
 				return
@@ -310,7 +313,7 @@ func (s *APIServer) deleteBlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if b.Enforced {
-		if err := s.core.Delete(b.Target); err != nil {
+		if err := coreDeleteContainment(s.core, b.Target); err != nil {
 			s.state.RestoreBlock(b)
 			apiError(w, http.StatusServiceUnavailable, "kernel core rejected rule removal", err)
 			return
@@ -319,7 +322,7 @@ func (s *APIServer) deleteBlock(w http.ResponseWriter, r *http.Request) {
 	if err := persistPolicy(s.policy, s.cfg, s.state); err != nil {
 		s.state.RestoreBlock(b)
 		if b.Enforced {
-			if rollbackErr := s.core.Add(b.Target); rollbackErr != nil {
+			if rollbackErr := coreAddContainment(s.core, b.Target); rollbackErr != nil {
 				s.state.AddEvent(Event{Severity: "critical", Kind: "policy.rollback_failed", Source: "policy", Message: "Kernel rollback failed after signed policy persistence error", Target: b.Target})
 				failSafeErr := s.release.FailSafe("block deletion policy rollback failed")
 				apiError(w, http.StatusServiceUnavailable, "kernel transaction reconciliation failed", errors.Join(err, rollbackErr, failSafeErr))
@@ -386,7 +389,8 @@ func (s *APIServer) l7Findings(w http.ResponseWriter, r *http.Request) {
 		Story      []AttackStoryNode `json:"attack_story,omitempty"`
 	}
 	items := make([]L7FindingItem, 0, limit)
-	for i := len(snap.Incidents) - 1; i >= 0 && len(items) < limit; i-- {
+	// snap.Incidents is already ordered newest-first by State.Snapshot().
+	for i := 0; i < len(snap.Incidents) && len(items) < limit; i++ {
 		inc := snap.Incidents[i]
 		if inc.RequestID != "" || inc.HTTPHost != "" || strings.HasPrefix(inc.Decision, "deny-http") {
 			conf := 95

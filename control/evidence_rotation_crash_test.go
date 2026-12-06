@@ -71,7 +71,7 @@ func TestEvidenceRotationCrashWindowIsFailClosed(t *testing.T) {
 		t.Fatalf("the quarantine did not persist across a restart: %v", err)
 	}
 	archive := filepath.Join(filepath.Dir(path), "archive", "evidence-"+archiveID)
-	for _, name := range []string{"evidence.jsonl", "evidence.jsonl.head", "manifest.json"} {
+	for _, name := range []string{"evidence.jsonl.gz", "evidence.jsonl.head", "manifest.json"} {
 		if _, err := os.Stat(filepath.Join(archive, name)); err != nil {
 			t.Fatalf("the sealed segment lost %s: %v", name, err)
 		}
@@ -79,8 +79,14 @@ func TestEvidenceRotationCrashWindowIsFailClosed(t *testing.T) {
 
 	// The documented way back is the operator restoring the sealed segment and clearing the
 	// marker; only then is the ledger healthy again and the next rotation moves the epoch.
-	for _, name := range []string{"evidence.jsonl", "evidence.jsonl.head"} {
-		raw, err := os.ReadFile(filepath.Join(archive, name))
+	for _, name := range []string{"evidence.jsonl.gz", "evidence.jsonl.head"} {
+		var raw []byte
+		var err error
+		if name == "evidence.jsonl.gz" {
+			raw = readGzipTestFile(t, filepath.Join(archive, name))
+		} else {
+			raw, err = os.ReadFile(filepath.Join(archive, name))
+		}
 		witnessMust(t, err)
 		target := path
 		if name == "evidence.jsonl.head" {

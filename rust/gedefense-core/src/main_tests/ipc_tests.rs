@@ -6,16 +6,16 @@ use super::*;
 
 #[test]
 fn target_parser_normalizes_networks() {
-    match parse_target("203.0.113.77/24").expect("IPv4 target") {
+    match parse_target("1.2.3.77/24").expect("IPv4 target") {
         Target::V4(address, prefix) => {
-            assert_eq!(address, Ipv4Addr::new(203, 0, 113, 0));
+            assert_eq!(address, Ipv4Addr::new(1, 2, 3, 0));
             assert_eq!(prefix, 24);
         }
         Target::V6(_, _) => panic!("unexpected IPv6 target"),
     }
-    match parse_target("2001:db8::1234/64").expect("IPv6 target") {
+    match parse_target("2606:4700::1234/64").expect("IPv6 target") {
         Target::V6(address, prefix) => {
-            assert_eq!(address, "2001:db8::".parse::<Ipv6Addr>().unwrap());
+            assert_eq!(address, "2606:4700::".parse::<Ipv6Addr>().unwrap());
             assert_eq!(prefix, 64);
         }
         Target::V4(_, _) => panic!("unexpected IPv4 target"),
@@ -28,6 +28,64 @@ fn target_parser_rejects_dangerous_or_invalid_networks() {
     assert!(parse_target("::/0").is_err());
     assert!(parse_target("192.0.2.1/33").is_err());
     assert!(parse_target("2001:db8::1/129").is_err());
+    // FIND-010: supernets and reserved/private indicators are refused for blocking.
+    assert!(parse_target("128.0.0.0/1").is_err());
+    assert!(parse_target("0.0.0.0/8").is_err());
+    assert!(parse_target("10.0.0.0/8").is_err());
+    assert!(parse_target("127.0.0.1/32").is_err());
+    assert!(parse_target("192.168.0.0/16").is_err());
+    assert!(parse_target("8000::/1").is_err());
+}
+
+#[test]
+fn allowlist_target_parser_accepts_loopback_and_private_but_rejects_default_or_unspecified() {
+    assert_eq!(
+        parse_allowlist_target("127.0.0.1/32").unwrap(),
+        Target::V4(Ipv4Addr::new(127, 0, 0, 1), 32)
+    );
+    assert_eq!(
+        parse_allowlist_target("::1/128").unwrap(),
+        Target::V6(Ipv6Addr::LOCALHOST, 128)
+    );
+    assert_eq!(
+        parse_allowlist_target("10.0.0.0/8").unwrap(),
+        Target::V4(Ipv4Addr::new(10, 0, 0, 0), 8)
+    );
+    assert_eq!(
+        parse_allowlist_target("192.168.1.42/24").unwrap(),
+        Target::V4(Ipv4Addr::new(192, 168, 1, 0), 24)
+    );
+    assert!(parse_allowlist_target("0.0.0.0/0").is_err());
+    assert!(parse_allowlist_target("::/0").is_err());
+    assert!(parse_allowlist_target("0.0.0.0/8").is_err());
+    assert!(parse_allowlist_target("::ffff:127.0.0.1/128").is_err());
+}
+
+#[test]
+fn containment_target_parser_allows_narrow_internal_attackers_and_blocks_broad_or_infra() {
+    assert_eq!(
+        parse_containment_target("192.168.56.1/32").unwrap(),
+        Target::V4(Ipv4Addr::new(192, 168, 56, 1), 32)
+    );
+    assert_eq!(
+        parse_containment_target("192.168.56.42/24").unwrap(),
+        Target::V4(Ipv4Addr::new(192, 168, 56, 0), 24)
+    );
+    assert_eq!(
+        parse_containment_target("10.20.30.40/32").unwrap(),
+        Target::V4(Ipv4Addr::new(10, 20, 30, 40), 32)
+    );
+    assert_eq!(
+        parse_containment_target("fd00::1234/128").unwrap(),
+        Target::V6("fd00::1234".parse::<Ipv6Addr>().unwrap(), 128)
+    );
+    assert!(parse_containment_target("192.168.0.0/16").is_err());
+    assert!(parse_containment_target("10.0.0.0/8").is_err());
+    assert!(parse_containment_target("127.0.0.1/32").is_err());
+    assert!(parse_containment_target("169.254.169.254/32").is_err());
+    assert!(parse_containment_target("::1/128").is_err());
+    assert!(parse_containment_target("fe80::1/128").is_err());
+    assert!(parse_containment_target("fd00::/32").is_err());
 }
 
 #[test]
@@ -58,7 +116,10 @@ fn cell_lsm_policy_tokens_are_strict() {
     );
     // Every defined bit (0x7f = all seven) is accepted.
     assert_eq!(parse_cell_policy_flags("127").unwrap(), 0x7f);
-    assert_eq!(parse_cell_policy_flags("127").unwrap(), CELL_LSM_DENY_ALL_KNOWN);
+    assert_eq!(
+        parse_cell_policy_flags("127").unwrap(),
+        CELL_LSM_DENY_ALL_KNOWN
+    );
     assert_eq!(parse_cell_policy_flags("64").unwrap(), CELL_LSM_DENY_RDS);
     // Zero and unknown bits stay rejected.
     assert!(parse_cell_policy_flags("0").is_err());
@@ -207,7 +268,10 @@ fn cell_lsm_denials_with_af_unspec_are_skipped_not_wedged() {
     }
     item[16..20].copy_from_slice(&libc::AF_INET.to_ne_bytes());
     item[20] = 0;
-    assert!(decode_cell_lsm_deny_event(&item).is_err(), "accepted a non-drop action");
+    assert!(
+        decode_cell_lsm_deny_event(&item).is_err(),
+        "accepted a non-drop action"
+    );
 }
 
 #[test]
@@ -450,9 +514,7 @@ fn hardening_rejects_unmanaged_stray_files() {
     let directory = test_hardening_directory("unmanaged-canonical");
     fs::write(directory.join(HARDENING_FILE_NAME), "kernel.foo = 1\n")
         .expect("write unmanaged canonical file");
-    assert!(
-        compare_set_hardening_file_in(&directory, "absent", "linux-server-balanced").is_err()
-    );
+    assert!(compare_set_hardening_file_in(&directory, "absent", "linux-server-balanced").is_err());
     fs::remove_dir_all(&directory).ok();
 }
 
@@ -478,12 +540,10 @@ fn hardening_compare_set_precondition_mismatch_keeps_state() {
     let directory = test_hardening_directory("precondition");
     compare_set_hardening_file_in(&directory, "absent", "linux-server-balanced")
         .expect("create persistent hardening");
-    assert!(compare_set_hardening_file_in(
-        &directory,
-        "astraeaos-workstation-strict",
-        "absent"
-    )
-    .is_err());
+    assert!(
+        compare_set_hardening_file_in(&directory, "astraeaos-workstation-strict", "absent")
+            .is_err()
+    );
     assert_eq!(
         hardening_file_state_in(&directory).expect("state after rejected compare-set"),
         "linux-server-balanced"
@@ -668,12 +728,15 @@ fn ipc_socket_binding_is_hardened() {
     let directory = test_hardening_directory("ipc-socket");
     let path = directory.join("core.sock");
     let gid = unsafe { libc::getgid() };
-    let listener =
-        bind_secure_runtime_socket(&path, gid, 0o660).expect("bind hardened IPC socket");
+    let listener = bind_secure_runtime_socket(&path, gid, 0o660).expect("bind hardened IPC socket");
     let metadata = fs::symlink_metadata(&path).expect("IPC socket metadata");
     let mode = metadata.permissions().mode() & 0o777;
     assert_eq!(mode, 0o660);
-    assert_eq!(mode & 0o007, 0, "IPC socket must not be accessible to other");
+    assert_eq!(
+        mode & 0o007,
+        0,
+        "IPC socket must not be accessible to other"
+    );
     assert!(!metadata.file_type().is_symlink());
     assert_eq!(metadata.gid(), gid);
     drop(listener);

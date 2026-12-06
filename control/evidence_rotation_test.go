@@ -285,7 +285,7 @@ func TestRotationSealsTheChainAndStartsAFreshOne(t *testing.T) {
 
 	// The sealed segment is archived with everything needed to verify it later.
 	archive := archiveDirFor(t, path, result.ArchiveID)
-	for _, name := range []string{"evidence.jsonl", "evidence.jsonl.head", "manifest.json"} {
+	for _, name := range []string{"evidence.jsonl.gz", "evidence.jsonl.head", "manifest.json"} {
 		if _, err := os.Stat(filepath.Join(archive, name)); err != nil {
 			t.Fatalf("%s was not archived: %v", name, err)
 		}

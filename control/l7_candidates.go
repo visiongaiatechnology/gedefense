@@ -321,42 +321,6 @@ func isL7XMLMediaType(contentType string) bool {
 	return contentType == "application/xml" || contentType == "text/xml" || contentType == "image/svg+xml" || strings.HasSuffix(contentType, "+xml")
 }
 
-func (n *L7Normalizer) addTextChunks(cfg L7Config, out *l7NormalizedRequest, location string, body []byte) {
-	const chunkSize = 16 << 10
-	const overlap = 256
-	// M4.4: bound how many text chunks one request may inspect. The head chunks
-	// are inspected in order and the final chunk is always included, so a payload
-	// at either end is still seen while the middle of a multi-megabyte body cannot
-	// exhaust the inspection budget. Direct payloads anywhere in a large body are
-	// additionally covered by the raw fast pass.
-	const chunkBudget = 4
-	for index, start := 0, 0; start < len(body); index++ {
-		if index >= chunkBudget {
-			tailStart := len(body) - chunkSize
-			if tailStart < 0 {
-				tailStart = 0
-			}
-			if tailStart > start {
-				n.addCandidate(cfg, out, location, strings.ToValidUTF8(string(body[tailStart:]), " "))
-			}
-			return
-		}
-		end := start + chunkSize
-		if end > len(body) {
-			end = len(body)
-		}
-		chunk := body[start:end]
-		n.addCandidate(cfg, out, location, strings.ToValidUTF8(string(chunk), " "))
-		if out.CandidateBudgetExceeded {
-			return
-		}
-		if end == len(body) {
-			break
-		}
-		start = end - overlap
-	}
-}
-
 func (n *L7Normalizer) addCandidate(cfg L7Config, out *l7NormalizedRequest, location, value string) {
 	if value == "" {
 		return

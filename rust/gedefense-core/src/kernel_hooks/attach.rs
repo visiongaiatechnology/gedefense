@@ -5,7 +5,8 @@ impl KernelHooksCore {
     /// one event must not disable the others.
     pub(super) fn attach_io_uring_tracepoints(&mut self, ebpf: &mut Ebpf) {
         for (program_name, category, event) in IO_URING_TRACEPOINTS {
-            let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(program_name)) else {
+            let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(program_name))
+            else {
                 eprintln!("kernel hooks program {program_name} missing; not attached");
                 continue;
             };
@@ -56,6 +57,80 @@ impl KernelHooksCore {
 }
 
 impl KernelHooksCore {
+    /// FIND-004: `tp/sched/sched_process_exit` + `tp/sched/sched_process_fork`.
+    ///
+    /// Each rung is attached independently. The exit rung publishes the additive
+    /// lifecycle state flag that unlocks untrusted-mark planting; without it the
+    /// kernel half keeps emitting the DENY evidence but never plants a mark (a
+    /// mark without a cleanup path is exactly the PID-reuse DoS this fix
+    /// removes). The fork rung only propagates a mark to forked children; its
+    /// absence degrades child containment but never disables mark cleanup. Both
+    /// failures are logged honestly and are never reported as attached.
+    pub(super) fn attach_lifecycle_tracepoints(&mut self, ebpf: &mut Ebpf) {
+        for (program_name, category, event) in LIFECYCLE_TRACEPOINTS {
+            let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(program_name))
+            else {
+                eprintln!(
+                    "kernel hooks program {program_name} missing; lifecycle tracepoint {category}:{event} not attached"
+                );
+                continue;
+            };
+            let result = (|| -> Result<(), BoxError> {
+                let tracepoint: &mut TracePoint = program.try_into()?;
+                tracepoint.load()?;
+                tracepoint.attach(category, event)?;
+                Ok(())
+            })();
+            match result {
+                Ok(()) => {
+                    eprintln!("kernel hooks lifecycle tracepoint {category}:{event} attached");
+                    if event == "sched_process_exit" {
+                        self.lifecycle_exit_attached = true;
+                    } else if event == "sched_process_fork" {
+                        self.lifecycle_fork_attached = true;
+                    }
+                }
+                Err(error) => {
+                    let consequence = if event == "sched_process_exit" {
+                        "untrusted TGID marks stay disabled (DENY evidence only, no PID-reuse false-deny)"
+                    } else {
+                        "forked children of a marked TGID are not marked (documented fork-propagation degradation)"
+                    };
+                    eprintln!(
+                        "kernel hooks lifecycle tracepoint {category}:{event} unavailable ({error}); {consequence}"
+                    );
+                }
+            }
+        }
+        self.flags |= lifecycle_state_flags(self.lifecycle_exit_attached);
+        if !self.lifecycle_exit_attached {
+            eprintln!(
+                "kernel hooks FIND-004: lifecycle exit cleanup unavailable; untrusted mark planting is disabled even in enforce mode"
+            );
+        } else if !self.lifecycle_fork_attached {
+            eprintln!(
+                "kernel hooks FIND-004: lifecycle fork propagation unavailable; child processes of a marked TGID stay unmarked"
+            );
+        } else {
+            eprintln!(
+                "kernel hooks FIND-004: io_uring mark lifecycle coupled (exit cleanup + fork propagation attached)"
+            );
+        }
+    }
+}
+
+/// Producer flags contributed by the FIND-004 lifecycle ladder. Only the
+/// exit-cleanup rung unlocks mark planting; the fork rung is reported but not
+/// required (its absence degrades child propagation only).
+pub(super) const fn lifecycle_state_flags(exit_attached: bool) -> u8 {
+    if exit_attached {
+        KERNEL_HOOK_FLAG_LIFECYCLE
+    } else {
+        0
+    }
+}
+
+impl KernelHooksCore {
     /// The kprobes are only attempted for symbols the running kernel really
     /// exports. `/proc/kallsyms` is the same source the kprobe PMU resolves, so
     /// an absent symbol is never guessed.
@@ -75,7 +150,8 @@ impl KernelHooksCore {
                 );
                 continue;
             }
-            let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(probe.program)) else {
+            let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(probe.program))
+            else {
                 eprintln!(
                     "kernel hooks program {} missing; kprobe not attached",
                     probe.program
@@ -142,8 +218,9 @@ impl KernelHooksCore {
             eprintln!("kernel hooks LSM hooks inactive: BPF-LSM BTF unavailable");
             return;
         };
-        for (program_name, hook_name) in LSM_HOOKS {
-            let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(program_name)) else {
+        for (index, (program_name, hook_name)) in LSM_HOOKS.iter().enumerate() {
+            let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(program_name))
+            else {
                 eprintln!("kernel hooks program {program_name} missing; LSM hook not attached");
                 continue;
             };
@@ -155,8 +232,17 @@ impl KernelHooksCore {
             })();
             match result {
                 Ok(()) => {
-                    self.lsm_attached = self.lsm_attached.saturating_add(1);
-                    eprintln!("kernel hooks LSM hook {hook_name} attached");
+                    // `lsm_extra` keeps its historical 0..=3 contract (the three
+                    // io_uring hooks). The three follow-up containment hooks are
+                    // additive enforcement plumbing and are deliberately not
+                    // squeezed into the strict ten-field status an older control
+                    // plane still parses.
+                    if index < 3 {
+                        self.lsm_attached = self.lsm_attached.saturating_add(1);
+                        eprintln!("kernel hooks LSM hook {hook_name} attached");
+                    } else {
+                        eprintln!("kernel hooks containment LSM hook {hook_name} attached");
+                    }
                 }
                 Err(error) => eprintln!(
                     "kernel hooks LSM hook {hook_name} unavailable ({error}); lsm_extra bit stays degraded"
@@ -193,7 +279,11 @@ impl KernelHooksCore {
 
 impl KernelHooksCore {
     pub(super) fn set_armed(&mut self, armed: bool) -> Result<String, BoxError> {
-        let word = kernel_hook_state_word(self.epoch as u32, armed, self.flags);
+        let mut flags = self.flags;
+        if self.enforce {
+            flags |= KERNEL_HOOK_FLAG_ENFORCE;
+        }
+        let word = kernel_hook_state_word(self.epoch as u32, armed, flags);
         self.state.set(KERNEL_HOOK_STATE_INDEX, word, 0)?;
         self.enabled = armed;
         Ok(if armed { "armed" } else { "disarmed" }.to_owned())

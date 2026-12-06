@@ -552,7 +552,7 @@ func (g *gateway) protectedProxy(w http.ResponseWriter, r *http.Request) {
 	// request. It is refused on any other route instead of being silently consumed,
 	// so a browser cannot burn the capability on the wrong call, and the gateway
 	// never attaches a role claim the control plane does not classify as critical.
-	critical := gatewayCriticalRoute(r.Method, r.URL.Path)
+	critical := gatewayCriticalRouteRequest(r)
 	if !critical && strings.TrimSpace(r.Header.Get(gatewayStepUpProofHeader)) != "" {
 		log.Printf("step-up proof refused on non-critical route method=%q path=%q session=%s", r.Method, r.URL.Path, shortSessionID(session.id))
 		writeGatewayJSONError(w, http.StatusBadRequest, "a step-up proof is only accepted for a critical action")

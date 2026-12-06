@@ -264,6 +264,18 @@ var sysctlHardeningRecommendations = []SysctlHardeningRecommendation{
 			"path owns this control; it is documented here for operator guidance only and no second " +
 			"live apply path is created.",
 	},
+	{
+		Key:           "kernel.unprivileged_bpf_disabled",
+		Recommended:   "1",
+		AllowedValues: []string{"0", "1", "2"},
+		Applies:       sysctlAppliesLive,
+		Managed:       true,
+		OptIn:         false,
+		Rationale: "EDR/Hardened Max: block unprivileged BPF loading so only the trusted loader set " +
+			"can create programs; the managed kernel.bpf control applies it through the typed " +
+			"compare-and-set transaction. It is not part of the linux-server-balanced default because " +
+			"older tooling may rely on unprivileged BPF, so enabling it stays an explicit posture choice.",
+	},
 }
 
 // sysctlHardeningRecommendationCatalogue returns a defensive copy of the

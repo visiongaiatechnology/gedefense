@@ -101,6 +101,7 @@ type KineticEngine struct {
 	state                   *State
 	rules                   *KineticRuleRegistry
 	eventQueue              *BoundedEventQueue
+	strikeCache             *KineticStrikeCache
 	ipBuckets               map[string]*IPTrackingBucket
 	subnetV4Buckets         map[string]*SubnetV4Bucket
 	wideV4Buckets           map[string]*WideV4Bucket
@@ -185,6 +186,7 @@ func NewKineticEngine(cfg KineticConfig, state *State, rules *KineticRuleRegistr
 		state:                state,
 		rules:                rules,
 		eventQueue:           NewBoundedEventQueue(250),
+		strikeCache:          NewKineticStrikeCache(defaultKineticStrikeCacheEntries),
 		ipBuckets:            make(map[string]*IPTrackingBucket),
 		subnetV4Buckets:      make(map[string]*SubnetV4Bucket),
 		wideV4Buckets:        make(map[string]*WideV4Bucket),
@@ -234,10 +236,17 @@ func (e *KineticEngine) UpdateAllowlist(allowlist []string) {
 	e.allowlistNets = nil
 	e.allowlistIPs = make(map[string]bool)
 
-	// Inherent unroutable and loopback addresses
+	// Inherent unroutable and loopback addresses. The whole IPv4 loopback /8 is
+	// exempt, not only 127.0.0.1 (FIND-019): a service bound to 127.0.0.2 is just
+	// as local as one bound to 127.0.0.1.
 	defaults := []string{"127.0.0.1", "::1", "0.0.0.0", "::"}
 	for _, d := range defaults {
 		e.allowlistIPs[d] = true
+	}
+	for _, cidr := range []string{"127.0.0.0/8", "::1/128"} {
+		if _, loopbackNet, err := net.ParseCIDR(cidr); err == nil && loopbackNet != nil {
+			e.allowlistNets = append(e.allowlistNets, loopbackNet)
+		}
 	}
 
 	// Link-local IPv6 prefix

@@ -13,8 +13,9 @@ import (
 const (
 	// bpfGuardStatusInterval is the status cadence (capability + arm + counters).
 	bpfGuardStatusInterval = 5 * time.Second
-	// bpfGuardDrainInterval is the ring drain cadence.
-	bpfGuardDrainInterval = time.Second
+	// bpfGuardDrainInterval is the ring drain cadence: 100 ms so an attach-time
+	// deny reaches the XDR decision window inside the TTFA budget (status stays 5 s).
+	bpfGuardDrainInterval = 100 * time.Millisecond
 	// bpfGuardDedupeTTL bounds the record dedupe window.
 	bpfGuardDedupeTTL = 5 * time.Minute
 	// bpfGuardRiskWindow is the ">= 2 high-risk helpers" aggregation window.

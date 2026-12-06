@@ -67,6 +67,7 @@ import { loadLockdownView } from '../v61/v6-lockdown.js';
 import { loadWitnessView } from '../v61/v6-witness.js';
 import { loadUpdatesView } from '../updates/updates-view.js';
 import { loadSetupWizard } from '../setup-wizard.js';
+import { loadComplianceView } from '../compliance.js';
 
 // F-22: one protection-reducing removal is surfaced with its server-side undo
 // window at a time. The token is opaque and only the control plane can redeem it.
@@ -75,6 +76,7 @@ let undoState = { token: '', kind: '', target: '', expiresAt: 0, timer: 0 };
 
 const viewMeta = {
   overview: ['view.overview.eyebrow', 'view.overview.title'],
+  compliance: ['compliance.eyebrow', 'compliance.title'],
   protection: ['view.protection.eyebrow', 'view.protection.title'],
   l7: ['view.l7.eyebrow', 'view.l7.title'],
   cms: ['view.cms.eyebrow', 'view.cms.title'],
@@ -135,6 +137,7 @@ function activateView(name) {
   { const url = new URL(location.href); url.hash = selected; history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`); }
   if (selected === 'overview') requestAnimationFrame(() => drawTraffic(byID('trafficChart')));
   if (selected === 'protection') loadProtectionState(snapshot).catch(handleActionError);
+  if (selected === 'compliance') loadComplianceView().catch(handleActionError);
   if (selected === 'l7') loadL7View(snapshot).catch(handleActionError);
   if (selected === 'cms') loadCMSView(snapshot).catch(handleActionError);
   if (selected === 'kinetic') loadKineticView().catch(handleActionError);

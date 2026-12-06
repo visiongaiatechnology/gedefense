@@ -118,6 +118,13 @@ func (s *APIServer) secure(next http.Handler) http.Handler {
 			if isParserCellInputRequest(r) {
 				limit = parserCellInputBodyLimit
 			}
+			// FIND-015: the offline A/B upload is a streamed archive, not a control
+			// body. It keeps its own per-request cap and bounded streaming copy in
+			// updatesUpload; the global control ceiling would reject it at 1 MiB
+			// before the handler could apply the documented 1 GiB stream cap.
+			if isUpdateUploadRequest(r) {
+				limit = 1<<30 + updateUploadMaxOverheadBytes
+			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -130,6 +137,13 @@ func (s *APIServer) secure(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func isUpdateUploadRequest(r *http.Request) bool {
+	if r == nil || r.Method != http.MethodPost {
+		return false
+	}
+	return r.URL != nil && r.URL.Path == "/api/v1/updates/upload"
 }
 
 func isHealthSurface(path string) bool {

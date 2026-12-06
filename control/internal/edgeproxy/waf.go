@@ -80,8 +80,14 @@ func InspectRequest(r *http.Request, cfg Config, allowed map[string]bool) Verdic
 	if r.ContentLength > cfg.MaxBodyBytes {
 		return Verdict{Blocked: true, Status: http.StatusRequestEntityTooLarge, Reason: "body_too_large"}
 	}
-	if (method == http.MethodGet || method == http.MethodHead) && r.ContentLength > 0 {
-		return Verdict{Blocked: true, Status: http.StatusBadRequest, Reason: "body_on_safe_method"}
+	// Safe methods never carry a body. Both the declared length and a chunked
+	// Transfer-Encoding are refused: the Go parser reports chunked bodies with
+	// ContentLength == -1, and letting them through let a GET body bypass the WAF
+	// inspection (FIND-023).
+	if method == http.MethodGet || method == http.MethodHead {
+		if r.ContentLength > 0 || len(r.TransferEncoding) > 0 || r.Header.Get("Transfer-Encoding") != "" {
+			return Verdict{Blocked: true, Status: http.StatusBadRequest, Reason: "body_on_safe_method"}
+		}
 	}
 	// Request smuggling shape: a request that carries both framings, or a
 	// non-chunked Transfer-Encoding, is ambiguous and is refused rather than

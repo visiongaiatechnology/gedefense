@@ -12,6 +12,7 @@ use crate::config;
 use crate::export::{self, ExportTarget, SealedExport};
 use crate::types::*;
 pub const CGROUP_PREFIX: &str = "parser-";
+mod start;
 pub const LEDGER_MAX_BYTES: u64 = 1024 * 1024;
 const BURN_RETAINED: usize = 8;
 /// Wall + monotonic sample (fake-clock friendly; TTL is monotonic-authoritative).
@@ -154,56 +155,6 @@ impl CellRegistry {
     pub fn next_deadline_mono(&self) -> Option<u64> {
         self.entries.values().filter(|e| !e.record.state.is_terminal()).map(|e| e.deadline_mono_ms).min()
     }
-    /// Create + spawn one cell: requested → spawned → isolated (isolation is
-    /// only attributed when `sandbox::spawn` succeeded; no blind claim).
-    pub fn create(&mut self, profiles: &[Profile], req: &CreateRequest, staging_inputs: &Path,
-        staging_exports: &Path, gedefense_uid: u32, now: TimeSample) -> Result<CellRecord, ErrorCode> {
-        if self.active_count() >= self.max_cells { return Err(ErrorCode::CellLimit); }
-        let profile = config::find_profile(profiles, &req.profile_id)?.clone();
-        let input = InputMeta { token: req.input_token.clone(), sha256: req.input_sha256.clone(), size: req.input_size };
-        let (input_path, input_file) = config::validate_input_fd(staging_inputs, &input, gedefense_uid, profile.max_input_bytes)?;
-        let limits = Limits::clamp_for(&profile, req.ttl_seconds, req.max_rss_bytes, req.max_pids);
-        let uuid = self.new_uuid()?;
-        let generation = self.next_generation();
-        let cgroup_path = self.cgroup_root.join(format!("{}{}", CGROUP_PREFIX, uuid));
-        self.cg_create(&cgroup_path, &limits)?;
-        let export_target = match export::ExportTarget::open(staging_exports, &uuid, self.gedefense_gid.map(|gid| (0, gid))) {
-            Ok(t) => t,
-            Err(code) => { self.cg_remove(&cgroup_path); return Err(code); }
-        };
-        let root_dir = self.cell_root.join(&uuid);
-        fs::create_dir_all(&root_dir).map_err(|_| ErrorCode::Internal)?;
-        let spec = CellSpec {
-            uuid: uuid.clone(), generation, profile_id: profile.id.clone(), binary: profile.binary.clone(),
-            binary_sha256: profile.sha256.clone(), argv: profile.argv.clone(), env_allow: profile.env_allow.clone(),
-            wayland: profile.wayland, pipewire: profile.pipewire, input_path: input_path.clone(),
-            input_fd: Some(std::sync::Arc::new(std::os::fd::OwnedFd::from(input_file))),
-            input_size: req.input_size, input_sha256: req.input_sha256.clone(), input_token: req.input_token.clone(),
-            export_fd: export_target.fd(), export_path: export_target.path().to_path_buf(), limits,
-            uid: DEFAULT_CELL_UID, gid: DEFAULT_CELL_GID, root_dir: root_dir.clone(),
-        };
-        let handle = match crate::sandbox::spawn(&spec) {
-            Ok(h) => h,
-            Err(code) => { self.cg_remove(&cgroup_path); let _ = fs::remove_file(export_target.path()); let _ = fs::remove_dir_all(&root_dir); return Err(code); }
-        };
-        let cgroup_id = match self.cg_attach(&cgroup_path, handle.pid) {
-            Ok(id) => id,
-            Err(code) => { let _ = crate::sandbox::kill(&handle); self.cg_remove(&cgroup_path); let _ = fs::remove_file(export_target.path()); let _ = fs::remove_dir_all(&root_dir); return Err(code); }
-        };
-        let expires_at = now.wall_s.saturating_add(limits.ttl_seconds);
-        let mut handle = handle;
-        handle.cgroup_id = cgroup_id; handle.cgroup_path = cgroup_path.clone(); handle.export_fd = export_target.fd();
-        handle.export_path = export_target.path().to_path_buf(); handle.started_at = now.wall_s; handle.expires_at = expires_at;
-        let record = CellRecord { uuid: uuid.clone(), generation, profile: profile.id.clone(),
-            state: CellState::Isolated, pid: handle.pid, cgroup_id, cgroup_path, created_at: now.wall_s,
-            expires_at, export_size: 0, export_sha256: String::new(), burn_reason: String::new(),
-            evidence_id: String::new() };
-        let deadline_mono_ms = now.mono_ms.saturating_add(limits.ttl_seconds.saturating_mul(1000));
-        self.entries.insert(uuid, CellEntry { record: record.clone(), handle, input_path,
-            export: Some(export_target), sealed: None, deadline_mono_ms, frozen: false,
-            max_export_bytes: limits.max_export_bytes, sealed_seq: 0 });
-        Ok(record)
-    }
     /// Freeze one cell (idempotent, `cgroup.freeze=1` + read-back verify).
     pub fn freeze(&mut self, uuid: &str, generation: u64, cgroup_id: u64) -> Result<(), ErrorCode> {
         self.set_frozen(uuid, generation, cgroup_id, true)
@@ -235,6 +186,9 @@ impl CellRegistry {
             entry.record.evidence_id = token_or_dash(evidence_id);
             (entry.record.cgroup_path.clone(), entry.handle.pid, entry.handle.export_path.clone(), entry.max_export_bytes)
         };
+        if let Some(entry) = self.entries.get_mut(uuid) {
+            if entry.handle.pid > 0 { let _ = crate::sandbox::kill(&mut entry.handle); }
+        }
         self.cg_kill(&cgroup_path, pid);
         let target = self.entries.get_mut(uuid).expect("burn entry").export.take();
         if let Some(target) = target.as_ref() {
@@ -262,6 +216,12 @@ impl CellRegistry {
         if let Some(input_path) = self.entries.get(uuid).map(|e| e.input_path.clone()) { let _ = fs::remove_file(input_path); }
         let _ = fs::remove_file(&export_path);
         self.cg_remove(&cgroup_path);
+        let cell_dir = self.cell_root.join(uuid);
+        if let Ok(metadata) = fs::symlink_metadata(&cell_dir) {
+            if metadata.is_dir() && !metadata.file_type().is_symlink() {
+                let _ = fs::remove_dir(&cell_dir);
+            }
+        }
         self.enforce_retention();
         Ok(meta)
     }
@@ -400,110 +360,39 @@ impl CellRegistry {
         }
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::types::test_support::TempDir;
-    fn uuid(seed: u8) -> String { hex::encode([seed; 16]) }
-    fn registry(tag: &str) -> (TempDir, CellRegistry) {
-        let td = TempDir::new(tag).unwrap();
-        std::fs::create_dir(td.child("cgroup")).unwrap();
-        let mut reg = CellRegistry::new(td.child("cgroup"), td.child("cells"), td.child("ledger.jsonl"), 4, None).unwrap();
-        reg.fake_cgroup = true;
-        (td, reg)
-    }
-    /// Synthetic cell (fake cgroup dir + export file) without spawning.
-    fn test_entry(td: &TempDir, reg: &mut CellRegistry, seed: u8, data: &[u8], now: TimeSample) -> String {
-        std::fs::create_dir_all(td.child("exports")).unwrap();
-        let uuid = hex::encode([seed; 16]);
-        let cgroup_path = reg.cgroup_root.join(format!("{}{}", CGROUP_PREFIX, uuid));
-        reg.cg_create(&cgroup_path, &Limits::new(60, 1024, 8, 4096)).unwrap();
-        for (name, value) in [("cgroup.freeze", "0"), ("cgroup.kill", "0"), ("cgroup.procs", ""), ("cgroup.events", "populated 0\n")] {
-            std::fs::write(cgroup_path.join(name), value).unwrap();
-        }
-        let export = ExportTarget::open(&td.child("exports"), &uuid, None).unwrap();
-        let mut f = std::fs::File::from(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(libc::dup(export.fd())) });
-        std::io::Write::write_all(&mut f, data).unwrap();
-        let cgroup_id = cg_id(&cgroup_path).unwrap();
-        let handle = CellHandle { pid: -1, uuid: uuid.clone(), generation: 1, cgroup_id,
-            cgroup_path: cgroup_path.clone(), root_dir: td.child("cells").join(&uuid),
-            export_fd: export.fd(), export_path: export.path().to_path_buf(),
-            started_at: now.wall_s, expires_at: now.wall_s + 60 };
-        let record = CellRecord { uuid: uuid.clone(), generation: 1, profile: "pdf-viewer".into(), state: CellState::Isolated, pid: -1, cgroup_id, cgroup_path,
-            created_at: now.wall_s, expires_at: now.wall_s + 60, export_size: 0, export_sha256: String::new(), burn_reason: String::new(), evidence_id: String::new() };
-        reg.entries.insert(uuid.clone(), CellEntry { record, handle, input_path: td.write(&format!("{}.bin", "aa".repeat(16)), b"input").unwrap(),
-            export: Some(export), sealed: None, deadline_mono_ms: now.mono_ms + 60_000,
-            frozen: false, max_export_bytes: HARD_MAX_EXPORT_BYTES, sealed_seq: 0 });
-        uuid
-    }
-    #[test]
-    fn ledger_rotates_timer_fires() {
-        let td = TempDir::new("lc-ledger").unwrap();
-        let mut ledger = BurnLedger::open(td.child("burn_ledger.jsonl")).unwrap();
-        let entry = BurnLedgerEntry { ts: 5, uuid: uuid(1), generation: 1, cgroup_id: 7, profile: "p".into(),
-            reason: "ttl-expired".into(), export_size: 3, export_sha256: "ab".repeat(32),
-            evidence_id: "ev".into(), kind: "burn".into() };
-        ledger.append(&entry).unwrap();
-        assert_eq!(BurnLedgerEntry::from_line(&std::fs::read_to_string(td.child("burn_ledger.jsonl")).unwrap()), Some(entry));
-        std::fs::write(td.child("burn_ledger.jsonl"), "x".repeat(LEDGER_MAX_BYTES as usize - 50)).unwrap();
-        ledger.append(&BurnLedgerEntry { ts: 1, reason: "rotate".into(), ..BurnLedgerEntry {
-            ts: 0, uuid: uuid(2), generation: 1, cgroup_id: 7, profile: "p".into(), reason: String::new(),
-            export_size: 0, export_sha256: String::new(), evidence_id: String::new(), kind: "burn".into() } }).unwrap();
-        assert!(td.child("burn_ledger.jsonl.1").exists());
-        let t = MonotonicTimer::new().unwrap();
-        t.arm(mono_ms().unwrap() + 20).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(80));
-        assert!(t.consume() >= 1);
-        t.disarm().unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        assert_eq!(t.consume(), 0);
-    }
-    #[test]
-    fn burn_idempotent_overflow_and_fake_cgroup() {
-        let (td, mut reg) = registry("lc-burn");
-        let now = TimeSample::at(1000, 1_700_000_000);
-        let u = test_entry(&td, &mut reg, 3, b"evidence-bytes", now);
-        let (gen, cgid) = (reg.entries[&u].record.generation, reg.entries[&u].record.cgroup_id);
-        let path = reg.entries[&u].record.cgroup_path.clone();
-        assert_eq!(std::fs::read_to_string(path.join("memory.max")).unwrap(), "1024");
-        assert_eq!(reg.cg_attach(&path, -1).err(), Some(ErrorCode::Internal));
-        assert_eq!(reg.freeze(&u, 99, 0).err(), Some(ErrorCode::StaleGeneration));
-        reg.freeze(&u, 1, cgid).unwrap();
-        reg.unfreeze(&u, 1, cgid).unwrap();
-        let meta = reg.burn(&u, gen, cgid, "ev-1", "operator-burn", now).unwrap();
-        assert_eq!((meta.size, meta.sha256.as_str()), (14, export::sha256_of(b"evidence-bytes").as_str()));
-        assert_eq!(reg.export_read(&u, gen).unwrap().1, meta);
-        assert_eq!(reg.entries[&u].record.state, CellState::Burned);
-        assert_eq!(reg.export_read(&u, gen + 100).err(), Some(ErrorCode::StaleGeneration));
-        assert_eq!(reg.burn(&u, gen + 100, cgid, "x", "x", now).err(), Some(ErrorCode::StaleGeneration));
-        assert_eq!(reg.export_read(&"ff".repeat(16), gen).err(), Some(ErrorCode::UnknownCell));
-        assert_eq!(reg.burn(&u, gen, cgid, "ev-1", "operator-burn", now).unwrap(), meta);
-        assert!(std::fs::read_to_string(td.child("ledger.jsonl")).unwrap().contains("kind=burn"));
-        let v = test_entry(&td, &mut reg, 4, b"x", now);
-        reg.entries.get_mut(&v).unwrap().max_export_bytes = 0;
-        let (g2, c2) = (reg.entries[&v].record.generation, reg.entries[&v].record.cgroup_id);
-        assert_eq!(reg.burn(&v, g2, c2, "e", "r", now).err(), Some(ErrorCode::ExportOverflow));
-        assert_eq!(reg.entries[&v].record.state, CellState::Failed);
-        assert!(std::fs::read_to_string(td.child("ledger.jsonl")).unwrap().contains("kind=overflow"));
-    }
-    #[test]
-    fn ttl_expiry_sweep_health_and_bad_root() {
-        let (td, mut reg) = registry("lc-ttl");
-        let now = TimeSample::at(5000, 1_700_000_000);
-        let v = test_entry(&td, &mut reg, 5, b"ttl", now);
-        assert_eq!(reg.next_deadline_mono(), Some(65_000));
-        assert_eq!(reg.expire_due(TimeSample::at(1_000, 1_700_000_001)), 0);
-        assert_eq!(reg.expire_due(TimeSample::at(70_000, 1_700_000_002)), 1);
-        assert_eq!(reg.entries[&v].record.state, CellState::Burned);
-        assert_eq!((reg.next_deadline_mono(), reg.health().burned_total), (None, 1));
-        let orphan = td.child("cgroup").join(format!("{}{}", CGROUP_PREFIX, uuid(6)));
-        std::fs::create_dir(&orphan).unwrap();
-        std::fs::write(orphan.join("cgroup.kill"), "0").unwrap();
-        std::fs::write(orphan.join("cgroup.procs"), "").unwrap();
-        assert_eq!(reg.sweep_orphans(TimeSample::at(1000, 1_700_000_000)).unwrap(), 1);
-        assert!(!orphan.exists() && std::fs::read_to_string(td.child("ledger.jsonl")).unwrap().contains("kind=orphan"));
-        reg.last_error = Some("x".into()); assert_eq!(reg.health().state, "degraded");
-        assert_eq!(CellRegistry::new(td.child("missing"), td.child("c"), td.child("l"), 4, None).err(), Some(ErrorCode::SandboxUnavailable));
-        assert_eq!(CellRegistry::new(td.write("file", b"x").unwrap(), td.child("c"), td.child("l"), 4, None).err(), Some(ErrorCode::SandboxUnavailable));
-    }
+/// True when one `/proc/<pid>/cgroup` line names the expected cgroup2 member
+/// path (only the cgroup2 `0::` hierarchy is considered; v1 lines are ignored).
+fn proc_cgroup_member_matches(line: &str, expected: &str) -> bool {
+    line.trim_end().split_once("::").is_some_and(|(hierarchy, member)| hierarchy == "0" && member == expected)
 }
+
+/// Translates one absolute cell-cgroup path into the relative cgroup2 membership
+/// path shown in `/proc/<pid>/cgroup` (`0::/<relative>`). The longest cgroup2
+/// mount point from `/proc/self/mountinfo` wins; `None` means the path is not
+/// below a visible cgroup2 mount (then the caller must fail closed).
+fn cgroup_relative_member_path(path: &Path) -> Option<String> {
+    let text = fs::read_to_string("/proc/self/mountinfo").ok()?;
+    cgroup_relative_member_path_from(path, &text)
+}
+
+/// Pure mountinfo translation used by the verified-attach check and its tests.
+fn cgroup_relative_member_path_from(path: &Path, mountinfo: &str) -> Option<String> {
+    let mut best: Option<PathBuf> = None;
+    for line in mountinfo.lines().take(8192) {
+        let Some((left, right)) = line.split_once(" - ") else { continue };
+        if !right.split_whitespace().next().is_some_and(|fs| fs == "cgroup2") { continue; }
+        let Some(mount) = left.split_whitespace().nth(4) else { continue };
+        let mount = PathBuf::from(mount.replace("\040", " "));
+        if path.starts_with(&mount) && best.as_ref().map_or(true, |current| mount.as_os_str().len() > current.as_os_str().len()) {
+            best = Some(mount);
+        }
+    }
+    let mount = best?;
+    let relative = path.strip_prefix(&mount).ok()?;
+    let mut rendered = String::from("/");
+    rendered.push_str(relative.to_string_lossy().trim_start_matches('/'));
+    Some(rendered)
+}
+
+#[cfg(test)]
+mod tests;

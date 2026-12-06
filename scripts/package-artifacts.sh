@@ -232,6 +232,10 @@ install -m 0755 "$ROOT/scripts/apply-chameleon-profile.sh" "$PAYLOAD/scripts/app
 # AP 2: scoped AIDE canary exclusion helper (signed payload); the installer
 # installs it to /usr/libexec/gedefense and applies it when AIDE is present.
 install -m 0755 "$ROOT/packaging/scripts/gedefense-aide-canary-exclusion" "$PAYLOAD/scripts/gedefense-aide-canary-exclusion"
+# FIND-002: the gateway-start credential copier must travel in the signed payload
+# (the access unit's ExecStartPre runs it as root). It is validated and installed
+# to /usr/libexec/gedefense by both installer headers.
+install -m 0755 "$ROOT/packaging/scripts/gedefense-access-secret-copy" "$PAYLOAD/scripts/gedefense-access-secret-copy"
 cp -a "$ROOT/rust/." "$PAYLOAD/rust/"
 rm -rf "$PAYLOAD/rust/target"
 for f in README.md VALIDATION.md SECURITY.md THIRD-PARTY-LICENSES.md CRYPTOGRAPHY.md TOOLCHAINS.lock; do install -m 0644 "$ROOT/$f" "$PAYLOAD/share/$f"; done

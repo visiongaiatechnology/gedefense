@@ -275,6 +275,27 @@ const (
 	xdrUpdateWindowMaxTTL     = time.Hour
 )
 
+// verifySignedReleaseManifest verifies the signed release manifest with the
+// engine's pinned release key (or the compile-time pinned registry) and returns
+// the authenticated document. Callers use document.Envelope.Version as the
+// authoritative release identity instead of trusting a separate VERSION file.
+func (e *XDREngine) verifySignedReleaseManifest(manifestPath, publicKeyPath, artifactDir string) (SignedReleaseManifest, error) {
+	if e == nil {
+		return SignedReleaseManifest{}, errors.New("XDR engine unavailable")
+	}
+	var pinnedKeys []ed25519.PublicKey
+	if len(e.pinnedReleaseKey) > 0 {
+		pinnedKeys = []ed25519.PublicKey{e.pinnedReleaseKey}
+	} else {
+		var keyErr error
+		pinnedKeys, keyErr = pinnedReleasePublicKeys()
+		if keyErr != nil {
+			return SignedReleaseManifest{}, keyErr
+		}
+	}
+	return VerifyPinnedReleaseManifestKeys(manifestPath, publicKeyPath, artifactDir, pinnedKeys)
+}
+
 // BeginSignedUpdateWindow verifies a signed release manifest and opens a bounded, attributable
 // update window for this installation's own binaries.
 //
@@ -287,17 +308,7 @@ func (e *XDREngine) BeginSignedUpdateWindow(manifestPath, publicKeyPath, artifac
 	if e == nil {
 		return errors.New("XDR engine unavailable")
 	}
-	var pinnedKeys []ed25519.PublicKey
-	if len(e.pinnedReleaseKey) > 0 {
-		pinnedKeys = []ed25519.PublicKey{e.pinnedReleaseKey}
-	} else {
-		var keyErr error
-		pinnedKeys, keyErr = pinnedReleasePublicKeys()
-		if keyErr != nil {
-			return fmt.Errorf("signed update window refused: %w", keyErr)
-		}
-	}
-	document, err := VerifyPinnedReleaseManifestKeys(manifestPath, publicKeyPath, artifactDir, pinnedKeys)
+	document, err := e.verifySignedReleaseManifest(manifestPath, publicKeyPath, artifactDir)
 	if err != nil {
 		return fmt.Errorf("signed update window refused: %w", err)
 	}

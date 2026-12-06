@@ -5,8 +5,7 @@
 use crate::*;
 
 impl KernelCore {
-    pub(crate) fn add(&mut self, target: &str) -> Result<(), BoxError> {
-        let target = parse_target(target)?;
+    fn insert_block_target(&mut self, target: Target) -> Result<(), BoxError> {
         match target {
             Target::V4(ip, prefix) => {
                 self.v4
@@ -21,14 +20,38 @@ impl KernelCore {
         Ok(())
     }
 
-    pub(crate) fn del(&mut self, target: &str) -> Result<(), BoxError> {
-        let target = parse_target(target)?;
-        match target {
-            Target::V4(ip, prefix) => self.v4.remove(&Key::new(prefix, ip.octets()))?,
-            Target::V6(ip, prefix) => self.v6.remove(&Key::new(prefix, ip.octets()))?,
+    fn remove_block_target(&mut self, target: Target, idempotent: bool) -> Result<(), BoxError> {
+        let res = match target {
+            Target::V4(ip, prefix) => self.v4.remove(&Key::new(prefix, ip.octets())),
+            Target::V6(ip, prefix) => self.v6.remove(&Key::new(prefix, ip.octets())),
+        };
+        match res {
+            Ok(()) => {}
+            Err(MapError::KeyNotFound) if idempotent => {}
+            Err(err) => return Err(err.into()),
         }
         self.blocked.remove(&target);
         Ok(())
+    }
+
+    pub(crate) fn add(&mut self, target: &str) -> Result<(), BoxError> {
+        let target = parse_target(target)?;
+        self.insert_block_target(target)
+    }
+
+    pub(crate) fn del(&mut self, target: &str) -> Result<(), BoxError> {
+        let target = parse_target(target)?;
+        self.remove_block_target(target, false)
+    }
+
+    pub(crate) fn contain_add(&mut self, target: &str) -> Result<(), BoxError> {
+        let target = parse_containment_target(target)?;
+        self.insert_block_target(target)
+    }
+
+    pub(crate) fn contain_del(&mut self, target: &str) -> Result<(), BoxError> {
+        let target = parse_containment_target(target)?;
+        self.remove_block_target(target, true)
     }
 
     pub(crate) fn clear_blocklist(&mut self) -> Result<(), BoxError> {
@@ -57,7 +80,7 @@ impl KernelCore {
     }
 
     pub(crate) fn allow_add(&mut self, target: &str) -> Result<(), BoxError> {
-        match parse_target(target)? {
+        match parse_allowlist_target(target)? {
             Target::V4(ip, prefix) => {
                 self.allow_v4.insert(&Key::new(prefix, ip.octets()), 1, 0)?;
             }
@@ -69,7 +92,7 @@ impl KernelCore {
     }
 
     pub(crate) fn allow_del(&mut self, target: &str) -> Result<(), BoxError> {
-        match parse_target(target)? {
+        match parse_allowlist_target(target)? {
             Target::V4(ip, prefix) => self.allow_v4.remove(&Key::new(prefix, ip.octets()))?,
             Target::V6(ip, prefix) => self.allow_v6.remove(&Key::new(prefix, ip.octets()))?,
         }
@@ -132,14 +155,16 @@ impl KernelCore {
             }
             styx_flow::StyxAllowKey::GlobalV4(key, prefix) => {
                 if add {
-                    self.styx_allow_global_v4.insert(&Key::new(prefix, key), 1, 0)
+                    self.styx_allow_global_v4
+                        .insert(&Key::new(prefix, key), 1, 0)
                 } else {
                     self.styx_allow_global_v4.remove(&Key::new(prefix, key))
                 }
             }
             styx_flow::StyxAllowKey::GlobalV6(key, prefix) => {
                 if add {
-                    self.styx_allow_global_v6.insert(&Key::new(prefix, key), 1, 0)
+                    self.styx_allow_global_v6
+                        .insert(&Key::new(prefix, key), 1, 0)
                 } else {
                     self.styx_allow_global_v6.remove(&Key::new(prefix, key))
                 }
@@ -213,7 +238,72 @@ pub(crate) enum Target {
     V6(Ipv6Addr, u32),
 }
 
-pub(crate) fn parse_target(value: &str) -> Result<Target, BoxError> {
+/// Minimum indicator prefix widths (FIND-010). A feed /1 supernet covered half
+/// the address space while only the literal /0 was checked; narrower prefixes are
+/// refused for blocking indicators.
+const MIN_V4_INDICATOR_PREFIX: u32 = 16;
+const MIN_V6_INDICATOR_PREFIX: u32 = 32;
+
+fn prefixes_overlap_v4(a: Ipv4Addr, a_bits: u32, b: Ipv4Addr, b_bits: u32) -> bool {
+    let min_bits = a_bits.min(b_bits);
+    let mask = if min_bits == 0 {
+        0
+    } else {
+        u32::MAX << (32 - min_bits)
+    };
+    (u32::from(a) & mask) == (u32::from(b) & mask)
+}
+
+fn prefixes_overlap_v6(a: Ipv6Addr, a_bits: u32, b: Ipv6Addr, b_bits: u32) -> bool {
+    let min_bits = a_bits.min(b_bits);
+    let mask = if min_bits == 0 {
+        0
+    } else {
+        u128::MAX << (128 - min_bits)
+    };
+    (u128::from(a) & mask) == (u128::from(b) & mask)
+}
+
+/// True when the network overlaps loopback, RFC1918, CGNAT, link-local/metadata,
+/// multicast, reserved/documentation or unspecified space. Overlap (not just the
+/// base address) is checked so the /1 split from the audit is refused.
+fn v4_network_touches_reserved(network: Ipv4Addr, prefix: u32) -> bool {
+    const RESERVED: &[(u32, u32)] = &[
+        (0x0000_0000, 8),  // 0.0.0.0/8
+        (0x0a00_0000, 8),  // 10/8
+        (0x6440_0000, 10), // 100.64/10 CGNAT
+        (0x7f00_0000, 8),  // 127/8
+        (0xa9fe_0000, 16), // 169.254/16 (includes IMDS 169.254.169.254)
+        (0xac10_0000, 12), // 172.16/12
+        (0xc000_0000, 24), // 192.0.0/24
+        (0xc0a8_0000, 16), // 192.168/16
+        (0xc612_0000, 15), // 198.18/15
+        (0xe000_0000, 4),  // 224/4 multicast
+        (0xf000_0000, 4),  // 240/4 reserved
+        (0xffff_ffff, 32), // limited broadcast
+    ];
+    RESERVED
+        .iter()
+        .any(|(base, bits)| prefixes_overlap_v4(network, prefix, Ipv4Addr::from(*base), *bits))
+}
+
+fn v6_network_touches_reserved(network: Ipv6Addr, prefix: u32) -> bool {
+    let reserved: &[(Ipv6Addr, u32)] = &[
+        (Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0), 128), // ::
+        (Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 128), // ::1
+        (Ipv6Addr::new(0x0064, 0xff9b, 1, 0, 0, 0, 0, 0), 48),
+        (Ipv6Addr::new(0x0100, 0, 0, 0, 0, 0, 0, 0), 64),
+        (Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 0, 0), 7), // ULA
+        (Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), 10), // link-local
+        (Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0), 8), // multicast
+    ];
+    reserved
+        .iter()
+        .any(|(base, bits)| prefixes_overlap_v6(network, prefix, *base, *bits))
+        || network.is_unspecified()
+}
+
+fn parse_cidr_network(value: &str) -> Result<Target, BoxError> {
     let (ip, prefix) = match value.split_once('/') {
         Some((address, raw_prefix)) => (address, Some(raw_prefix.parse::<u32>()?)),
         None => (value, None),
@@ -221,15 +311,11 @@ pub(crate) fn parse_target(value: &str) -> Result<Target, BoxError> {
     match ip.parse::<IpAddr>()? {
         IpAddr::V4(address) => {
             let prefix = prefix.unwrap_or(32);
-            if prefix > 32 {
+            if prefix == 0 || prefix > 32 {
                 return Err("invalid IPv4 prefix".into());
             }
             let bits = u32::from(address);
-            let mask = if prefix == 0 {
-                0
-            } else {
-                u32::MAX << (32 - prefix)
-            };
+            let mask = u32::MAX << (32 - prefix);
             let network = Ipv4Addr::from(bits & mask);
             if network.is_unspecified() {
                 return Err("unspecified IPv4 network is forbidden".into());
@@ -238,28 +324,112 @@ pub(crate) fn parse_target(value: &str) -> Result<Target, BoxError> {
         }
         IpAddr::V6(address) => {
             let prefix = prefix.unwrap_or(128);
-            if prefix > 128 {
+            if prefix == 0 || prefix > 128 {
                 return Err("invalid IPv6 prefix".into());
             }
             let bits = u128::from(address);
-            let mask = if prefix == 0 {
-                0
-            } else {
-                u128::MAX << (128 - prefix)
-            };
+            let mask = u128::MAX << (128 - prefix);
             let network = Ipv6Addr::from(bits & mask);
             if network.is_unspecified() {
                 return Err("unspecified IPv6 network is forbidden".into());
+            }
+            if address.to_ipv4_mapped().is_some() || network.to_ipv4_mapped().is_some() {
+                return Err("IPv4-mapped IPv6 indicator is not accepted".into());
             }
             Ok(Target::V6(network, prefix))
         }
     }
 }
 
-pub(crate) fn dispatch(
-    core: &mut KernelCore,
-    parts: &[&str],
-) -> Result<Option<String>, BoxError> {
+/// Parses and validates a blocking indicator target (`ADD`/`DEL`), refusing
+/// broad supernets and reserved/private/loopback space (FIND-010).
+pub(crate) fn parse_target(value: &str) -> Result<Target, BoxError> {
+    match parse_cidr_network(value)? {
+        Target::V4(network, prefix) => {
+            if prefix < MIN_V4_INDICATOR_PREFIX {
+                return Err("IPv4 indicator prefix is too broad (minimum /16)".into());
+            }
+            if v4_network_touches_reserved(network, prefix) {
+                return Err("reserved/private IPv4 network is forbidden".into());
+            }
+            Ok(Target::V4(network, prefix))
+        }
+        Target::V6(network, prefix) => {
+            if prefix < MIN_V6_INDICATOR_PREFIX {
+                return Err("IPv6 indicator prefix is too broad (minimum /32)".into());
+            }
+            if v6_network_touches_reserved(network, prefix) {
+                return Err("reserved/private IPv6 network is forbidden".into());
+            }
+            Ok(Target::V6(network, prefix))
+        }
+    }
+}
+
+fn v4_network_touches_never_block(network: Ipv4Addr, prefix: u32) -> bool {
+    const NEVER_BLOCK: &[(u32, u32)] = &[
+        (0x0000_0000, 8),  // 0.0.0.0/8
+        (0x7f00_0000, 8),  // 127/8 loopback
+        (0xa9fe_0000, 16), // 169.254/16 link-local / IMDS
+        (0xc000_0000, 24), // 192.0.0/24 IETF protocol assignments
+        (0xe000_0000, 4),  // 224/4 multicast
+        (0xf000_0000, 4),  // 240/4 reserved
+        (0xffff_ffff, 32), // limited broadcast
+    ];
+    NEVER_BLOCK
+        .iter()
+        .any(|(base, bits)| prefixes_overlap_v4(network, prefix, Ipv4Addr::from(*base), *bits))
+}
+
+fn v6_network_touches_never_block(network: Ipv6Addr, prefix: u32) -> bool {
+    let never_block: &[(Ipv6Addr, u32)] = &[
+        (Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0), 128), // ::
+        (Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 128), // ::1 loopback
+        (Ipv6Addr::new(0x0064, 0xff9b, 1, 0, 0, 0, 0, 0), 48),
+        (Ipv6Addr::new(0x0100, 0, 0, 0, 0, 0, 0, 0), 64),
+        (Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), 10), // link-local
+        (Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0), 8),  // multicast
+    ];
+    never_block
+        .iter()
+        .any(|(base, bits)| prefixes_overlap_v6(network, prefix, *base, *bits))
+        || network.is_unspecified()
+}
+
+/// Parses and validates an operator management allowlist target (`ALLOW_ADD`/`ALLOW_DEL`).
+/// Loopback and private management CIDRs are legitimate here; `/0` and unspecified space remain forbidden.
+pub(crate) fn parse_allowlist_target(value: &str) -> Result<Target, BoxError> {
+    parse_cidr_network(value)
+}
+
+/// Parses and validates a narrow runtime containment target (`CONTAIN_ADD`/`CONTAIN_DEL`).
+/// Allows single-host/narrow-LAN internal containment (`>= /24` v4, `>= /64` v6) against
+/// east-west/RFC1918 attackers while keeping infrastructure, loopback, IMDS, multicast,
+/// reserved ranges and broad networks strictly forbidden.
+pub(crate) fn parse_containment_target(value: &str) -> Result<Target, BoxError> {
+    match parse_cidr_network(value)? {
+        Target::V4(network, prefix) => {
+            if prefix < 24 {
+                return Err("IPv4 containment prefix is too broad (minimum /24)".into());
+            }
+            if v4_network_touches_never_block(network, prefix) {
+                return Err("infrastructure/loopback IPv4 network is forbidden".into());
+            }
+            Ok(Target::V4(network, prefix))
+        }
+        Target::V6(network, prefix) => {
+            if prefix < 64 {
+                return Err("IPv6 containment prefix is too broad (minimum /64)".into());
+            }
+            if v6_network_touches_never_block(network, prefix) {
+                return Err("infrastructure/loopback IPv6 network is forbidden".into());
+            }
+            Ok(Target::V6(network, prefix))
+        }
+    }
+}
+
+pub(crate) fn dispatch(core: &mut KernelCore, parts: &[&str]) -> Result<Option<String>, BoxError> {
     let result = match parts {
         ["EGRESS_EVENTS"] => core.take_egress_events(),
         ["INGRESS_EVENTS"] => core.take_ingress_events(),
@@ -282,6 +452,8 @@ pub(crate) fn dispatch(
         ["VERIFY_EMPTY"] => Err("blocklist is not empty".into()),
         ["ADD", target] => core.add(target).map(|_| "added".into()),
         ["DEL", target] => core.del(target).map(|_| "deleted".into()),
+        ["CONTAIN_ADD", target] => core.contain_add(target).map(|_| "contained".into()),
+        ["CONTAIN_DEL", target] => core.contain_del(target).map(|_| "containment deleted".into()),
         ["ALLOW_ADD", target] => core.allow_add(target).map(|_| "allowlisted".into()),
         ["ALLOW_DEL", target] => core
             .allow_del(target)

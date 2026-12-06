@@ -8,7 +8,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,29 +110,6 @@ func decodeEvidenceRecord(data []byte) (EvidenceRecord, error) {
 // version selects the scheme: V1 = Ed25519 (dual-verify window only), V2 =
 // ML-DSA-87. A V2 record can never be accepted by the legacy path, because the
 // version, not the artifact, decides which verifier runs.
-func verifyEvidenceRecord(record EvidenceRecord, sequence uint64, previous string, publicKey ed25519.PublicKey) error {
-	if (record.Version != evidenceRecordVersion && record.Version != evidenceRecordVersionV2) ||
-		record.Sequence != sequence || record.ID == "" || record.Time.IsZero() {
-		return errors.New("evidence record identity is invalid")
-	}
-	if record.PrevHash != previous {
-		return errors.New("evidence chain predecessor mismatch")
-	}
-	if err := validateEvidenceText(record); err != nil {
-		return err
-	}
-	canonical, err := evidenceCanonical(record)
-	if err != nil {
-		return err
-	}
-	expected := evidenceHash(canonical)
-	providedHash, err := hex.DecodeString(record.Hash)
-	if err != nil || len(providedHash) != sha256.Size || !bytes.Equal(providedHash, expected) {
-		return errors.New("evidence content hash mismatch")
-	}
-	return verifyEvidenceRecordSignature(record, expected, publicKey)
-}
-
 func validateEvidenceText(record EvidenceRecord) error {
 	for label, value := range map[string]struct {
 		text string
@@ -379,13 +355,29 @@ func verifyEvidenceFilesBounded(path, headPath string, publicKey ed25519.PublicK
 	if err != nil {
 		return "", 0, nil, info.Size(), "", err
 	}
-	if lines == checkpoint.Sequence+1 {
-		// The append path writes the record and then the checkpoint, so a crash in between leaves
-		// exactly one record that was never sealed. It is recovered here, before verification:
-		// refusing to start over an interrupted append takes the whole platform down for a
-		// forensic log, and keeping the orphan would corrupt the chain at the next append.
-		if _, err := recoverUnsealedEvidenceTail(path, headPath, publicKey, storage, checkpoint); err != nil {
-			return "", 0, nil, info.Size(), "", fmt.Errorf("unsealed evidence record: %w", err)
+	if lines > checkpoint.Sequence {
+		if lines == checkpoint.Sequence+1 {
+			// The append path writes the record and then the checkpoint, so a crash in between
+			// leaves exactly one record that was never sealed. It is recovered here, before
+			// verification: refusing to start over an interrupted append takes the whole platform
+			// down for a forensic log, and keeping the orphan would corrupt the chain at the next
+			// append.
+			if _, err := recoverUnsealedEvidenceTail(path, headPath, publicKey, storage, checkpoint); err != nil {
+				return "", 0, nil, info.Size(), "", fmt.Errorf("unsealed evidence record: %w", err)
+			}
+		} else {
+			// FIND-013: AppendBatch commits a whole flush window with one write and then
+			// the checkpoint. A crash in between can leave *several* unsealed records
+			// (plus a torn final line). The batch was never acknowledged, so it is
+			// dropped back to the authenticated checkpoint boundary - but only after
+			// every unsealed record verified as a valid continuation of the sealed
+			// head. A corrupted tail stays an integrity failure.
+			if err := verifyUnsealedEvidenceBatch(path, publicKey, storage, checkpoint); err != nil {
+				return "", 0, nil, info.Size(), "", fmt.Errorf("unsealed evidence batch: %w", err)
+			}
+			if err := truncateEvidenceTo(path, checkpoint.Sequence); err != nil {
+				return "", 0, nil, info.Size(), "", fmt.Errorf("unsealed evidence batch: %w", err)
+			}
 		}
 		if stat, statErr := os.Lstat(path); statErr == nil {
 			info = stat

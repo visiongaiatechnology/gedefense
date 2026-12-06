@@ -72,3 +72,11 @@
 - `GET /api/v1/feeds/status`, `POST /api/v1/feeds/sync`, `POST /api/v1/feeds/apply`
 - `GET /api/v1/cases`, `POST /api/v1/cases/{id}/status`
 - `GET /api/v1/evidence`, `POST /api/v1/evidence/verify`, `GET /api/v1/forensics/export`
+
+### Compliance, NIS2/BSIG-Meldehelfer & Prüfer-Dossier (V6.4.1)
+Alle Routen sind authentifiziert. Lesen ist für `RoleObserver` (z. B. externes Auditor-Token) erlaubt; das Erzeugen eines Meldeentwurfs verlangt `RoleOperator`. Die API zertifiziert nichts: sie mappt technische Live-Kontrollen und markiert organisatorische Pflichten als `ORG_REQUIRED`.
+- `GET /api/v1/compliance/status?framework=all|nis2|iso27001|bsi` — Live-Control-Matrix (NIS2/§ 30 BSIG, ISO/IEC 27001:2022 Annex A, BSI IT-Grundschutz) mit `verified|degraded|partial|org_required|unavailable`, Begründung und Deep-Link in die zugehörige UI-View.
+- `GET /api/v1/compliance/incidents` — meldepflichtige kritische Vorfälle mit § 32 BSIG / Art. 23 NIS2 Fristen (24 h Frühwarnung, 72 h Bewertung, 30 d Abschlussbericht), Overdue-Markierung, Evidence-Root.
+- `POST /api/v1/compliance/incident-report` (`RoleOperator`, strict JSON, max. 8 KiB) — Body `{ "incident_id": "…" }` oder `{ "case_id": "…" }`, optional `title`. Liefert eine signierte Melde-Vorlage; es wird **keine** Meldung versendet. Menschlich zu prüfende Felder sind explizit markiert.
+- `GET /api/v1/compliance/export` — deterministisches, secret-freies Prüfer-Dossier (Matrix, Evidence-/Witness-/FIM-/Boot-/Update-Aggregate, SBOM-/Release-Manifest-Hashes, Abgrenzungstabelle Technical vs. Organizational). JSON-Envelope mit `payload_sha256`, `public_key_fingerprint` und Ed25519-Signatur über die exakten Payload-Bytes; Export wird als `compliance.exported` im Evidence-Ledger auditiert.
+- Keine Secrets/Token/privaten Schlüssel/Roh-Payloads im Export; Antwortgröße und Item-Caps sind begrenzt. `/api/v1/status` bleibt unverändert kompakt.

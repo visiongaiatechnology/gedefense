@@ -1,6 +1,33 @@
 # Release Notes
 
-## 6.4.0 — 2026-12-03 — GeDefense Vasili Edition (Community Edition / CE) *(Current release)*
+## 6.4.1 — 2026-12-06 — GeDefense Compliance Readiness (NIS2 / BSIG / ISO 27001 / BSI) & Botnet-/Protokollierungs-Hotfix *(Current release)*
+
+**`6.4.1` ist das EU/DE-Compliance-Readiness-Release und zugleich der aus der Live-Analyse vom 2026-12-06 vorgezogene P0-Hotfix** gegen synchrone Krypto-/Disk-Überlast durch Botnet-/Scan-Traffic. Es baut auf `6.4.0` (Post-Quantum-Kryptografie + nativer A/B-Offline-Updater) auf; Track A (`6.3.2`) und `6.4.0` bleiben vollständig enthalten.
+
+**Scope-Abgrenzung:** GeDefense behauptet keine Zertifizierung per Software. Das Release liefert *Live Technical Control Mapping & Cryptographic Audit Evidence*: technische Kontrollen werden live zugeordnet, Lücken ehrlich ausgewiesen, organisatorische Pflichten (ISMS-Zertifizierung, § 38 BSIG, Offsite-Backup, MFA/SSO, physische/vertragliche Maßnahmen) bleiben als `ORG_REQUIRED` beim Betreiber.
+
+### Highlights
+- **Compliance-Mapping (NIS2/§ 30 BSIG, ISO/IEC 27001:2022 Annex A, BSI IT-Grundschutz):** 10 NIS2-Mindestmaßnahmen, technische ISO-Annex-A-Kontrollen und kompaktes Grundschutz-Mapping mit Live-Status `verified|degraded|partial|org_required|unavailable`, Begründung und Deep-Link in die jeweilige UI-View.
+- **§ 32 BSIG / Art. 23 NIS2 Meldehelfer:** 24-h-/72-h-/30-d-Fristen-Watchdog aus Incidents/Cases, signierte Melde**vorlage** (kein Auto-Versand), Human-Review-Markierungen, JSON-Export; Dossier-/Melde-Download im Dashboard.
+- **Signiertes Prüfer-Dossier:** deterministischer, secret-freier Export (Matrix, Evidence-/Witness-/FIM-/Boot-/Update-Aggregate, SBOM-/Release-Manifest-Hashes, Abgrenzungstabelle) mit Ed25519-Signatur über Payload-SHA-256 und `compliance.exported` im Evidence-Ledger; Auditor-Token (`RoleObserver`) genügt zum Lesen, Meldeentwurf verlangt `RoleOperator`.
+- **P0-Botnet-/Protokollierungs-Hotfix:** O(1)-`KineticStrikeCache` + konsolidiertes `kinetic.strike_summary`, `persistPolicy()` einmal pro Batch, `EvidenceLedger.AppendBatch()` (ein Write/fsync/Checkpoint), gzip-versiegelte Archive mit Dual-Hash-Manifest, konfigurierbare Retention (`30 d`/`2 GiB`/`24`), PQC-SSH-Allowlist.
+- **TTFA/Prevention:** Kernel-Drains 1 s → 100 ms (CrossView 200 ms); selektive `bpf_prog`-/io_uring-Prevention über Trust-Maps, `-EPERM` + Evidence/`sec_crit` im `enforce`-Modus, `observe` strikt non-blocking, Go-Sync verifizierter Loader-/Worker-Inodes, Evidence-first-Containment nur für untrusted Drop-Root-/Shell-Lineage.
+
+### Audit-Remediation `VGT-AUDIT-20261206-6410`
+Die unabhängige Sicherheitsprüfung des 6.4.1-Stands (1 CRITICAL, 11 HIGH, 8 MEDIUM, 3 LOW) ist vollständig abgearbeitet: atomarer Parser-Cell-cgroup-Attach (FIND-001), Symlink-sichere Privilege-Boundary mit `gedefense-access-secret-copy` (FIND-002), comm-Spoof-Kill-Schutz (FIND-003), io_uring-TGID-Lifecycle (FIND-004), BPF-Guard-Wire-Contract (FIND-005), atomare Gateway-Session-Rotation (FIND-006), lesende Observer-Exports (FIND-007), PQC-Sidecar/Cutover (FIND-008), L7-/Feed-/Titan-/XDR-Härtungen inkl. `EscapedPath()` `%2F`-Parität und newest-first `/api/v1/l7/findings` (FIND-009–012, FIND-021), sowie Evidence-Recovery/Gzip/Upload/Updater/RBAC/PID-Reuse/Policy/Supply-Chain/Containment-Channels `CONTAIN_ADD`/`ALLOW_ADD` (FIND-013–023) und die Ketten CHAIN-001–005. Details: [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md).
+
+### Artefakte
+- `VGT_GeDefense_V6_6.4.1_OneClick.run`, `GeDefense-6.4.1-Desktop-OneClick.run`, `GeDefense-6.4.1-OneClick.run`, `VGT_GeDefense_V6_6.4.1_AB-Update.tar.gz`, `VGT_GeDefense_V6_6.4.1_Source.zip` (mit offline-signierten Ed25519/Release-Index-Ankern; `dist/` 7 Artefakte kohärent auf `6.4.1` / `VGT4`).
+- Nach dem A/B-Finalize muss `gedefense-control` kontrolliert neu gestartet werden, damit der neue `6.4.1`-Code und die Compliance-UI den aktiven Slot übernehmen.
+
+### Verifikationsstatus & Operator-Abnahme (`6.4.1`)
+- **Lokal & CI:** Go-/Race-/Vet-/Fuzz-/Gateway-Suites, Rust (`common`/`core`/`cell-helper` + eBPF release build), `SECURITY AUDIT PASS`, `DIST CONSISTENCY PASS (7/7 @ 6.4.1)`, Install-Smoke und Offline-A/B-Bundle-Prüfung bestanden.
+- **Snapshot-Benchmark (`Ubuntu 24.04` / Linux HWE 7.0, `03l-gedefense-6.4.1-max`):** `VGT HardRed 1.3.0` **`96.18 / 100 (PASS)`** (Efficacy `96.12`, FP `100.00` = 0 FP, Latency `93.00`, Overhead `95.51`, Anti-Spyware `S16–S20` `96.0` mit `100 %` Prevention & `127,9 ms` Median-TTFA) sowie `ARES 1.3` Adaptive Resilience **`94.73`** (`54/54` unterbrochene Ketten, `0` FP).
+- **Betreiber-Abnahme auf Zielhosts:** TPM-Live-Attestierung, produktionsspezifische PQC-Key-Rotation und echte Systemd-/APT-Ketten außerhalb der Benchmark-VM verbleiben in der Verantwortung des Zielbetriebs.
+
+Details: [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md)
+
+## 6.4.0 — 2026-12-03 — GeDefense Vasili Edition (Community Edition / CE)
 
 **`6.4.0` ist das Krypto- und Update-Release (Track B des Masterplans) auf Basis von `6.3.2`.** Es migriert die GeDefense-Vertrauenskette auf Post-Quantum-Signaturen (`ML-DSA-87` FIPS 204, `SLH-DSA-SHAKE-256s` FIPS 205, hybride Dual-Signatur für Root-/Offline-Artefakte) und MACs (`KMAC256`/`HMAC-SHA-512`, Core-IPC `VGT4`), und liefert den nativen, serverlosen A/B-Offline-Updater mit signierten Bundles, Preflight, Health-Gate, Auto-Rollback und Kernel-Schutz-Kontinuität. Track A (`6.3.2`: Ransom-Wartungsschutz, AIDE-Canary-Exclusion, RAM-/Event-Flut-Hygiene, Operations-Hygiene) ist enthalten und bleibt wirksam.
 
