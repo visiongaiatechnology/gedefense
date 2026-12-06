@@ -378,21 +378,38 @@ func parseCoreSecCritEvent(record string) (CoreSecCritEvent, error) {
 			return CoreSecCritEvent{}, errors.New("core returned a credential-deny record with extra payload")
 		}
 	case SecCritSourceBpfGuard:
-		// Observe-only helper-risk verdict: OBSERVE, known mask, comm identity.
-		if uint8(action) != SecCritActionObserve || detailCode == 0 ||
-			detailCode > uint64(secCritBpfHelperMaskAll) || dev != 0 || ino != 0 {
+		// AP-F allows both observe-only helper-risk verdicts (detail!=0, no file
+		// identity) and enforce -EPERM verdicts (detail may be 0; caller dev/ino
+		// either both zero or both populated).
+		if uint8(action) != SecCritActionObserve && uint8(action) != SecCritActionEnforce {
+			return CoreSecCritEvent{}, errors.New("core returned an inconsistent bpf-guard record")
+		}
+		if detailCode > uint64(secCritBpfHelperMaskAll) {
+			return CoreSecCritEvent{}, errors.New("core returned an inconsistent bpf-guard record")
+		}
+		if uint8(action) == SecCritActionObserve && (detailCode == 0 || dev != 0 || ino != 0) {
 			return CoreSecCritEvent{}, errors.New("core returned an inconsistent bpf-guard record")
 		}
 		if !secCritExtraIsZero(extraBytes) {
 			return CoreSecCritEvent{}, errors.New("core returned a bpf-guard record with extra payload")
 		}
 	case SecCritSourceKernelHooks:
-		// Module load/unload: OBSERVE, no file identity, taints/name in extra.
-		if uint8(action) != SecCritActionObserve || dev != 0 || ino != 0 {
+		// Module load/unload (OBSERVE with taints/name in extra) or AP-F
+		// io_uring -EPERM deny (ENFORCE with detail=0 and zero extra).
+		switch uint8(action) {
+		case SecCritActionObserve:
+			if dev != 0 || ino != 0 {
+				return CoreSecCritEvent{}, errors.New("core returned an inconsistent lkm record")
+			}
+			if len(extraBytes) != maxSecCritExtraBytes {
+				return CoreSecCritEvent{}, errors.New("core returned an lkm record without the documented extra payload")
+			}
+		case SecCritActionEnforce:
+			if detailCode != 0 || dev != 0 || ino != 0 || !secCritExtraIsZero(extraBytes) {
+				return CoreSecCritEvent{}, errors.New("core returned an inconsistent lkm record")
+			}
+		default:
 			return CoreSecCritEvent{}, errors.New("core returned an inconsistent lkm record")
-		}
-		if len(extraBytes) != maxSecCritExtraBytes {
-			return CoreSecCritEvent{}, errors.New("core returned an lkm record without the documented extra payload")
 		}
 	case SecCritSourcePersistence:
 		// Critical persistence record: OBSERVE, real dev/ino, class/kind pair.

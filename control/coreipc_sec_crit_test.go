@@ -27,6 +27,18 @@ func secCritBpfRecord() string {
 	return "1700000000000000001:2:1:1:5:5150:5150:1000:0:0:726f6f746b6974:0000000000000000"
 }
 
+// secCritBpfEnforceRecord is a valid AP-F BPF_GUARD -EPERM enforce record
+// (source 2, action 2, optional zero helper mask, caller dev/ino set).
+func secCritBpfEnforceRecord() string {
+	return "1700000000000000004:2:1:2:0:6262:6262:0:8:98765:756e74727573746564:0000000000000000"
+}
+
+// secCritKernelHooksEnforceRecord is a valid AP-F io_uring -EPERM enforce
+// record (source 3, action 2, detail 0, zero dev/ino/extra).
+func secCritKernelHooksEnforceRecord() string {
+	return "1700000000000000005:3:1:2:0:7373:7373:1000:0:0:696f5f7572696e67:0000000000000000"
+}
+
 // secCritLkmRecord is a valid LKM-load record (source 3, taints in extra).
 func secCritLkmRecord() string {
 	return "1700000000000000002:3:1:1:0:616:616:0:0:0:6d6f64756c65:0100000041626364"
@@ -39,6 +51,7 @@ func secCritPersistenceRecord() string {
 }
 
 func TestSecCritStatusParserAcceptsDocumentedWire(t *testing.T) {
+	t.Parallel()
 	status, err := parseCoreSecCritStatus(secCritValidStatus())
 	if err != nil {
 		t.Fatalf("valid status rejected: %v", err)
@@ -54,6 +67,7 @@ func TestSecCritStatusParserAcceptsDocumentedWire(t *testing.T) {
 }
 
 func TestSecCritStatusParserRejectsMalformedWire(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"empty":          "",
 		"leading space":  " " + secCritValidStatus(),
@@ -81,6 +95,7 @@ func TestSecCritStatusParserRejectsMalformedWire(t *testing.T) {
 }
 
 func TestSecCritEventsParserAcceptsDocumentedBatch(t *testing.T) {
+	t.Parallel()
 	batch := "3|" + strings.Join([]string{
 		secCritCredRecord(), secCritBpfRecord(), secCritLkmRecord(), secCritPersistenceRecord(),
 	}, ",")
@@ -132,9 +147,25 @@ func TestSecCritEventsParserAcceptsDocumentedBatch(t *testing.T) {
 	if events, dropped, err := parseCoreSecCritEvents("4|"); err != nil || len(events) != 0 || dropped != 4 {
 		t.Fatalf("drop-only batch rejected: %v", err)
 	}
+	// AP-F enforce records from BPF_GUARD (with caller dev/ino and zero
+	// helper mask) and KERNEL_HOOKS (io_uring -EPERM) must parse cleanly.
+	enforceBatch := "0|" + secCritBpfEnforceRecord() + "," + secCritKernelHooksEnforceRecord()
+	enforceEvents, enforceDropped, err := parseCoreSecCritEvents(enforceBatch)
+	if err != nil || enforceDropped != 0 || len(enforceEvents) != 2 {
+		t.Fatalf("AP-F enforce batch rejected: %v", err)
+	}
+	if enforceEvents[0].Source != SecCritSourceBpfGuard || enforceEvents[0].Action != SecCritActionEnforce ||
+		enforceEvents[0].Dev != 8 || enforceEvents[0].Ino != 98765 || enforceEvents[0].DetailCode != 0 {
+		t.Fatalf("bpf-guard enforce decode mismatch: %+v", enforceEvents[0])
+	}
+	if enforceEvents[1].Source != SecCritSourceKernelHooks || enforceEvents[1].Action != SecCritActionEnforce ||
+		enforceEvents[1].Comm != "io_uring" {
+		t.Fatalf("kernel-hooks enforce decode mismatch: %+v", enforceEvents[1])
+	}
 }
 
 func TestSecCritEventsParserRejectsMalformedBatch(t *testing.T) {
+	t.Parallel()
 	record := secCritCredRecord()
 	fields := strings.Split(record, ":")
 	withField := func(index int, value string) string {
@@ -188,9 +219,12 @@ func TestSecCritEventsParserRejectsMalformedBatch(t *testing.T) {
 		"credential nonzero extra": "0|" + withField(11, "0100000000000000"),
 		"bpf no mask":              "0|" + bpfWithField(4, "0"),
 		"bpf unknown mask":         "0|" + bpfWithField(4, "8"),
-		"bpf wrong action":         "0|" + bpfWithField(3, "2"),
+		"bpf enforce unknown mask": "0|1700000000000000004:2:1:2:8:6262:6262:0:8:98765:756e74727573746564:0000000000000000",
+		"bpf partial identity":     "0|1700000000000000004:2:1:2:0:6262:6262:0:8:0:756e74727573746564:0000000000000000",
 		"bpf dev set":              "0|" + bpfWithField(8, "8"),
 		"lkm missing extra":        "0|" + lkmWithField(11, "00"),
+		"lkm enforce nonzero extra":"0|1700000000000000005:3:1:2:0:7373:7373:1000:0:0:696f5f7572696e67:0100000000000000",
+		"lkm enforce nonzero det":  "0|1700000000000000005:3:1:2:1:7373:7373:1000:0:0:696f5f7572696e67:0000000000000000",
 		"lkm dev set":              "0|" + lkmWithField(8, "8"),
 		"persist unknown class":    "0|" + persistWithField(4, "3074"), // class 12
 		"persist unknown kind":     "0|" + persistWithField(4, "771"),  // kind 3
@@ -219,6 +253,7 @@ func TestSecCritEventsParserRejectsMalformedBatch(t *testing.T) {
 }
 
 func TestSecCritUnavailableIsCapabilityFact(t *testing.T) {
+	t.Parallel()
 	mapped := mapSecCritCommandError(errors.New("core rejected command: unknown command"))
 	if !errors.Is(mapped, ErrSecCritUnavailable) {
 		t.Fatalf("unknown-command error is not the capability sentinel: %v", mapped)
