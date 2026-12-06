@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # STATUS: DIAMANT VGT SUPREME
 # Local equivalent of the CI supply-chain gate. Runs the release-security unit
-# tests, offline positive/negative CLI rehearsals (keygen, sign/verify, tampe
+# tests, offline positive/negative CLI rehearsals (keygen, sign/verify, tamper
 # rejection, downgrade rejection, content gate) and the shell regression tests
 # from scripts/tests.
 #
 # SKIP contract: this script is also executed inside published source packages.
 # Those intentionally contain no .git directory and no prebuilt cross-check
-# binary, so every check that needs git HEAD metadata, a Go control binary o
+# binary, so every check that needs git HEAD metadata, a Go control binary or
 # git+ssh-keygen is reported as an explicit "SKIP:" line with its concrete
 # reason - never as PASS. Executed checks must all pass; the script exits 0
 # with documented SKIPs, or non-zero on the first real failure. Run it inside a
