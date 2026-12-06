@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # STATUS: DIAMANT VGT SUPREME
 # Local equivalent of the CI supply-chain gate. Runs the release-security unit
-# tests, offline positive/negative CLI rehearsals (keygen, sign/verify, tamper
+# tests, offline positive/negative CLI rehearsals (keygen, sign/verify, tampe
 # rejection, downgrade rejection, content gate) and the shell regression tests
 # from scripts/tests.
 #
 # SKIP contract: this script is also executed inside published source packages.
 # Those intentionally contain no .git directory and no prebuilt cross-check
-# binary, so every check that needs git HEAD metadata, a Go control binary or
+# binary, so every check that needs git HEAD metadata, a Go control binary o
 # git+ssh-keygen is reported as an explicit "SKIP:" line with its concrete
 # reason - never as PASS. Executed checks must all pass; the script exits 0
 # with documented SKIPs, or non-zero on the first real failure. Run it inside a
@@ -17,6 +17,13 @@ set -Eeuo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 PYTHON=${PYTHON:-python3}
+allow_missing_dist=0
+for arg in "$@"; do
+  case "$arg" in
+    --allow-missing-dist) allow_missing_dist=1 ;;
+    *) echo "FAIL: unknown option $arg" >&2; exit 2 ;;
+  esac
+done
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/vgt-release-tests.XXXXXX")
 cleanup(){ rm -rf -- "$work"; }
@@ -86,6 +93,8 @@ if [[ -d $ROOT/dist ]]; then
     exit 1
   fi
   echo "PASS: dist is coherent at $release_version and gedefense-updater reports $release_version"
+elif [[ $allow_missing_dist -eq 1 ]]; then
+  skip "dist/ absent before pre-build supply-chain gate (--allow-missing-dist); release-artifacts validates coherent dist/"
 elif [[ -d $ROOT/.git ]]; then
   echo "FAIL: working tree has dist/ absent; run 'make go gateway updater rust' before the release gate" >&2
   exit 1

@@ -145,16 +145,51 @@ impl SelfDefenseCore {
         )
     }
 
-    /// Test seam: run one verify+heal cycle exactly as `poll` does.
+    /// Test seam: run one verify+heal cycle exactly as `poll` does, routing
+    /// pin inspection through `io` so no unit test touches host `/sys/fs/bpf`.
     #[cfg(test)]
     pub(super) fn poll_pins_with_io(&mut self, now_ms: u64, io: &mut dyn HealIo) {
         if now_ms >= self.pin_verify_due_ms {
             if self.pins_usable {
-                self.verify_pins(now_ms);
+                self.verify_pins_with_io(now_ms, io);
             }
             self.pin_verify_due_ms = now_ms.saturating_add(PIN_VERIFY_INTERVAL_MS);
         }
         self.heal_with_io(now_ms, io);
+    }
+
+    #[cfg(test)]
+    fn verify_pins_with_io(&mut self, now_ms: u64, io: &mut dyn HealIo) {
+        let mut manifest = std::mem::take(&mut self.manifest);
+        for entry in manifest.iter_mut() {
+            let (state, code) = match io.target(&entry.path) {
+                HealTarget::Missing => (PinState::Missing, CODE_PIN_MISSING),
+                HealTarget::NotRegular => (PinState::Replaced, CODE_PIN_REPLACED_TYPE),
+                HealTarget::Regular => match io.identity(&entry.path) {
+                    Ok((dev, ino)) if dev == entry.dev && ino == entry.ino => {
+                        (PinState::Healthy, 0)
+                    }
+                    Ok(_) => (PinState::Replaced, CODE_PIN_REPLACED_INODE),
+                    Err(err_code) => (PinState::Replaced, err_code),
+                },
+            };
+            if state == entry.state {
+                continue;
+            }
+            entry.state = state;
+            match state {
+                PinState::Healthy => {
+                    self.push_event(now_ms, KIND_PIN_RESTORED, 0, entry.name.as_bytes());
+                }
+                PinState::Missing => {
+                    self.push_event(now_ms, KIND_PIN_MISSING, code, entry.name.as_bytes());
+                }
+                PinState::Replaced => {
+                    self.push_event(now_ms, KIND_PIN_REPLACED, code, entry.name.as_bytes());
+                }
+            }
+        }
+        self.manifest = manifest;
     }
 
     fn heal_needed(&self) -> bool {

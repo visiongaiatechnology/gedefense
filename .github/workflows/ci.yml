@@ -38,7 +38,7 @@ jobs:
         run: bash scripts/verify-release-toolchains.sh
       - name: Unit, vet, frontend and static security gates
         run: make test
-      - name: Race detector
+      - name: Race detecto
         run: make test-race
       - name: Security parser fuzz smoke
         run: make fuzz-smoke
@@ -76,7 +76,7 @@ jobs:
       - name: Release-security unit and negative tests
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
       - name: Local release-security rehearsal (sign/verify/tamper/downgrade/determinism)
-        run: bash scripts/tests/run_release_tests.sh
+        run: bash scripts/tests/run_release_tests.sh --allow-missing-dist
       - name: Key rotation and revocation rehearsal
         run: bash scripts/tests/key_rotation_rehearsal.sh
       - name: Signed release tag rehearsal (Ed25519 SSH)
@@ -96,7 +96,7 @@ jobs:
           fi
           bash scripts/sca-gate.sh --strict --report "$RUNNER_TEMP/sca-report.json"
       - name: Release toolchain security floor (blocks vulnerable Go pins)
-        run: bash scripts/verify-release-toolchains.sh --require-security-floor
+        run: bash scripts/verify-release-toolchains.sh --require-security-floo
       - name: Release contract validation (workflow pins, least privilege, no v4 drift)
         run: python3 scripts/validate-github-release.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -118,14 +118,14 @@ jobs:
           rustup toolchain install 1.97.1 --profile minimal --target x86_64-unknown-linux-musl
           rustup toolchain install nightly-2026-07-16 --profile minimal --component rust-src
           cargo +1.97.1 install bpf-linker --version 0.10.3 --locked
-      - name: Test and build Rust response core and parser-cell helper
+      - name: Test and build Rust response core and parser-cell helpe
         run: |
           cargo +1.97.1 test --locked --manifest-path rust/Cargo.toml -p gedefense-common -p gedefense-core
           cargo +1.97.1 build --locked --release --manifest-path rust/Cargo.toml -p gedefense-core
           # POINT 2: the privileged ephemeral parser-cell helper is a release
           # component; it must pass its tests and be staged for the signed manifest.
-          cargo +1.97.1 test --locked --manifest-path rust/Cargo.toml -p gedefense-cell-helper
-          cargo +1.97.1 build --locked --release --manifest-path rust/Cargo.toml -p gedefense-cell-helper
+          cargo +1.97.1 test --locked --manifest-path rust/Cargo.toml -p gedefense-cell-helpe
+          cargo +1.97.1 build --locked --release --manifest-path rust/Cargo.toml -p gedefense-cell-helpe
       - name: Build static musl core and verify LD_PRELOAD immunity
         run: |
           # V6.3.0 AP-0: the privileged core ships as a static musl binary. A
@@ -146,7 +146,7 @@ jobs:
         run: |
           mkdir -p dist
           install -m 0755 rust/target/release/gedefense-core dist/gedefense-core
-          install -m 0755 rust/target/release/gedefense-cell-helper dist/gedefense-cell-helper
+          install -m 0755 rust/target/release/gedefense-cell-helper dist/gedefense-cell-helpe
           install -m 0644 rust/target/bpfel-unknown-none/release/gedefense-ebpf dist/gedefense-ebpf
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -154,9 +154,9 @@ jobs:
           path: |
             dist/gedefense-core
             dist/gedefense-core-musl
-            dist/gedefense-cell-helper
+            dist/gedefense-cell-helpe
             dist/gedefense-ebpf
-          if-no-files-found: error
+          if-no-files-found: erro
 
   distribution-contracts:
     runs-on: ubuntu-24.04
@@ -184,7 +184,7 @@ jobs:
           IMAGE: ${{ matrix.image }}
           BOOTSTRAP: ${{ matrix.bootstrap }}
         run: |
-          # Distribution repositories are external services. A transient mirror
+          # Distribution repositories are external services. A transient mirro
           # or metadata refresh failure must not make the release gate flaky;
           # the contract itself is retried up to three times, then still fails.
           for attempt in 1 2 3; do
@@ -222,8 +222,8 @@ jobs:
           path: dist
       - name: Install release dependencies
         run: sudo apt-get update && sudo apt-get install -y libargon2-1 libargon2-dev clang llvm libelf-dev zlib1g-dev python3
-      - name: Release toolchain security floor
-        run: bash scripts/verify-release-toolchains.sh --require-security-floor
+      - name: Release toolchain security floo
+        run: bash scripts/verify-release-toolchains.sh --require-security-floo
       - name: Build and cryptographically verify release artifacts (ephemeral CI rehearsal key)
         run: |
           # The real release Ed25519 key is offline and MUST NOT be stored in CI.
@@ -254,4 +254,4 @@ jobs:
             ${{ runner.temp }}/release/sbom.spdx.json
             ${{ runner.temp }}/release/build-provenance.json
             ${{ runner.temp }}/release/SHA256SUMS
-          if-no-files-found: error
+          if-no-files-found: erro
