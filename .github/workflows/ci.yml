@@ -220,6 +220,8 @@ jobs:
         with:
           name: rust-release-artifacts
           path: dist
+      - name: Restore executable mode on downloaded Rust artifacts
+        run: chmod 0755 dist/gedefense-core dist/gedefense-core-musl dist/gedefense-cell-helper && chmod 0644 dist/gedefense-ebpf
       - name: Install release dependencies
         run: sudo apt-get update && sudo apt-get install -y libargon2-1 libargon2-dev clang llvm libelf-dev zlib1g-dev python3
       - name: Release toolchain security floor
