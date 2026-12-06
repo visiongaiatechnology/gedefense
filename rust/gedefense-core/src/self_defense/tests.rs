@@ -170,7 +170,7 @@ mod tests {
         let events = drain(&mut core);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].1, KIND_PIN_MISSING);
-        assert_eq!(core.pins_missing, 1);
+        assert_eq!(core.current_pin_counts().0, 1);
 
         // A persistent condition is not recorded again on the next verify.
         core.pin_verify_due_ms = 0;
@@ -184,7 +184,7 @@ mod tests {
         let events = drain(&mut core);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].1, KIND_PIN_REPLACED);
-        assert_eq!(core.pins_replaced, 1);
+        assert_eq!(core.current_pin_counts().1, 1);
 
         // Deleting it again restores the missing state once.
         fs::remove_file(&path).expect("unlink pin again");
@@ -300,5 +300,133 @@ mod tests {
         assert!(broker.consume_self_test_hit(&self_test_path, 7777));
         assert!(!broker.consume_self_test_hit(&self_test_path, 7777));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    // ------------------------------------------------- AP 6.4 map-pin restart
+
+    fn temp_root(tag: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "vgt-selfdef-{tag}-{}-{}",
+            std::process::id(),
+            crate::self_defense::unix_millis()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("temp dir");
+        root
+    }
+
+    #[test]
+    fn map_pin_targets_never_treat_previous_pins_as_tamper() {
+        use super::super::pins::*;
+        let root = temp_root("pin-targets");
+        assert_eq!(
+            classify_map_pin_target(None),
+            MapPinTarget::Missing,
+            "absent pin is a fresh start, not tamper"
+        );
+        assert_eq!(plan_map_pin(MapPinTarget::Missing), Ok(MapPinPlan::Fresh));
+
+        let regular = root.join("REGULAR_MAP");
+        fs::write(&regular, b"old pin").expect("regular pin");
+        let metadata = fs::symlink_metadata(&regular).expect("metadata");
+        assert_eq!(
+            classify_map_pin_target(Some(&metadata)),
+            MapPinTarget::Regular
+        );
+        assert_eq!(plan_map_pin(MapPinTarget::Regular), Ok(MapPinPlan::Replace));
+
+        let symlink = root.join("SYMLINK_MAP");
+        std::os::unix::fs::symlink(&regular, &symlink).expect("symlink");
+        let metadata = fs::symlink_metadata(&symlink).expect("metadata");
+        assert_eq!(
+            classify_map_pin_target(Some(&metadata)),
+            MapPinTarget::NotRegular
+        );
+        assert_eq!(
+            plan_map_pin(MapPinTarget::NotRegular),
+            Err(CODE_PIN_REPLACED_TYPE)
+        );
+        assert!(
+            fs::symlink_metadata(&symlink).is_ok(),
+            "unexpected node must not be deleted"
+        );
+
+        let directory = root.join("DIR_MAP");
+        fs::create_dir(&directory).expect("dir pin");
+        let metadata = fs::symlink_metadata(&directory).expect("metadata");
+        assert_eq!(
+            classify_map_pin_target(Some(&metadata)),
+            MapPinTarget::NotRegular
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn atomic_pin_replacement_keeps_one_canonical_node_and_no_temp() {
+        let root = temp_root("pin-atomic");
+        let target = root.join("EXEC_EVENTS");
+        let temp = root.join(".EXEC_EVENTS.tmp");
+        fs::write(&target, b"previous").expect("old pin");
+        replace_pin_atomically(
+            &target,
+            &temp,
+            |path| fs::write(path, b"current").map_err(|_| CODE_PIN_FAILED),
+            |from, to| fs::rename(from, to),
+        )
+        .expect("atomic replacement");
+        assert_eq!(fs::read(&target).expect("read"), b"current");
+        assert!(!temp.exists(), "temp pin must be cleaned up");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn atomic_pin_replacement_falls_back_when_rename_is_unsupported() {
+        let root = temp_root("pin-rename-fallback");
+        let target = root.join("EXEC_EVENTS");
+        let temp = root.join(".EXEC_EVENTS.tmp");
+        fs::write(&target, b"previous").expect("old pin");
+        replace_pin_atomically(
+            &target,
+            &temp,
+            |path| fs::write(path, b"current").map_err(|_| CODE_PIN_FAILED),
+            |_from, _to| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)),
+        )
+        .expect("rename fallback replacement");
+        assert_eq!(fs::read(&target).expect("read"), b"current");
+        assert!(!temp.exists(), "temp pin must be cleaned up");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn map_pin_state_reflects_the_restart_outcome() {
+        assert_eq!(
+            map_pin_state(true, 5, 0, 0),
+            MapPinState::Fresh,
+            "no previous pins"
+        );
+        assert_eq!(
+            map_pin_state(true, 0, 5, 0),
+            MapPinState::Adopted,
+            "all previous pins taken over"
+        );
+        assert_eq!(map_pin_state(true, 2, 3, 0), MapPinState::Adopted);
+        assert_eq!(map_pin_state(true, 4, 0, 1), MapPinState::Degraded);
+        assert_eq!(map_pin_state(true, 0, 0, 0), MapPinState::Unavailable);
+        assert_eq!(map_pin_state(false, 5, 0, 0), MapPinState::Unavailable);
+        assert_eq!(map_pin_state(false, 0, 0, 3), MapPinState::Unavailable);
+    }
+
+    #[test]
+    fn map_pin_ping_suffix_is_bounded_and_truthful() {
+        let mut core = empty_core();
+        assert!(core.map_pin_ping_suffix().contains("map_pins=unavailable"));
+        core.map_pin_state = MapPinState::Adopted;
+        core.map_pin_adopt_ok = 23;
+        core.map_pin_adopt_fail = 0;
+        core.map_pin_fresh = 0;
+        let suffix = core.map_pin_ping_suffix();
+        assert!(suffix.starts_with("+map-pins:map_pins=adopted"), "{suffix}");
+        assert!(suffix.contains("map_pin_adopt_ok=23"));
+        assert!(suffix.len() <= 96, "{suffix}");
     }
 }

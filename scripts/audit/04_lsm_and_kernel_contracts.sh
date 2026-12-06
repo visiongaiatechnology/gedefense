@@ -75,7 +75,11 @@ need('rust-core', core, 'let bpf_lsm_active = match titan_exec::bpf_lsm_active_f
 need('rust-core', core_titan, 'pub fn bpf_lsm_active_from_list(list: &str) -> bool {')
 need('rust-core', core_titan, 'pub fn bpf_lsm_active_from_sys_fs() -> Result<bool, String> {')
 need('rust-core', core_titan, 'pub const ENFORCEMENT_UNAVAILABLE: &str = "enforcement-unavailable";')
-need('rust-core', core, 'fn attach_titan_exec_lsm(ebpf: &mut Ebpf, btf: &Btf) -> Result<(), BoxError> {')
+# v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: the link-pin handoff
+# keeps the same Titan attach semantics but adds bpffs handoff arguments.
+need('rust-core', core, 'fn attach_titan_exec_lsm(')
+need('rust-core', core, 'links_dir: Option<&Path>,')
+need('rust-core', core, '&mut link_handoff::HandoffCounters,')
 need('rust-core', core, '("gedefense_titan_exec_bprm", "bprm_check_security"),')
 need('rust-core', core, '("gedefense_titan_exec_mmap", "mmap_file"),')
 need('rust-core', core, '["TITAN_EXEC_VERSION"] => core.titan_exec.version(),')
@@ -87,7 +91,10 @@ need('rust-core', core, 'self.rejected_events = self.rejected_events.saturating_
 need('rust-core', core, 'fn enforcement_available(&self) -> bool {')
 need('rust-core', core, 'if mode != TITAN_EXEC_MODE_OFF && !self.enforcement_available() {')
 need('rust-core', core, 'return Err(titan_exec::ENFORCEMENT_UNAVAILABLE.into());')
-need('rust-core', core, 'ebpf.take_map("TITAN_EXEC_STATE").ok_or("TITAN_EXEC_STATE missing")?')
+# v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: rustfmt reflowed the
+# map take; both the take and its missing-map error stay pinned.
+need('rust-core', core, 'take_map("TITAN_EXEC_STATE")')
+need('rust-core', core, '"TITAN_EXEC_STATE missing"')
 # P1-T3 moved the hard attach shape out of `btf_offsets::matches_ebpf_slots` into
 # the core predicate `titan_exec_offsets_match_ebpf_slots` (main.rs). Read both
 # core files so the gate survives such a move, and pin the 1/4 arity condition
@@ -102,8 +109,10 @@ need('rust-core', core, 'titan_exec_offsets_match_ebpf_slots(&offsets)')
 need('rust-core', btf, 'u16::from_le_bytes')
 need('rust-core', btf, 'u32::from_le_bytes')
 need('rust-core', btf, 'pub const MAX_VMLINUX_BTF_BYTES: usize = 64 * 1024 * 1024;')
+# v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: the gated attach call
+# keeps both hooks and now hands the pinned links over (link_handoff arguments).
 need_match('rust-core', core, 'Titan hooks attach only on active BPF LSM, valid offsets and supported hook arity',
-           r'if titan_exec\.offsets_valid && titan_slots_supported && bpf_lsm_active \{.*?attach_titan_exec_lsm\(&mut ebpf, btf\)')
+           r'if titan_exec\.offsets_valid && titan_slots_supported && bpf_lsm_active \{.*?attach_titan_exec_lsm\(\s*&mut ebpf,\s*btf,\s*links_dir\.as_deref\(\),\s*&mut handoff\.counters,\s*\)')
 # P3 fix in the core: `attached` is only true after an active-LSM attach, and
 # `+bpf-lsm-cell`/`cell_lsm=attached` are gated on that boolean.
 need('rust-core', core, 'if cell_lsm_attached {')

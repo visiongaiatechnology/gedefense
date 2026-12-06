@@ -526,7 +526,7 @@ fn hardening_assignments_are_allowlisted_and_typed() {
 }
 
 // F-20: the length-less 0x1f packing is only safe when no field contains the
-// delimiter; the wire format itself stays compatible for valid fields.
+// delimiter; VGT4 keeps that packing and adds the IPC-V2 domain prefix.
 #[test]
 fn mac_field_packing_is_unambiguous() {
     let key = b"0123456789abcdef0123456789abcdef";
@@ -537,21 +537,104 @@ fn mac_field_packing_is_unambiguous() {
     );
     assert!(pack_mac_fields(&["a\x1fb", "c"]).is_err());
     assert!(authenticated_mac(key, &["a\x1fb", "c"]).is_err());
-    assert!(verify_mac(key, &["a\x1fb", "c"], &"00".repeat(32)).is_err());
+    assert!(verify_mac(key, &["a\x1fb", "c"], &"00".repeat(MAC_BYTES)).is_err());
 
-    // Compatibility: for delimiter-free fields the MAC is byte-identical to
-    // the previous separator packing used by the control plane.
-    let mut legacy = HmacSha256::new_from_slice(key).unwrap();
-    legacy.update(b"VGT3");
-    legacy.update(&[MAC_FIELD_SEPARATOR]);
-    legacy.update(b"0123456789abcdef0123456789abcdef");
-    assert_eq!(
-        authenticated_mac(key, &["VGT3", "0123456789abcdef0123456789abcdef"]).unwrap(),
-        legacy.finalize().into_bytes().to_vec()
-    );
     let mac = authenticated_mac(key, &["safe", "fields"]).unwrap();
+    assert_eq!(mac.len(), MAC_BYTES);
     verify_mac(key, &["safe", "fields"], &hex::encode(&mac)).expect("valid MAC");
     assert!(verify_mac(key, &["safe", "changed"], &hex::encode(&mac)).is_err());
+}
+
+/// The retired VGT3 construction: HMAC-SHA-256 over the 0x1f-joined fields with
+/// no domain prefix. Test-only, used to prove the VGT4 verifier never accepts it.
+fn legacy_vgt3_sha256_mac(key: &[u8], fields: &[&str]) -> String {
+    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
+    mac.update(&pack_mac_fields(fields).expect("legacy fields"));
+    hex::encode(mac.finalize().into_bytes())
+}
+
+// AP 5 / B1c cross-language vector: the same hex values are asserted by
+// control/coreipc_auth_test.go (TestCoreIPCMACCrossLanguageVector). The vector
+// was computed independently with Python hmac/hashlib.
+#[test]
+fn ipc_mac_cross_language_vector() {
+    let key = b"0123456789abcdef0123456789abcdef";
+    let nonce = "0123456789abcdef0123456789abcdef";
+    assert_eq!(MAC_DOMAIN, b"VGT-GEDEFENSE-IPC-V2\n");
+    // Request: VGT4 | 1700000000 | nonce | PING.
+    let request =
+        hex::encode(authenticated_mac(key, &["VGT4", "1700000000", nonce, "PING"]).unwrap());
+    assert_eq!(
+        request,
+        "aba87f3997ff48731dcac41597b4783edbfa0050121db27fcc526078e91fbb698e6b82d094ff6e3a551cd39de6b71dbad71c7e6386176232f20e060a6820ec41"
+    );
+    // Response: VGT4R | nonce | OK | base64url("empty").
+    let response = hex::encode(authenticated_mac(key, &["VGT4R", nonce, "OK", "ZW1wdHk"]).unwrap());
+    assert_eq!(
+        response,
+        "3bb2f4b434a9d855fc2244a07969df19a972523483b22ac0c82fd60f4ab8531171190222a195847bcb12407e813fde3f85f28fd924fe0153a666a2752e210844"
+    );
+    assert_eq!(request.len(), 2 * MAC_BYTES);
+    assert_eq!(response.len(), 2 * MAC_BYTES);
+}
+
+#[test]
+fn ipc_protocol_tag_is_vgt4_and_vgt3_is_rejected() {
+    assert_eq!(PROTOCOL, "VGT4");
+    assert_eq!(LEGACY_PROTOCOL, "VGT3");
+    assert_eq!(format!("{PROTOCOL}R"), "VGT4R");
+    assert_eq!(protocol_tag_error(PROTOCOL), None);
+    let mismatch = protocol_tag_error(LEGACY_PROTOCOL).expect("VGT3 must be rejected");
+    assert!(
+        mismatch.contains("protocol mismatch")
+            && mismatch.contains("VGT3")
+            && mismatch.contains("VGT4")
+            && mismatch.contains("upgrade"),
+        "unexpected mismatch message: {mismatch}"
+    );
+    assert!(protocol_tag_error("VGT2").is_some_and(|text| text.contains("invalid")));
+}
+
+#[test]
+fn ipc_mac_rejects_legacy_vgt3_and_wrong_widths() {
+    let key = b"0123456789abcdef0123456789abcdef";
+    let nonce = "0123456789abcdef0123456789abcdef";
+    let fields = ["VGT4R", nonce, "OK", "ZW1wdHk"];
+    let legacy = legacy_vgt3_sha256_mac(key, &["VGT3", "1700000000", nonce, "PING"]);
+    assert_eq!(legacy.len(), 64, "legacy VGT3 MAC is 32 bytes / 64 hex");
+    assert!(verify_mac(key, &fields, &legacy).is_err());
+    // A 32-byte legacy-width MAC never verifies, even with the VGT4 fields.
+    assert!(verify_mac(key, &fields, &"00".repeat(MAC_BYTES / 2)).is_err());
+    // A valid-width but wrong MAC does not verify either.
+    assert!(verify_mac(key, &fields, &"00".repeat(MAC_BYTES)).is_err());
+    // Malformed encodings are rejected, not truncated.
+    assert!(verify_mac(key, &fields, "").is_err());
+    assert!(verify_mac(key, &fields, &"0".repeat(2 * MAC_BYTES - 1)).is_err());
+}
+
+// AP 5 / B1c response side: the response MAC is the same VGT4/SHA-512
+// construction, domain-separated and 64 bytes wide.
+#[test]
+fn ipc_response_roundtrip_is_vgt4_authenticated() {
+    let (mut writer, reader) = UnixStream::pair().expect("socket pair");
+    let key = b"0123456789abcdef0123456789abcdef";
+    let nonce = "0123456789abcdef0123456789abcdef";
+    write_response(&mut writer, key, nonce, "OK", "native").expect("write VGT4 response");
+    let mut line = String::new();
+    BufReader::new(reader)
+        .read_line(&mut line)
+        .expect("read VGT4 response");
+    let fields: Vec<&str> = line.trim_end().split(' ').collect();
+    assert_eq!(fields.len(), 5);
+    assert_eq!(fields[0], "VGT4R");
+    assert_eq!(fields[1], nonce);
+    assert_eq!(fields[2], "OK");
+    assert_eq!(fields[4].len(), 2 * MAC_BYTES);
+    verify_mac(key, &fields[..4], fields[4]).expect("response MAC verifies under VGT4");
+    let payload = URL_SAFE_NO_PAD
+        .decode(fields[3])
+        .expect("base64url payload");
+    assert_eq!(payload, b"native");
 }
 
 // F-18: the root scanner's user scan socket is restricted to the control

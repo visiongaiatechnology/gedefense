@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -30,13 +31,26 @@ type permitStoreTransport struct {
 // permitStoreHMACEnvelope is the integrity-only fallback envelope used when no
 // storage cipher is configured.
 type permitStoreHMACEnvelope struct {
-	Schema   string `json:"schema"`
-	Sequence uint64 `json:"sequence"`
-	Payload  string `json:"payload"`
-	MAC      string `json:"mac"`
+	Schema       string `json:"schema"`
+	Sequence     uint64 `json:"sequence"`
+	Payload      string `json:"payload"`
+	MAC          string `json:"mac"`
+	MACVersion   int    `json:"mac_version,omitempty"`
+	MACAlgorithm string `json:"mac_algorithm,omitempty"`
 }
 
-var permitStoreHMACDomain = []byte("VGT-GEDEFENSE-PERMIT-STORE-HMAC-V1\x00")
+const (
+	// permitStoreHMACMACVersionV2 is the V2 MAC version marker.
+	permitStoreHMACMACVersionV2 = 2
+	// permitStoreHMACMACAlgorithmV2 is the V2 MAC wire token.
+	permitStoreHMACMACAlgorithmV2 = "hmac-sha-512"
+)
+
+var (
+	permitStoreHMACDomain = []byte("VGT-GEDEFENSE-PERMIT-STORE-HMAC-V1\x00")
+	// permitStoreHMACDomainV2 is the versioned V2 MAC domain.
+	permitStoreHMACDomainV2 = []byte("VGT-GEDEFENSE-PERMIT-STORE-HMAC-V2\x00")
+)
 
 // checkPrivateStoreFile enforces the regular/non-symlink/private/owned profile
 // of an existing store document before it is read.
@@ -103,15 +117,19 @@ func permitStoreSealHMAC(key []byte, sequence uint64, payload []byte) ([]byte, e
 	if len(key) != permitStoreKeyBytes {
 		return nil, errors.New("permit store HMAC key is invalid")
 	}
-	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write(permitStoreHMACDomain)
+	// New stores are always written with the V2 HMAC (HMAC-SHA-512). The legacy
+	// HMAC-SHA-256 verifier exists only for read-only V1 envelopes.
+	mac := hmac.New(sha512.New, key)
+	_, _ = mac.Write(permitStoreHMACDomainV2)
 	_, _ = mac.Write(sequenceBytes(sequence))
 	_, _ = mac.Write(payload)
 	envelope := permitStoreHMACEnvelope{
-		Schema:   permitStoreHMACSchema,
-		Sequence: sequence,
-		Payload:  base64.RawURLEncoding.EncodeToString(payload),
-		MAC:      hex.EncodeToString(mac.Sum(nil)),
+		Schema:       permitStoreHMACSchema,
+		Sequence:     sequence,
+		Payload:      base64.RawURLEncoding.EncodeToString(payload),
+		MAC:          hex.EncodeToString(mac.Sum(nil)),
+		MACVersion:   permitStoreHMACMACVersionV2,
+		MACAlgorithm: permitStoreHMACMACAlgorithmV2,
 	}
 	return json.Marshal(envelope)
 }
@@ -128,26 +146,49 @@ func permitStoreOpenHMAC(key []byte, data []byte) (permitStoreTransport, error) 
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return permitStoreTransport{}, errors.New("permit store envelope contains trailing data")
 	}
-	if envelope.Schema != permitStoreHMACSchema {
-		return permitStoreTransport{}, errors.New("permit store envelope schema is invalid")
-	}
 	payload, err := base64.RawURLEncoding.DecodeString(envelope.Payload)
 	if err != nil {
 		return permitStoreTransport{}, errors.New("permit store payload encoding is invalid")
 	}
-	supplied, err := hex.DecodeString(envelope.MAC)
-	if err != nil || len(supplied) != sha256.Size {
-		return permitStoreTransport{}, errors.New("permit store MAC is malformed")
-	}
 	if len(key) != permitStoreKeyBytes {
 		return permitStoreTransport{}, errors.New("permit store HMAC key is invalid")
 	}
-	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write(permitStoreHMACDomain)
-	_, _ = mac.Write(sequenceBytes(envelope.Sequence))
-	_, _ = mac.Write(payload)
-	if !hmac.Equal(supplied, mac.Sum(nil)) {
-		return permitStoreTransport{}, errors.New("permit store authentication failed")
+	supplied, err := hex.DecodeString(envelope.MAC)
+	if err != nil {
+		return permitStoreTransport{}, errors.New("permit store MAC is malformed")
+	}
+	switch envelope.Schema {
+	case permitStoreHMACSchema:
+		if envelope.MACVersion != permitStoreHMACMACVersionV2 || envelope.MACAlgorithm != permitStoreHMACMACAlgorithmV2 {
+			return permitStoreTransport{}, errors.New("permit store MAC version binding mismatch")
+		}
+		if len(supplied) != sha512.Size {
+			return permitStoreTransport{}, errors.New("permit store MAC is malformed")
+		}
+		mac := hmac.New(sha512.New, key)
+		_, _ = mac.Write(permitStoreHMACDomainV2)
+		_, _ = mac.Write(sequenceBytes(envelope.Sequence))
+		_, _ = mac.Write(payload)
+		if !hmac.Equal(supplied, mac.Sum(nil)) {
+			return permitStoreTransport{}, errors.New("permit store authentication failed")
+		}
+	case permitStoreHMACSchemaV1:
+		// Read-only legacy window: refuse V1 once it is closed.
+		if !macLegacyVerifyEnabled() {
+			return permitStoreTransport{}, ErrMACLegacyVerifyDisabled
+		}
+		if envelope.MACVersion != 0 || envelope.MACAlgorithm != "" || len(supplied) != sha256.Size {
+			return permitStoreTransport{}, errors.New("permit store MAC version binding mismatch")
+		}
+		mac := hmac.New(sha256.New, key)
+		_, _ = mac.Write(permitStoreHMACDomain)
+		_, _ = mac.Write(sequenceBytes(envelope.Sequence))
+		_, _ = mac.Write(payload)
+		if !hmac.Equal(supplied, mac.Sum(nil)) {
+			return permitStoreTransport{}, errors.New("permit store authentication failed")
+		}
+	default:
+		return permitStoreTransport{}, errors.New("permit store envelope schema is invalid")
 	}
 	var transport permitStoreTransport
 	strict := json.NewDecoder(bytes.NewReader(payload))

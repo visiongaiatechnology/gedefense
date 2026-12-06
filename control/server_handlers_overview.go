@@ -88,6 +88,12 @@ func (s *APIServer) clientSnapshot() Snapshot {
 	// feeds xdrSensorMode or the enforcement label, and without wiring the payload
 	// stays byte-identical to before.
 	snapshot.TitanExec = s.xdr.TitanExecStatusSnapshot()
+	// AP 4: the exec-gate mode is changed at runtime, while the core's PING suffix is
+	// composed once at core load. Project the polled sync fact into the existing
+	// core_mode field so the dashboard stops printing the boot-time token. The JSON
+	// ABI is unchanged: only the content after the documented "titan-exec:" prefix
+	// is corrected.
+	applyDynamicCoreMode(&snapshot)
 	// POINT 5 / P5-T3: the bounded Emergency Lockdown projection. It stays absent
 	// when no engine is wired into this composition, so an installation that never
 	// enabled the namespace keeps its exact status payload.
@@ -171,6 +177,11 @@ func (s *APIServer) bootHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.state.Snapshot()
+	// The loopback boot-health projection answers the same "which core mode is
+	// active" question as the dashboard, so it carries the same dynamic exec-gate
+	// token instead of the frozen PING value.
+	snap.TitanExec = s.xdr.TitanExecStatusSnapshot()
+	applyDynamicCoreMode(&snap)
 	status := http.StatusOK
 	if !snap.CoreConnected {
 		status = http.StatusServiceUnavailable

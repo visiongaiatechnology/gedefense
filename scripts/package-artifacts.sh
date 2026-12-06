@@ -32,6 +32,22 @@ export PYTHONDONTWRITEBYTECODE=1
 : "${RELEASE_SIGNING_PRIVATE_KEY:?RELEASE_SIGNING_PRIVATE_KEY must point to the offline Ed25519 release key}"
 : "${RELEASE_SIGNING_PUBLIC_KEY:?RELEASE_SIGNING_PUBLIC_KEY must point to the raw 32-byte public key}"
 
+# AP 5 / B2b: optional hybrid ML-DSA-87 + SLH-DSA release manifest. When the
+# offline PQC signing tool and key material are configured, the Go signer
+# (control/cmd/vgt-release-sign) produces the hybrid envelope and the Python
+# tooling embeds/verifies it through that tool; the legacy Ed25519 signature is
+# kept for the dual-verify window. Without those variables the legacy path is
+# unchanged. The signed release index stays Ed25519 in this step (documented in
+# docs/PQC-MIGRATION.md).
+if [ -n "${GEDEFENSE_PQC_SIGN_TOOL:-}" ]; then
+  : "${GEDEFENSE_PQC_ROOT_KEYS:?GEDEFENSE_PQC_ROOT_KEYS must point to the pinned root key registry}"
+  : "${GEDEFENSE_PQC_RELEASE_MLDSA87_SEED:?GEDEFENSE_PQC_RELEASE_MLDSA87_SEED must point to the offline ML-DSA-87 seed}"
+  : "${GEDEFENSE_PQC_RELEASE_SLH_KEY:?GEDEFENSE_PQC_RELEASE_SLH_KEY must point to the offline SLH-DSA key}"
+  echo "== hybrid PQC mode: release manifest is dual-signed (ML-DSA-87 + SLH-DSA) =="
+else
+  echo "== legacy Ed25519 mode: set GEDEFENSE_PQC_SIGN_TOOL for a hybrid release manifest =="
+fi
+
 for cmd in go node python3 tar gzip sha256sum sed awk ldd grep git; do
   command -v "$cmd" >/dev/null 2>&1 || { echo "missing build tool: $cmd" >&2; exit 1; }
 done
@@ -43,14 +59,22 @@ cleanup(){ rm -rf -- "$WORK"; }
 trap cleanup EXIT
 
 release_tool(){ python3 "$ROOT/scripts/release-tool.py" "$@"; }
-PUBLIC_HEX=$(python3 - "$RELEASE_SIGNING_PUBLIC_KEY" <<'PY'
+# Task 28: normalize the build pin exactly like the Makefile -ldflags wiring
+# (hex/Base64/path) and materialize the raw public key used by the release tool.
+PUBLIC_HEX=$("$ROOT/scripts/release-public-key-hex.sh" active) || {
+  echo "release public key normalization failed (fail closed)" >&2
+  exit 1
+}
+[[ -n $PUBLIC_HEX ]] || { echo "release public key normalizes to no pin (fail closed)" >&2; exit 1; }
+PUBLIC_KEY_FILE="$WORK/release-public.key"
+python3 - "$PUBLIC_HEX" "$PUBLIC_KEY_FILE" <<'PYKEY'
 import pathlib, sys
-raw = pathlib.Path(sys.argv[1]).read_bytes()
+raw = bytes.fromhex(sys.argv[1])
 if len(raw) != 32:
-    raise SystemExit("release public key must be 32 raw bytes")
-print(raw.hex())
-PY
-)
+    raise SystemExit("normalized release public key is not 32 bytes")
+pathlib.Path(sys.argv[2]).write_bytes(raw)
+PYKEY
+PUBLIC_KEY_HEX=$PUBLIC_HEX
 
 echo "== content gate (tracked allowlist + FORBIDDEN_MARKERS) =="
 release_tool gate-tree --repo "$ROOT" > "$WORK/gate.json"
@@ -61,13 +85,47 @@ if [[ $(git status --porcelain --untracked-files=no | wc -l) -ne 0 && $ALLOW_DIR
   echo "working tree has uncommitted tracked changes; release build requires a clean committed tree (set ALLOW_DIRTY=1 only for local dry-runs)" >&2
   exit 1
 fi
-make go gateway
+make go gateway updater
+if [[ -n ${RELEASE_SIGNING_PUBLIC_KEY:-} ]]; then
+  normalized_pin=$("$ROOT/scripts/release-public-key-hex.sh" active) || {
+    echo "release public key normalization failed (fail closed)" >&2
+    exit 1
+  }
+  [[ -n $normalized_pin ]] || { echo "release public key normalization produced no pin" >&2; exit 1; }
+fi
+control_pin_line=$("$ROOT/dist/gedefense-control" --release-key-fingerprint 2>/dev/null) || {
+  echo "gedefense-control --release-key-fingerprint failed (fail closed)" >&2
+  exit 1
+}
+updater_pin_line=$("$ROOT/dist/gedefense-updater" --release-key-fingerprint 2>/dev/null) || {
+  echo "gedefense-updater --release-key-fingerprint failed (fail closed)" >&2
+  exit 1
+}
+if [[ -z $control_pin_line || $control_pin_line != "$updater_pin_line" ]]; then
+  echo "release trust pin mismatch between dist/gedefense-control and dist/gedefense-updater (fail closed)" >&2
+  echo "  control: $control_pin_line" >&2
+  echo "  updater: $updater_pin_line" >&2
+  exit 1
+fi
+if [[ -n ${RELEASE_SIGNING_PUBLIC_KEY:-} ]]; then
+  expected_pin_fp=$(printf '%s' "$normalized_pin" | python3 -c 'import hashlib,sys; print(hashlib.sha256(bytes.fromhex(sys.stdin.read().strip())).hexdigest())')
+  actual_active_fp=$(sed -n 's/.* active=\([0-9a-f]\{64\}\).*/\1/p' <<<"$control_pin_line")
+  if [[ $actual_active_fp != "$expected_pin_fp" ]]; then
+    echo "release trust pin does not match RELEASE_SIGNING_PUBLIC_KEY (fail closed)" >&2
+    exit 1
+  fi
+fi
+echo "== release trust pin: $control_pin_line =="
 "$ROOT/scripts/security-audit.sh"
 for binary in gedefense-control gedefense-access; do
   [[ -x "$ROOT/dist/$binary" ]] || { echo "missing built binary: dist/$binary" >&2; exit 1; }
 done
 [[ $("$ROOT/dist/gedefense-control" --version) == "$VERSION" ]]
 [[ $("$ROOT/dist/gedefense-access" --version) == "${VERSION}-access" ]]
+# AP 6 B2: the privileged A/B offline updater worker is part of the signed
+# payload (its exact identity is covered by the payload SHA-256 the installer
+# verifies before extraction).
+[[ $("$ROOT/dist/gedefense-updater" --version) == "gedefense-updater $VERSION" ]]
 for artifact in gedefense-core gedefense-core-musl gedefense-ebpf gedefense-cell-helper; do
   [[ -f "$ROOT/dist/$artifact" ]] || { echo "missing release artifact dist/$artifact - run 'make rust' with the pinned Rust toolchains first (fail closed)" >&2; exit 1; }
 done
@@ -82,8 +140,15 @@ fi
 ldd "$ROOT/dist/gedefense-access" | grep -q 'libargon2.so.1'
 ! ldd "$ROOT/dist/gedefense-access" | grep -q 'not found'
 
+echo "== dist coherence gate (CHAIN-002: no stale 6.3.x/VGT3 binaries next to 6.4.0) =="
+bash "$ROOT/scripts/verify-dist-consistency.sh"
+
 echo "== deterministic source archive =="
-python3 "$ROOT/scripts/pack_release_zip.py" --out-dir "$OUT" --epoch "$EPOCH" --verify-twice
+PACK_DIRTY_ARGS=()
+if [[ $ALLOW_DIRTY -eq 1 ]]; then
+  PACK_DIRTY_ARGS=(--allow-dirty)
+fi
+python3 "$ROOT/scripts/pack_release_zip.py" --out-dir "$OUT" --epoch "$EPOCH" --verify-twice "${PACK_DIRTY_ARGS[@]}"
 SOURCE_NAME="VGT_GeDefense_V6_${VERSION}_Source.zip"
 python3 - "$OUT/$SOURCE_NAME" "$OUT/SOURCE-MANIFEST.sha256" <<'PY'
 import sys, zipfile
@@ -101,15 +166,23 @@ RELEASE_STAGE="$WORK/release-stage"
 mkdir -p "$RELEASE_STAGE"
 install -m 0755 "$ROOT/dist/gedefense-control" "$RELEASE_STAGE/gedefense-control"
 install -m 0755 "$ROOT/dist/gedefense-access" "$RELEASE_STAGE/gedefense-access"
+# FIND-NEW-03: the privileged offline updater worker is a signed release
+# artifact, not only an installer-payload byte blob.
+install -m 0755 "$ROOT/dist/gedefense-updater" "$RELEASE_STAGE/gedefense-updater"
 # F-05 / AP-0: ship the verified static musl build as the signed release core binary.
 install -m 0755 "$ROOT/dist/gedefense-core-musl" "$RELEASE_STAGE/gedefense-core"
 install -m 0755 "$ROOT/dist/gedefense-cell-helper" "$RELEASE_STAGE/gedefense-cell-helper"
 install -m 0644 "$ROOT/dist/gedefense-ebpf" "$RELEASE_STAGE/gedefense-ebpf"
 
+# FIND-NEW-03: the updater worker is part of the signed contract. The manifest
+# must carry the six shipped binaries; the verifier contract additionally
+# requires the SBOM and provenance entries, so the signed artifact map contains
+# 8 entries of which exactly 6 are shipped target artifacts.
 echo "== SBOM + provenance =="
 release_tool sbom --repo "$ROOT" --out "$RELEASE_STAGE/sbom.spdx.json" --epoch "$EPOCH" \
   --artifact "gedefense-control=$RELEASE_STAGE/gedefense-control" \
   --artifact "gedefense-access=$RELEASE_STAGE/gedefense-access" \
+  --artifact "gedefense-updater=$RELEASE_STAGE/gedefense-updater" \
   --artifact "gedefense-core=$RELEASE_STAGE/gedefense-core" \
   --artifact "gedefense-cell-helper=$RELEASE_STAGE/gedefense-cell-helper" \
   --artifact "gedefense-ebpf=$RELEASE_STAGE/gedefense-ebpf" > "$WORK/sbom.json"
@@ -117,6 +190,7 @@ release_tool provenance --repo "$ROOT" --out "$RELEASE_STAGE/build-provenance.js
   --sbom "$RELEASE_STAGE/sbom.spdx.json" --source-manifest "$OUT/SOURCE-MANIFEST.sha256" \
   --artifact "gedefense-control=$RELEASE_STAGE/gedefense-control" \
   --artifact "gedefense-access=$RELEASE_STAGE/gedefense-access" \
+  --artifact "gedefense-updater=$RELEASE_STAGE/gedefense-updater" \
   --artifact "gedefense-core=$RELEASE_STAGE/gedefense-core" \
   --artifact "gedefense-cell-helper=$RELEASE_STAGE/gedefense-cell-helper" \
   --artifact "gedefense-ebpf=$RELEASE_STAGE/gedefense-ebpf" > "$WORK/provenance.json"
@@ -126,21 +200,43 @@ release_tool sign-go-manifest --repo "$ROOT" --artifact-dir "$RELEASE_STAGE" \
   --out "$RELEASE_STAGE/release-manifest.signed.json" --epoch "$EPOCH" > "$WORK/manifest.json"
 TOOLCHAINS_JSON=$(release_tool toolchains --repo "$ROOT")
 release_tool verify-manifest --manifest "$RELEASE_STAGE/release-manifest.signed.json" \
-  --pubkey "$RELEASE_SIGNING_PUBLIC_KEY" --expected-version "$VERSION" \
+  --pubkey "$PUBLIC_KEY_FILE" --expected-version "$VERSION" \
   --toolchains-json "$TOOLCHAINS_JSON" >/dev/null
+MANIFEST_ARTIFACTS=$(python3 - "$RELEASE_STAGE/release-manifest.signed.json" <<'PY'
+import json, sys
+document = json.load(open(sys.argv[1], encoding="utf-8"))
+artifacts = document["envelope"]["artifacts"]
+binaries = sorted([
+    "gedefense-control", "gedefense-access", "gedefense-updater",
+    "gedefense-core", "gedefense-cell-helper", "gedefense-ebpf",
+])
+if sorted(artifacts) != sorted(binaries + ["sbom.spdx.json", "build-provenance.json"]):
+    raise SystemExit("signed manifest artifact map is not the six shipped binaries + SBOM/provenance: " + ", ".join(sorted(artifacts)))
+print(len(binaries))
+PY
+)
+[[ $MANIFEST_ARTIFACTS == 6 ]] || { echo "release manifest must contain exactly 6 shipped binary artifacts, got $MANIFEST_ARTIFACTS" >&2; exit 1; }
 
 echo "== build installer payload =="
 PAYLOAD="$WORK/payload"
 mkdir -p "$PAYLOAD/bin" "$PAYLOAD/rust" "$PAYLOAD/share" "$PAYLOAD/systemd" "$PAYLOAD/tmpfiles" "$PAYLOAD/templates" "$PAYLOAD/scripts" "$PAYLOAD/integration/linux" "$PAYLOAD/integration/nginx"
 install -m 0755 "$ROOT/dist/gedefense-control" "$PAYLOAD/bin/gedefense-control"
 install -m 0755 "$ROOT/dist/gedefense-access" "$PAYLOAD/bin/gedefense-access"
+# AP 6 B2: privileged A/B offline updater worker (installed by the inner
+# installer to /usr/libexec/gedefense/gedefense-updater; units below).
+install -m 0755 "$ROOT/dist/gedefense-updater" "$PAYLOAD/bin/gedefense-updater"
 # POINT 2: the cell helper is shipped prebuilt (like control/access) and its
 # hash is rendered into the installer header by render-installer-header.py.
 install -m 0755 "$ROOT/dist/gedefense-cell-helper" "$PAYLOAD/bin/gedefense-cell-helper"
 install -m 0755 "$ROOT/scripts/apply-chameleon-profile.sh" "$PAYLOAD/scripts/apply-chameleon-profile.sh"
+# AP 2: scoped AIDE canary exclusion helper (signed payload); the installer
+# installs it to /usr/libexec/gedefense and applies it when AIDE is present.
+install -m 0755 "$ROOT/packaging/scripts/gedefense-aide-canary-exclusion" "$PAYLOAD/scripts/gedefense-aide-canary-exclusion"
 cp -a "$ROOT/rust/." "$PAYLOAD/rust/"
 rm -rf "$PAYLOAD/rust/target"
 for f in README.md VALIDATION.md SECURITY.md THIRD-PARTY-LICENSES.md CRYPTOGRAPHY.md TOOLCHAINS.lock; do install -m 0644 "$ROOT/$f" "$PAYLOAD/share/$f"; done
+# AP 6 B2: updater runbook is shipped for the local Documentation= reference.
+install -m 0644 "$ROOT/docs/UPDATER.md" "$PAYLOAD/share/UPDATER.md"
 install -m 0644 "$RELEASE_STAGE/release-manifest.signed.json" "$PAYLOAD/share/release-manifest.signed.json"
 install -m 0644 "$RELEASE_STAGE/sbom.spdx.json" "$PAYLOAD/share/sbom.spdx.json"
 install -m 0644 "$RELEASE_STAGE/build-provenance.json" "$PAYLOAD/share/build-provenance.json"
@@ -172,6 +268,7 @@ ASSETS="$WORK/assets"
 mkdir -p "$ASSETS"
 cp "$RELEASE_STAGE/gedefense-control" "$ASSETS/gedefense-control"
 cp "$RELEASE_STAGE/gedefense-access" "$ASSETS/gedefense-access"
+cp "$RELEASE_STAGE/gedefense-updater" "$ASSETS/gedefense-updater"
 cp "$RELEASE_STAGE/gedefense-core" "$ASSETS/gedefense-core"
 cp "$RELEASE_STAGE/gedefense-cell-helper" "$ASSETS/gedefense-cell-helper"
 cp "$RELEASE_STAGE/gedefense-ebpf" "$ASSETS/gedefense-ebpf"
@@ -188,10 +285,11 @@ release_tool sign-index --repo "$ROOT" --artifacts-dir "$ASSETS" \
   --role "sbom.spdx.json=sbom" --role "build-provenance.json=provenance" \
   --role "release-manifest.signed.json=release-manifest" > "$WORK/index.json"
 release_tool verify-index --index "$ASSETS/release-index.signed.json" \
-  --pubkey "$RELEASE_SIGNING_PUBLIC_KEY" --expected-version "$VERSION" \
+  --pubkey "$PUBLIC_KEY_FILE" --expected-version "$VERSION" \
   --artifact-file "payload.tar.gz=$ASSETS/payload.tar.gz" \
   --artifact-file "gedefense-control=$ASSETS/gedefense-control" \
-  --artifact-file "gedefense-access=$ASSETS/gedefense-access" >/dev/null
+  --artifact-file "gedefense-access=$ASSETS/gedefense-access" \
+  --artifact-file "gedefense-updater=$ASSETS/gedefense-updater" >/dev/null
 
 echo "== render signed installer =="
 HEADER="$WORK/installer-header.sh"
@@ -216,7 +314,7 @@ python3 "$ROOT/scripts/tests/verify_rendered_installer.py" \
   --expected-version "$VERSION" --expected-payload-sha "$PAYLOAD_SHA" >/dev/null
 
 echo "== publish signed artifacts to $OUT =="
-for asset in gedefense-control gedefense-access gedefense-core gedefense-cell-helper gedefense-ebpf \
+for asset in gedefense-control gedefense-access gedefense-updater gedefense-core gedefense-cell-helper gedefense-ebpf \
              sbom.spdx.json build-provenance.json release-manifest.signed.json \
              payload.tar.gz release-index.signed.json; do
   cp "$ASSETS/$asset" "$OUT/$asset"
@@ -225,7 +323,7 @@ done
 ( cd "$OUT" && find . -maxdepth 1 -type f ! -name 'SHA256SUMS' -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS )
 
 echo "== final offline verification (fail closed) =="
-release_tool verify-release --dir "$OUT" --pubkey "$RELEASE_SIGNING_PUBLIC_KEY" \
+release_tool verify-release --dir "$OUT" --pubkey "$PUBLIC_KEY_FILE" \
   --expected-version "$VERSION" --require-manifest --check-manifests-artifacts >/dev/null
 release_tool verify-archive --archive "$OUT/$SOURCE_NAME" >/dev/null
 release_tool verify-archive --archive "$OUT/payload.tar.gz" >/dev/null

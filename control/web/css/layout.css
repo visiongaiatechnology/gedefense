@@ -294,8 +294,8 @@
 }
 
 .brand-mark {
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 54px;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -305,8 +305,8 @@
 }
 
 .brand-logo {
-  width: 52px;
-  height: 52px;
+  width: 58px;
+  height: 54px;
   display: block;
   object-fit: contain;
   filter: drop-shadow(0 0 12px rgba(64, 188, 255, .18));

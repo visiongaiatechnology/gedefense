@@ -1,0 +1,342 @@
+#!/usr/bin/env bash
+# STATUS: DIAMANT VGT SUPREME
+#
+# AP 2 (v6.3.2): scoped AIDE exclusion for the Nemesis canaries.
+#
+# dailyaidecheck.service scans the whole filesystem. Its read on the decoy files
+# below /var/lib/vgt/gedefense/canaries (.aws_credentials, shadow.bak) is a
+# legitimate AIDE read, but the GeDefense deception engine correctly treats
+# every access to a canary as CANARY_SUSPICIOUS_SYSTEM_ACCESS (high severity,
+# FREEZE_EXECUTION). The result is a false positive that freezes the nightly
+# integrity scan again and again.
+#
+# This helper manages exactly one AIDE include file:
+#   <aide_conf.d>/99-vgt-gedefense-canaries
+# with exactly one reviewed rule:
+#   !/var/lib/vgt/gedefense/canaries
+# Only that canary directory is excluded from the AIDE selection. The canary
+# protection itself (control/deception.go: CANARY_SUSPICIOUS_SYSTEM_ACCESS) stays
+# armed for every accessor that is not resolved through this exclusion. No other
+# AIDE configuration file is read, rewritten or removed.
+#
+# Safety contract:
+#   * only acts when the AIDE include directory exists (otherwise logged no-op),
+#   * idempotent: an unchanged managed rule is never rewritten (no duplicates),
+#   * atomic create: exclusive temp file in the same directory plus rename(2),
+#     so a reader never observes a partially written rule file,
+#   * a newly created rule file is root:root 0644,
+#   * refuses symlinked or group/world-writable AIDE configuration directories
+#     and a symlinked managed target instead of following them (TOCTOU hardening),
+#   * refuses to overwrite a foreign file at the managed path,
+#   * --remove deletes only this managed file and only while its exact reviewed
+#     content is present (uninstall path); the AIDE directory is never removed.
+#
+# Usage:
+#   gedefense-aide-canary-exclusion [--apply|--check|--remove]
+#
+# Exit codes:
+#   0  applied / already valid / intentional no-op (AIDE include dir absent)
+#   1  contract violation the operator has to resolve (AIDE present, but the rule
+#      is missing, foreign or has unexpected ownership/mode)
+#   2  usage error or missing root privileges for a write mode (--check is
+#      read-only and works unprivileged)
+#   3  unsafe precondition detected; nothing was changed (warning)
+#
+# Test support (mirrors packaging/scripts/gedefense-provision):
+#   GEDEFENSE_AIDE_ROOT=/tmp/stage   prefix every absolute path
+#   GEDEFENSE_AIDE_SKIP_OWNER=1      skip root:root ownership assertions/chown
+#
+# This helper never contacts the network and needs nothing beyond bash/coreutils.
+
+set -Eeuo pipefail
+umask 0077
+
+readonly PROGRAM=gedefense-aide-canary-exclusion
+ROOT="${GEDEFENSE_AIDE_ROOT:-}"
+ROOT="${ROOT%/}"
+readonly ROOT
+readonly AIDE_DIR="${ROOT}/etc/aide"
+readonly CONF_DIR="${AIDE_DIR}/aide.conf.d"
+readonly TARGET="${CONF_DIR}/99-vgt-gedefense-canaries"
+# AIDE's legacy '!' prefix excludes the following path from the selection. The
+# directory exclusion covers the whole decoy subtree (both canary files).
+readonly EXCLUSION_RULE='!/var/lib/vgt/gedefense/canaries'
+readonly TARGET_MODE='644'
+
+MODE=apply
+SKIP_OWNER="${GEDEFENSE_AIDE_SKIP_OWNER:-0}"
+if [[ -n $ROOT && $(id -u) -ne 0 ]]; then
+  # Staged test root, unprivileged: ownership is compared only where meaningful.
+  SKIP_OWNER=1
+fi
+
+log() { printf '%s: %s\n' "$PROGRAM" "$*"; }
+warn() { printf '%s: WARN: %s\n' "$PROGRAM" "$*" >&2; }
+fail() {
+  printf '%s: FAIL: %s\n' "$PROGRAM" "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: gedefense-aide-canary-exclusion [--apply|--check|--remove]
+
+  --apply    create/repair the managed AIDE canary exclusion (default)
+  --check    validate the managed exclusion without changing anything
+  --remove   remove only the managed exclusion file (uninstall path)
+  -h, --help this help
+
+The helper writes /etc/aide/aide.conf.d/99-vgt-gedefense-canaries with exactly
+one rule (!/var/lib/vgt/gedefense/canaries) and only when that AIDE include
+directory exists. Any other AIDE configuration is never touched.
+USAGE
+}
+
+# 0 = AIDE include directory exists and is safe to use, 1 = absent (no-op),
+# 2 = present but symlinked/insecure (refuse to follow or modify).
+directory_state() {
+  if [[ -L $AIDE_DIR ]]; then
+    warn "AIDE base directory is a symlink; refusing to follow it: $AIDE_DIR"
+    return 2
+  fi
+  if [[ ! -e $CONF_DIR && ! -L $CONF_DIR ]]; then
+    return 1
+  fi
+  if [[ -L $CONF_DIR || ! -d $CONF_DIR ]]; then
+    warn "AIDE include directory is not a real directory: $CONF_DIR"
+    return 2
+  fi
+  local permissions
+  permissions=$(stat -c '%a' -- "$CONF_DIR" 2>/dev/null) || {
+    warn "cannot read the mode of the AIDE include directory: $CONF_DIR"
+    return 2
+  }
+  # No group/world write bits: an unprivileged/group writer could swap the rule
+  # file or the directory between the check and the rename.
+  if (( (8#$permissions & 8#022) != 0 )); then
+    warn "AIDE include directory is group/world-writable (mode $permissions): $CONF_DIR"
+    return 2
+  fi
+  if [[ $SKIP_OWNER != 1 ]]; then
+    local owner
+    owner=$(stat -c '%U' -- "$CONF_DIR" 2>/dev/null) || {
+      warn "cannot read the owner of the AIDE include directory: $CONF_DIR"
+      return 2
+    }
+    if [[ $owner != root ]]; then
+      warn "AIDE include directory is not root-owned ($owner): $CONF_DIR"
+      return 2
+    fi
+  fi
+  return 0
+}
+
+# True only for the exact reviewed rule (one line plus one trailing newline).
+content_is_managed() {
+  [[ -f $TARGET && ! -L $TARGET ]] || return 1
+  local size
+  size=$(stat -c '%s' -- "$TARGET" 2>/dev/null) || return 1
+  [[ $size -eq $(( ${#EXCLUSION_RULE} + 1 )) ]] || return 1
+  [[ $(tr -d '\r\n' < "$TARGET") == "$EXCLUSION_RULE" ]]
+}
+
+target_metadata() {
+  if [[ $SKIP_OWNER == 1 ]]; then
+    stat -c '%a' -- "$TARGET"
+  else
+    stat -c '%U:%G:%a' -- "$TARGET"
+  fi
+}
+
+metadata_is_expected() {
+  local actual
+  actual=$(target_metadata 2>/dev/null) || return 1
+  if [[ $SKIP_OWNER == 1 ]]; then
+    [[ $actual == "$TARGET_MODE" ]]
+  else
+    [[ $actual == "root:root:${TARGET_MODE}" ]]
+  fi
+}
+
+apply_exclusion() {
+  local state=0
+  directory_state || state=$?
+  case $state in
+    1)
+      log "AIDE include directory ${CONF_DIR} does not exist; AIDE canary exclusion is not needed (no-op)."
+      return 0
+      ;;
+    2)
+      warn "AIDE canary exclusion was not created because the AIDE configuration path is not safe (see warning above)."
+      return 3
+      ;;
+  esac
+
+  if [[ -L $TARGET ]]; then
+    warn "managed AIDE path is a symlink and is not followed: $TARGET"
+    return 3
+  fi
+  if [[ -e $TARGET && ! -f $TARGET ]]; then
+    warn "managed AIDE path is not a regular file: $TARGET"
+    return 3
+  fi
+
+  if [[ -f $TARGET ]]; then
+    if ! content_is_managed; then
+      warn "foreign AIDE rule at the managed path is not overwritten: $TARGET"
+      return 3
+    fi
+    if [[ $SKIP_OWNER != 1 ]]; then
+      chown root:root -- "$TARGET" || fail "cannot set root:root ownership on $TARGET"
+    fi
+    chmod "$TARGET_MODE" -- "$TARGET" || fail "cannot set mode $TARGET_MODE on $TARGET"
+    metadata_is_expected || fail "managed AIDE exclusion has unexpected owner/mode: $TARGET"
+    log "AIDE canary exclusion already present and unchanged: $TARGET"
+    return 0
+  fi
+
+  # Atomic create: the temp file lives in the target directory (same file
+  # system), is fully written and fsynced before being renamed over the target.
+  # rename(2) is the crash-atomic step, so no consumer can ever read a partial
+  # rule file. mktemp uses O_EXCL, so a pre-planted symlink is never followed.
+  local temporary
+  temporary=$(mktemp -- "${TARGET}.new.XXXXXXXX") || fail "cannot create a temporary rule file in $CONF_DIR"
+  if ! printf '%s\n' "$EXCLUSION_RULE" >"$temporary"; then
+    rm -f -- "$temporary"
+    fail "cannot write the exclusion rule to $temporary"
+  fi
+  if [[ $SKIP_OWNER != 1 ]]; then
+    if ! chown root:root -- "$temporary"; then
+      rm -f -- "$temporary"
+      fail "cannot set root:root ownership on the temporary rule file"
+    fi
+  fi
+  if ! chmod "$TARGET_MODE" -- "$temporary"; then
+    rm -f -- "$temporary"
+    fail "cannot set mode $TARGET_MODE on the temporary rule file"
+  fi
+  sync -- "$temporary" 2>/dev/null || true
+  if ! mv -fT -- "$temporary" "$TARGET"; then
+    rm -f -- "$temporary"
+    fail "atomic rename into $TARGET failed"
+  fi
+  if ! content_is_managed; then
+    rm -f -- "$TARGET"
+    fail "the written AIDE exclusion does not match the reviewed rule; removed $TARGET"
+  fi
+  if ! metadata_is_expected; then
+    rm -f -- "$TARGET"
+    fail "the written AIDE exclusion has unexpected owner/mode; removed $TARGET"
+  fi
+  if [[ $SKIP_OWNER == 1 ]]; then
+    log "AIDE canary exclusion created atomically: $TARGET (staged root: ownership not asserted, mode $TARGET_MODE, rule: ${EXCLUSION_RULE})"
+  else
+    log "AIDE canary exclusion created atomically: $TARGET (root:root $TARGET_MODE, rule: ${EXCLUSION_RULE})"
+  fi
+  return 0
+}
+
+check_exclusion() {
+  local state=0
+  directory_state || state=$?
+  case $state in
+    1)
+      log "AIDE include directory ${CONF_DIR} does not exist; no AIDE canary exclusion is required (no-op)."
+      return 0
+      ;;
+    2)
+      warn "cannot validate the AIDE canary exclusion because the AIDE configuration path is not safe."
+      return 3
+      ;;
+  esac
+
+  if [[ -L $TARGET || ( -e $TARGET && ! -f $TARGET ) ]]; then
+    warn "managed AIDE path is a symlink or not a regular file: $TARGET"
+    return 3
+  fi
+  if [[ ! -e $TARGET ]]; then
+    warn "AIDE is installed, but the canary exclusion is missing: $TARGET"
+    return 1
+  fi
+  if ! content_is_managed; then
+    warn "AIDE canary exclusion has unexpected content (foreign rule): $TARGET"
+    return 1
+  fi
+  if ! metadata_is_expected; then
+    warn "AIDE canary exclusion has unexpected owner/mode: $TARGET ($(target_metadata 2>/dev/null || echo unavailable))"
+    return 1
+  fi
+  log "AIDE canary exclusion present and correct: $TARGET"
+  return 0
+}
+
+remove_exclusion() {
+  local state=0
+  directory_state || state=$?
+  case $state in
+    1)
+      log "AIDE include directory ${CONF_DIR} does not exist; nothing to remove (no-op)."
+      return 0
+      ;;
+    2)
+      warn "the managed AIDE exclusion was not removed because the AIDE configuration path is not safe."
+      return 3
+      ;;
+  esac
+
+  if [[ -L $TARGET ]]; then
+    warn "managed AIDE path is a symlink and is neither followed nor removed: $TARGET"
+    return 3
+  fi
+  if [[ ! -e $TARGET ]]; then
+    log "AIDE canary exclusion is not installed; nothing to remove."
+    return 0
+  fi
+  if [[ ! -f $TARGET ]]; then
+    warn "managed AIDE path is not a regular file and is not removed: $TARGET"
+    return 3
+  fi
+  if ! content_is_managed; then
+    warn "file at the managed path is not the managed rule and is left untouched: $TARGET"
+    return 3
+  fi
+  rm -f -- "$TARGET" || fail "cannot remove $TARGET"
+  if [[ -e $TARGET || -L $TARGET ]]; then
+    fail "managed AIDE exclusion still exists after removal: $TARGET"
+  fi
+  log "managed AIDE canary exclusion removed: $TARGET (AIDE configuration otherwise untouched)"
+  return 0
+}
+
+main() {
+  while (( $# > 0 )); do
+    case $1 in
+      --apply) MODE=apply ;;
+      --check|--status) MODE=check ;;
+      --remove|--uninstall) MODE=remove ;;
+      -h|--help) usage; return 0 ;;
+      *)
+        usage >&2
+        return 2
+        ;;
+    esac
+    shift
+  done
+  if [[ -n $ROOT && $ROOT != /* ]]; then
+    printf '%s: GEDEFENSE_AIDE_ROOT must be an absolute path: %s\n' "$PROGRAM" "$ROOT" >&2
+    return 2
+  fi
+  # --check is read-only and also valid for an unprivileged audit; every other
+  # mode writes and therefore requires root (or the staged GEDEFENSE_AIDE_ROOT).
+  if [[ -z $ROOT && $(id -u) -ne 0 && $MODE != check ]]; then
+    printf '%s: root privileges are required (or set GEDEFENSE_AIDE_ROOT for a staged test root).\n' "$PROGRAM" >&2
+    return 2
+  fi
+  case $MODE in
+    apply) apply_exclusion ;;
+    check) check_exclusion ;;
+    remove) remove_exclusion ;;
+  esac
+}
+
+main "$@"

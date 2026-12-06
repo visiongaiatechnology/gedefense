@@ -23,6 +23,7 @@
   <link rel="stylesheet" href="/assets/v61/v6.css">
   <link rel="stylesheet" href="/assets/overview-connections.css">
   <link rel="stylesheet" href="/assets/setup-wizard.css">
+  <link rel="stylesheet" href="/assets/css/updates.css">
   <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
@@ -37,7 +38,7 @@
         </div>
         <div class="brand-copy">
           <strong class="brand-title">GeDefense</strong>
-          <small class="brand-sub" data-i18n="brand.sub">LINUX DEFENSE // V6.3</small>
+          <small class="brand-sub" data-i18n="brand.sub">LINUX DEFENSE // V6.4 VASILI</small>
         </div>
       </div>
 
@@ -161,6 +162,10 @@
           <button class="nav-item" type="button" data-view="release">
             <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
             <b data-i18n="nav.release">Beta Release</b>
+          </button>
+          <button class="nav-item" type="button" data-view="updates">
+            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <b data-i18n="nav.updates">Updates</b>
           </button>
           <button class="nav-item" type="button" data-view="settings">
             <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -3528,6 +3533,135 @@
           </article>
         </section>
 
+
+        <!-- 3a. OFFLINE UPDATE UPLOAD (AP 6c-UI) -->
+        <section class="view" data-page="updates" aria-labelledby="updatesHeading" hidden>
+          <div class="view-context-bar">
+            <div>
+              <p class="eyebrow m-0" data-i18n="updates.eyebrow">AP 6 // OFFLINE UPDATE</p>
+              <h2 id="updatesHeading" data-i18n="updates.title">Offline-Update-Upload</h2>
+              <p id="updatesDesc" class="view-context-desc" data-i18n="updates.desc">Signiertes A/B-Bundle auf den Host stagen. Der Upload verlangt einen frischen Critical-Unlock; das signierte Bundle wird erst durch den privilegierten Worker geprüft und niemals in der Oberfläche geöffnet.</p>
+            </div>
+            <div class="view-context-actions">
+              <span id="updatesHealthPill" class="status-pill muted">—</span>
+              <button id="updatesRefreshBtn" class="button button-quiet" type="button" data-i18n="updates.refresh">Status aktualisieren</button>
+            </div>
+          </div>
+
+          <p id="updatesReason" class="v61-reason" role="status" aria-live="polite" hidden></p>
+
+          <div class="updates-layout">
+            <div class="updates-panel">
+              <article class="glass-panel panel-padded" aria-labelledby="updatesUploadHeading">
+                <div class="updates-panel-head">
+                  <div>
+                    <p class="eyebrow" data-i18n="updates.uploadKicker">STAGING</p>
+                    <h3 id="updatesUploadHeading" data-i18n="updates.uploadTitle">Bundle auswählen</h3>
+                  </div>
+                  <span class="updates-muted fs-xs" data-i18n="updates.uploadNote">Name und Größe werden vor dem Upload geprüft; die Autorität bleibt der Server.</span>
+                </div>
+
+                <div id="updatesDropzone" class="updates-dropzone" role="group" aria-labelledby="updatesDropTitle">
+                  <p id="updatesDropTitle" class="updates-dropzone-title" data-i18n="updates.dropTitle">Bundle hier ablegen</p>
+                  <p class="updates-dropzone-file" data-i18n="updates.dropHint">Nur *.tar.gz, *.tgz oder *.vgtupdate · maximal 1 GiB</p>
+                  <button id="updatesChooseFile" class="button button-secondary" type="button" data-i18n="updates.chooseFile">Datei auswählen</button>
+                  <input id="updatesFileInput" type="file" accept=".tar.gz,.tgz,.vgtupdate" hidden>
+                  <p id="updatesFileMeta" class="updates-dropzone-file">—</p>
+                  <p id="updatesFileError" class="updates-file-error" role="alert" hidden></p>
+                </div>
+
+                <div id="updatesProgress" class="updates-progress" role="progressbar" aria-labelledby="updatesProgressText" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+                  <div class="updates-progress-track" aria-hidden="true"><div id="updatesProgressBar" class="updates-progress-bar"></div></div>
+                  <p id="updatesProgressText" class="updates-progress-text" aria-live="polite">0 %</p>
+                </div>
+
+                <div class="updates-actions">
+                  <button id="updatesUploadBtn" class="button button-primary" type="button" disabled data-i18n="updates.uploadBtn">Upload starten</button>
+                  <button id="updatesCancelBtn" class="button button-quiet" type="button" hidden data-i18n="updates.cancelBtn">Upload abbrechen</button>
+                </div>
+                <p class="updates-hint" data-i18n="updates.stepUpHint">Der Upload öffnet den bestehenden Critical-Unlock. Der Step-Up-Proof bleibt flüchtig und erscheint weder in der URL noch im Speicher des Browsers.</p>
+              </article>
+
+              <article id="updatesStagedResult" class="glass-panel panel-padded updates-staged" tabindex="-1" aria-labelledby="updatesStagedHeading" hidden>
+                <div class="updates-panel-head">
+                  <div>
+                    <p class="eyebrow" data-i18n="updates.stagedKicker">STAGED</p>
+                    <h3 id="updatesStagedHeading" data-i18n="updates.stagedTitle">Bundle gestaged</h3>
+                  </div>
+                  <span id="updatesStagedState" class="status-pill active">—</span>
+                </div>
+                <p class="updates-staged-note" data-i18n="updates.stagedNote">Gestaged bedeutet: verifiziert und für den privilegierten Worker bereitgestellt. Das Bundle ist noch nicht angewendet; der Worker prüft Signatur, Checksums, Anti-Rollback und Health erneut und tauscht erst dann den A/B-Slot.</p>
+                <dl class="updates-kv">
+                  <div><dt data-i18n="updates.fieldVersion">Version</dt><dd id="updatesStagedVersion" class="font-mono">—</dd></div>
+                  <div><dt data-i18n="updates.fieldSha256">SHA-256</dt><dd id="updatesStagedSha" class="font-mono">—</dd></div>
+                  <div><dt data-i18n="updates.fieldJob">Job-ID</dt><dd id="updatesStagedJob" class="font-mono">—</dd></div>
+                  <div><dt data-i18n="updates.fieldBundle">Bundle</dt><dd id="updatesStagedBundle">—</dd></div>
+                </dl>
+              </article>
+
+              <article id="updatesJobs" class="updates-jobs" aria-labelledby="updatesJobsHeading">
+                <div class="updates-jobs-head">
+                  <div>
+                    <p class="eyebrow m-0" data-i18n="updates.jobsKicker">STAGED JOBS</p>
+                    <h3 id="updatesJobsHeading" data-i18n="updates.jobsTitle">Staging-Queue</h3>
+                  </div>
+                  <span id="updatesJobsGenerated" class="updates-jobs-generated"></span>
+                </div>
+                <div class="updates-table-wrap">
+                  <table class="updates-table" aria-labelledby="updatesJobsHeading">
+                    <thead>
+                      <tr>
+                        <th scope="col" data-i18n="updates.colStatus">Status</th>
+                        <th scope="col" data-i18n="updates.colBundle">Bundle</th>
+                        <th scope="col" data-i18n="updates.colVersion">Version</th>
+                        <th scope="col" data-i18n="updates.colJob">Job-ID</th>
+                        <th scope="col" data-i18n="updates.colSize">Größe</th>
+                        <th scope="col" data-i18n="updates.colSha">SHA-256</th>
+                        <th scope="col" data-i18n="updates.colAction">Aktion</th>
+                      </tr>
+                    </thead>
+                    <tbody id="updatesJobsBody"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+
+            <div class="updates-rail">
+              <article class="glass-panel panel-padded" aria-labelledby="updatesWindowHeading">
+                <p class="eyebrow" data-i18n="updates.windowKicker">UPDATE WINDOW</p>
+                <h3 id="updatesWindowHeading" data-i18n="updates.windowTitle">Freigabefenster</h3>
+                <dl>
+                  <div class="updates-row"><dt data-i18n="updates.windowState">Zustand</dt><dd id="updatesWindowState" class="updates-window-state">—</dd></div>
+                  <div class="updates-row"><dt data-i18n="updates.windowExpires">Gültig bis</dt><dd id="updatesWindowExpires" class="font-mono fs-xs">—</dd></div>
+                  <div class="updates-row"><dt data-i18n="updates.windowVersion">Version</dt><dd id="updatesWindowVersion" class="font-mono">—</dd></div>
+                  <div class="updates-row"><dt data-i18n="updates.windowOpenedBy">Geöffnet von</dt><dd id="updatesWindowOpenedBy">—</dd></div>
+                  <div class="updates-row"><dt data-i18n="updates.windowReason">Begründung</dt><dd id="updatesWindowReason" class="fs-xs">—</dd></div>
+                </dl>
+              </article>
+
+              <article class="glass-panel panel-padded" aria-labelledby="updatesSlotsHeading">
+                <p class="eyebrow" data-i18n="updates.slotsKicker">A/B SLOTS</p>
+                <h3 id="updatesSlotsHeading" data-i18n="updates.slotsTitle">Release-Slots</h3>
+                <dl>
+                  <div class="updates-row"><dt data-i18n="updates.slotsCurrentLabel">Aktiv</dt><dd id="updatesSlotsCurrent" class="font-mono">—</dd></div>
+                  <div class="updates-row"><dt data-i18n="updates.slotsPreviousLabel">Vorher</dt><dd id="updatesSlotsPrevious" class="font-mono">—</dd></div>
+                  <div class="updates-row"><dt data-i18n="updates.slotsSourceLabel">Quelle</dt><dd id="updatesSlotsSource" class="fs-xs">—</dd></div>
+                </dl>
+              </article>
+
+              <article class="glass-panel panel-padded" aria-labelledby="updatesLastResultHeading">
+                <p class="eyebrow" data-i18n="updates.lastResultKicker">LAST RESULT</p>
+                <h3 id="updatesLastResultHeading" data-i18n="updates.lastResultTitle">Letztes Ergebnis</h3>
+                <dl>
+                  <div class="updates-row"><dt data-i18n="updates.lastResultState">Zustand</dt><dd id="updatesLastResultState">—</dd></div>
+                  <div class="updates-row"><dt data-i18n="updates.lastResultVersion">Version</dt><dd id="updatesLastResultVersion" class="font-mono">—</dd></div>
+                  <div class="updates-row"><dt data-i18n="updates.lastResultAt">Zeitpunkt</dt><dd id="updatesLastResultAt" class="font-mono fs-xs">—</dd></div>
+                </dl>
+                <p class="updates-hint" data-i18n="updates.lastResultHint">Ein fehlendes Ergebnis ist kein Fehler: Der Worker schreibt es erst nach Abschluss einer Verifikations- und Swap-Runde.</p>
+              </article>
+            </div>
+          </div>
+        </section>
 
         <!-- 3b. CMS DEFENSE VIEW -->
         <section class="view" data-page="cms" aria-labelledby="cmsHeading" hidden>

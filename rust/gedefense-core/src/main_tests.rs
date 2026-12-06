@@ -21,6 +21,7 @@ use crate::ebpf_loader::*;
 use crate::ipc::dispatch_lockdown::*;
 use crate::ipc::dispatch_net::*;
 use crate::ipc::dispatch_titan::*;
+use crate::ipc::mac::*;
 use crate::ipc::server::*;
 use crate::poller::*;
 use crate::sysctl_broker::*;

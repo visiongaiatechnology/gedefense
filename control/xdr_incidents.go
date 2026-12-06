@@ -341,6 +341,7 @@ func (e *XDREngine) clearRepeatedFailure(cause string) {
 // had gone. A verification that succeeds is exactly that observation, so it clears the cause it
 // would otherwise have set.
 func (e *XDREngine) verifyForensicArtefacts(ctx context.Context) {
+	maybeRotateStateEvidenceLedger(ctx, e.state, "retention budget reached; sealing the segment before recording stops")
 	if e.logger != nil {
 		// Seal the chain before the budget is reached. A full incident ledger stops recording,
 		// degrades XDR, and that degradation blocks every promotion and pauses the automatic

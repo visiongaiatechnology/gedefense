@@ -1,0 +1,282 @@
+/* STATUS: DIAMANT VGT SUPREME */
+/* AP 6c-UI: offline update surface.
+   Glass is the material language, not the content: the upload form and the
+   operator state rail are glass surfaces, the job table stays an opaque reading
+   plane. No background grids, no decorative particles, no glow stacks. */
+
+.updates-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.95fr);
+  gap: 1rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+
+@media (max-width: 1100px) {
+  .updates-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.updates-panel { min-width: 0; }
+
+.updates-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  margin-bottom: .75rem;
+}
+
+.updates-panel-head h3 { margin: 0; }
+
+.updates-muted { color: var(--muted); }
+
+.updates-hint {
+  margin: .25rem 0 0;
+  font-size: .78rem;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 74ch;
+}
+
+/* ---------------------------------------------------------------- drop zone */
+
+.updates-dropzone {
+  display: grid;
+  gap: .6rem;
+  place-items: center;
+  padding: 1.6rem 1.1rem;
+  text-align: center;
+  border: 1px dashed rgba(102, 239, 255, 0.32);
+  border-radius: var(--radius-md);
+  background: rgba(8, 25, 44, 0.42);
+  transition: border-color .15s ease, background-color .15s ease;
+}
+
+.updates-dropzone.is-dragging {
+  border-color: var(--highlight-cyan);
+  background: rgba(24, 66, 100, 0.5);
+}
+
+.updates-dropzone-title { font-weight: 700; letter-spacing: .01em; }
+
+.updates-dropzone-file {
+  font-size: .8rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.updates-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6rem;
+  margin-top: .9rem;
+}
+
+.updates-file-error {
+  margin: .5rem 0 0;
+  color: var(--red);
+  font-size: .8rem;
+}
+
+/* ---------------------------------------------------------------- progress */
+
+.updates-progress {
+  margin-top: .9rem;
+  padding: .7rem .8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: rgba(5, 17, 32, 0.7);
+}
+
+.updates-progress[hidden] { display: none; }
+
+.updates-progress-track {
+  height: .55rem;
+  border-radius: 999px;
+  background: rgba(110, 139, 158, 0.24);
+  overflow: hidden;
+}
+
+.updates-progress-bar {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--primary-strong), var(--highlight-cyan));
+  transition: width .18s ease;
+}
+
+.updates-progress-text {
+  margin: .45rem 0 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .78rem;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- staged */
+
+.updates-staged {
+  margin-top: 1rem;
+  border-color: rgba(49, 208, 170, 0.34);
+  outline: none;
+}
+
+.updates-staged:focus-visible { outline: 2px solid var(--highlight-cyan); outline-offset: 3px; }
+
+.updates-staged-note {
+  margin: .4rem 0 .8rem;
+  font-size: .8rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.updates-kv {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: .55rem .9rem;
+  margin: 0;
+}
+
+.updates-kv div {
+  min-width: 0;
+  display: grid;
+  gap: .15rem;
+}
+
+.updates-kv dt {
+  font-size: .68rem;
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  color: var(--muted-dark);
+}
+
+.updates-kv dd {
+  margin: 0;
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- rail */
+
+.updates-rail {
+  display: grid;
+  gap: 1rem;
+}
+
+.updates-rail dl { margin: .5rem 0 0; display: grid; gap: .45rem; }
+
+.updates-rail .updates-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.7fr) minmax(0, 1.3fr);
+  gap: .5rem;
+  align-items: baseline;
+  font-size: .8rem;
+}
+
+.updates-rail dt { color: var(--muted-dark); }
+
+.updates-rail dd { margin: 0; overflow-wrap: anywhere; }
+
+.updates-window-state {
+  justify-self: start;
+}
+
+/* ---------------------------------------------------------------- jobs table */
+
+.updates-jobs {
+  margin-top: 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--surface-strong);
+  overflow: hidden;
+}
+
+.updates-jobs-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem 1rem;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: .8rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.updates-jobs-head h3 { margin: 0; }
+
+.updates-jobs-generated {
+  font-size: .72rem;
+  color: var(--muted-dark);
+}
+
+.updates-table-wrap { overflow-x: auto; }
+
+.updates-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 760px;
+  font-size: .8rem;
+}
+
+.updates-table th,
+.updates-table td {
+  padding: .55rem .8rem;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid rgba(76, 201, 255, 0.08);
+  white-space: nowrap;
+}
+
+.updates-table th {
+  font-size: .68rem;
+  text-transform: uppercase;
+  letter-spacing: .09em;
+  color: var(--muted-dark);
+  font-weight: 600;
+}
+
+.updates-table tbody tr:last-child td { border-bottom: 0; }
+
+.updates-cell-bundle { max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
+.updates-cell-job { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; }
+.updates-cell-sha { color: var(--muted); }
+
+.updates-empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 1.4rem 1rem;
+  white-space: normal;
+}
+
+.updates-reject-btn { font-size: .74rem; padding: .3rem .6rem; }
+
+/* ---------------------------------------------------------------- responsive */
+
+@media (max-width: 640px) {
+  .updates-layout { gap: .8rem; }
+  .updates-dropzone { padding: 1.2rem .9rem; }
+  .updates-actions .button { flex: 1 1 100%; }
+  .updates-rail .updates-row { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+}
+
+/* Accessibility: the update surface must be fully usable without blur,
+   gradients or motion, and must keep AA contrast on the composite background. */
+@media (prefers-reduced-transparency: reduce) {
+  .updates-dropzone,
+  .updates-progress,
+  .updates-jobs {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--bg-elevated);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .updates-dropzone,
+  .updates-progress-bar { transition: none; }
+}
+
+@media (forced-colors: active) {
+  .updates-dropzone { border-color: CanvasText; background: Canvas; }
+  .updates-progress-bar { background: Highlight; }
+  .updates-jobs { border-color: CanvasText; background: Canvas; }
+}

@@ -5,15 +5,12 @@ import (
 	"bufio"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"net"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -22,8 +19,7 @@ import (
 )
 
 const (
-	coreProtocol = "VGT3"
-	// maxCoreResponseBytes bounds one authenticated VGT3 response line. V6.2
+	// maxCoreResponseBytes bounds one authenticated VGT4 response line. V6.2
 	// raises the StyX flow batch to 64 records / 16 KiB payload, so the old 4 KiB
 	// line bound would truncate and reject every full burst batch. The value stays
 	// a hard, bounded ceiling for every command family.
@@ -45,71 +41,6 @@ type CoreClient struct {
 	key          []byte
 }
 
-// CorePID returns the kernel-verified peer PID (SO_PEERCRED) of the connected
-// gedefense-core daemon, or 0 before the first successful IPC exchange.
-func (c *CoreClient) CorePID() int {
-	if c == nil {
-		return 0
-	}
-	return int(c.peerPID.Load())
-}
-
-func NewCoreClient(socket, keyPath string, timeout time.Duration) (*CoreClient, error) {
-	key, err := loadCoreIPCKey(keyPath)
-	if err != nil {
-		return nil, fmt.Errorf("core IPC key: %w", err)
-	}
-	client := &CoreClient{socket: socket, key: key}
-	client.timeoutNanos.Store(int64(timeout))
-	return client, nil
-}
-
-func loadCoreIPCKey(path string) ([]byte, error) {
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("core IPC key path must be absolute")
-	}
-	if err := rejectSymlink(path); err != nil {
-		return nil, err
-	}
-	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC|syscall.O_NOFOLLOW, 0)
-	if errors.Is(err, os.ErrNotExist) {
-		// Development and unit-test path. Production installers create the key
-		// beforehand with the strict root:gedefense 0640 shared-secret profile.
-		return loadOrCreateBinaryKey(path)
-	}
-	if err != nil {
-		return nil, err
-	}
-	f := os.NewFile(uintptr(fd), path)
-	if f == nil {
-		_ = syscall.Close(fd)
-		return nil, errors.New("core IPC key descriptor is invalid")
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || !info.Mode().IsRegular() {
-		return nil, errors.New("core IPC key must be a regular file")
-	}
-	mode := info.Mode().Perm()
-	productionProfile := stat.Uid == 0 && mode == 0o640 && (stat.Gid == uint32(os.Getegid()) || os.Geteuid() == 0)
-	localProfile := stat.Uid == uint32(os.Geteuid()) && mode == 0o600
-	if !productionProfile && !localProfile {
-		return nil, fmt.Errorf("core IPC key ownership/mode invalid: uid=%d gid=%d mode=%#o", stat.Uid, stat.Gid, mode)
-	}
-	b, err := io.ReadAll(io.LimitReader(f, 33))
-	if err != nil {
-		return nil, err
-	}
-	if len(b) != 32 {
-		return nil, errors.New("core IPC key must contain exactly 32 bytes")
-	}
-	return append([]byte(nil), b...), nil
-}
-
 func protocolFieldValid(v string) bool {
 	return v != "" && len(v) <= 3072 && !strings.ContainsAny(v, " \t\r\n\x00\x1f")
 }
@@ -120,17 +51,6 @@ func randomNonce() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(raw[:]), nil
-}
-
-func coreMAC(key []byte, fields ...string) string {
-	mac := hmac.New(sha256.New, key)
-	for i, field := range fields {
-		if i > 0 {
-			_, _ = mac.Write([]byte{0x1f})
-		}
-		_, _ = mac.Write([]byte(field))
-	}
-	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // deadline returns the active command deadline.
@@ -157,7 +77,7 @@ func (c *CoreClient) command(parts ...string) (string, error) {
 	}
 	stamp := strconv.FormatInt(time.Now().Unix(), 10)
 	requestFields := append([]string{coreProtocol, stamp, nonce}, parts...)
-	mac := coreMAC(c.key, requestFields...)
+	mac := coreIPCMAC(c.key, requestFields...)
 
 	conn, err := net.DialTimeout("unix", c.socket, c.deadline())
 	if err != nil {
@@ -186,25 +106,47 @@ func (c *CoreClient) command(parts ...string) (string, error) {
 	responseReader := bufio.NewReaderSize(io.LimitReader(conn, maxCoreResponseBytes+1), maxCoreResponseBytes+1)
 	response, err := responseReader.ReadString('\n')
 	if err != nil {
+		// A VGT3 core rejects the VGT4 tag and closes the connection without an
+		// answer. Classify this observable signature honestly instead of surfacing
+		// a bare EOF; the caller never falls back to the legacy verifier.
+		if response == "" && errors.Is(err, io.EOF) {
+			return "", &coreIPCUnansweredError{detail: "the core closed the connection without an authenticated VGT4 response"}
+		}
 		return "", err
 	}
 	return parseCoreResponse(response, nonce, c.key)
 }
 
+// parseCoreResponse authenticates and decodes one VGT4 response line. Parsing is
+// strict and ordered: framing, tag, nonce and MAC width are checked before any
+// cryptographic comparison, and the comparison itself is constant time. A VGT3
+// response tag or tag shape is reported as a protocol mismatch, never verified
+// with the retired SHA-256 scheme.
 func parseCoreResponse(response, nonce string, key []byte) (string, error) {
 	if len(response) > maxCoreResponseBytes || !strings.HasSuffix(response, "\n") {
 		return "", errors.New("core response exceeds protocol limit or is unterminated")
 	}
-	response = strings.TrimSpace(response)
-	fields := strings.Fields(response)
-	if len(fields) != 5 || fields[0] != coreProtocol+"R" || fields[1] != nonce {
+	fields := strings.Fields(strings.TrimSpace(response))
+	if len(fields) != 5 {
+		return "", errors.New("invalid authenticated core response")
+	}
+	if fields[0] != coreProtocol+"R" {
+		if fields[0] == coreProtocolLegacy+"R" {
+			return "", errCoreIPCProtocolMismatch
+		}
+		return "", errors.New("invalid authenticated core response")
+	}
+	if fields[1] != nonce {
 		return "", errors.New("invalid authenticated core response")
 	}
 	status, encoded, gotMAC := fields[2], fields[3], fields[4]
-	wantMAC := coreMAC(key, fields[0], fields[1], status, encoded)
+	if len(gotMAC) != coreIPCMACHexLen {
+		return "", errCoreIPCMACLength
+	}
+	wantMAC := coreIPCMAC(key, fields[0], fields[1], status, encoded)
 	gotBytes, err1 := hex.DecodeString(gotMAC)
 	wantBytes, err2 := hex.DecodeString(wantMAC)
-	if err1 != nil || err2 != nil || !hmac.Equal(gotBytes, wantBytes) {
+	if err1 != nil || err2 != nil || len(gotBytes) != coreIPCMACBytes || !hmac.Equal(gotBytes, wantBytes) {
 		return "", errors.New("core response authentication failed")
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(encoded)
@@ -216,7 +158,7 @@ func parseCoreResponse(response, nonce string, key []byte) (string, error) {
 		if message == "" {
 			message = "request rejected"
 		}
-		return "", fmt.Errorf("core rejected command: %s", message)
+		return "", errors.New("core rejected command: " + message)
 	}
 	return message, nil
 }
@@ -418,7 +360,7 @@ func UserMalwareScan(socketPath, path string, timeout time.Duration) (MalwareSca
 //
 // POINT 3 (docs/POINT3-EGRESS-BEACON.md, ABI-3): the privileged core owns the
 // per-cgroup egress maps; the unprivileged control plane may only reach them
-// through the authenticated VGT3 channel. Everything below is additive. A core
+// through the authenticated VGT4 channel. Everything below is additive. A core
 // that predates the STYX_* command family answers "ERR unknown command"; that
 // maps onto the ErrStyxUnavailable sentinel so the caller can report the sensor
 // as capability-missing instead of treating an old core as an XDR outage.
@@ -533,7 +475,7 @@ func parseCoreStyxFlowEvents(response string) ([]CoreStyxFlowEvent, uint64, erro
 //
 // POINT 1 (docs/POINT1-TITAN-EXEC-GATE.md, ABI-3 §5): the privileged core owns the
 // Titan exec-gate maps; the unprivileged control plane may only reach them through
-// the authenticated VGT3 channel. Everything below is additive. A core that
+// the authenticated VGT4 channel. Everything below is additive. A core that
 // predates the TITAN_EXEC_* command family answers "ERR unknown command"; that maps
 // onto ErrTitanExecUnavailable so the caller reports the capability as missing
 // instead of treating an old core as an XDR outage. The event text wire (§3.3) is

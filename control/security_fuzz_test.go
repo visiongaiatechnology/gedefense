@@ -12,7 +12,7 @@ func FuzzCoreResponseParser(f *testing.F) {
 	nonce := "0123456789abcdef0123456789abcdef"
 	payload := base64.RawURLEncoding.EncodeToString([]byte("empty"))
 	tag := coreProtocol + "R"
-	valid := strings.Join([]string{tag, nonce, "OK", payload, coreMAC(key, tag, nonce, "OK", payload)}, " ") + "\n"
+	valid := strings.Join([]string{tag, nonce, "OK", payload, coreIPCMAC(key, tag, nonce, "OK", payload)}, " ") + "\n"
 	f.Add(valid)
 	f.Add("")
 	f.Add(strings.Repeat("A", maxCoreResponseBytes+1))

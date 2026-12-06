@@ -377,13 +377,95 @@ mod tests {
         fs::remove_dir_all(&root).expect("test cleanup");
     }
 
+    /// True when `path` is outside the executable drop roots that `titan_exec`
+    /// blocks while its LSM link stays pinned (`/tmp`, `/var/tmp`, `/dev/shm`).
+    fn outside_exec_drop_roots(path: &Path) -> bool {
+        const FORBIDDEN: &[&str] = &["/tmp", "/var/tmp", "/dev/shm"];
+        !FORBIDDEN
+            .iter()
+            .any(|base| path == Path::new(base) || path.starts_with(base))
+    }
+
+    /// Candidate staging bases for an executable copy that must stay outside the
+    /// LSM-protected executable drop roots. `titan_exec` keeps `lsm_link=pinned`
+    /// attached across a core stop (e.g. OneClick re-install), so staging a test
+    /// runner under /tmp, /var/tmp or /dev/shm would be rejected with EPERM.
+    ///
+    /// Order: explicit CARGO_TARGET_DIR, then the test binary's nearest ancestor
+    /// that other users may traverse (a 0700 installer WORK dir is skipped; the
+    /// 0755 workdir parent, e.g. `/opt/vgt` or `target/debug`, is picked). The
+    /// staged copy itself lives in a fresh 0711 directory and is cleaned up by
+    /// the caller.
+    fn safe_stage_bases() -> Vec<PathBuf> {
+        let mut bases = Vec::new();
+        if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
+            let dir = PathBuf::from(dir);
+            if dir.is_absolute() && outside_exec_drop_roots(&dir) {
+                bases.push(dir);
+            }
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            for ancestor in exe.ancestors().skip(1) {
+                if ancestor == Path::new("/") || !outside_exec_drop_roots(ancestor) {
+                    continue;
+                }
+                let Ok(metadata) = fs::symlink_metadata(ancestor) else {
+                    continue;
+                };
+                if metadata.is_dir() && metadata.mode() & 0o001 != 0 {
+                    bases.push(ancestor.to_path_buf());
+                }
+            }
+        }
+        bases
+    }
+
+    #[test]
+    fn nobody_stage_bases_are_outside_the_exec_drop_roots() {
+        assert!(!outside_exec_drop_roots(Path::new("/tmp/x")));
+        assert!(!outside_exec_drop_roots(Path::new("/var/tmp")));
+        assert!(!outside_exec_drop_roots(Path::new("/dev/shm/payload")));
+        assert!(outside_exec_drop_roots(Path::new("/opt/vgt")));
+        assert!(outside_exec_drop_roots(Path::new("/home/user/target")));
+        let bases = safe_stage_bases();
+        for base in &bases {
+            assert!(
+                outside_exec_drop_roots(base),
+                "staging base must not be an exec drop root: {}",
+                base.display()
+            );
+        }
+    }
+
+    /// Stages a 0755 copy of the test runner in a fresh 0711 directory outside the
+    /// protected drop roots so uid 65534 can exec it. Returns the staged binary;
+    /// the caller removes its parent directory.
+    fn stage_test_runner_outside_drop_roots(exe: &Path) -> Option<PathBuf> {
+        for base in safe_stage_bases() {
+            let stage_dir = base.join(format!(".gedefense-qtest-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&stage_dir);
+            if fs::create_dir_all(&stage_dir).is_err()
+                || fs::set_permissions(&stage_dir, fs::Permissions::from_mode(0o711)).is_err()
+            {
+                continue;
+            }
+            let staged_bin = stage_dir.join("test-runner");
+            if fs::copy(exe, &staged_bin).is_ok()
+                && fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).is_ok()
+            {
+                return Some(staged_bin);
+            }
+            let _ = fs::remove_dir_all(&stage_dir);
+        }
+        None
+    }
+
     // FIND-035: the source removal is the commit point of the copy fallback.
     // This test runs in an unprivileged child process when the harness is root,
     // because root's CAP_DAC_OVERRIDE would unlink inside a read-only directory
     // and hide the defect.
     #[test]
-    fn copy_quarantine_aborts_when_the_source_cannot_be_removed() {
-        if std::env::var_os("GEDEFENSE_QUARANTINE_READONLY_CHILD").is_some() {
+    fn copy_quarantine_aborts_when_the_source_cannot_be_removed() {        if std::env::var_os("GEDEFENSE_QUARANTINE_READONLY_CHILD").is_some() {
             copy_quarantine_aborts_when_the_source_cannot_be_removed_inner();
             return;
         }
@@ -425,31 +507,22 @@ mod tests {
             let status_res = match run_as_nobody(&exe) {
                 Ok(status) => Ok(status),
                 Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
-                    // When invoked inside an installer's 0700 WORK directory, uid 65534
-                    // cannot traverse parent directories to exec `exe`; stage a transient
-                    // 0755 copy inside a 0711 directory under /tmp or /var/tmp.
-                    let mut result = Err(err);
-                    for base in [PathBuf::from("/tmp"), PathBuf::from("/var/tmp")] {
-                        let stage_dir = base.join(format!("gedefense-qtest-{}", std::process::id()));
-                        let _ = fs::remove_dir_all(&stage_dir);
-                        if fs::create_dir_all(&stage_dir).is_ok()
-                            && fs::set_permissions(&stage_dir, fs::Permissions::from_mode(0o711)).is_ok()
-                        {
-                            let staged_bin = stage_dir.join("test-runner");
-                            if fs::copy(&exe, &staged_bin).is_ok()
-                                && fs::set_permissions(&staged_bin, fs::Permissions::from_mode(0o755)).is_ok()
-                            {
-                                result = run_as_nobody(&staged_bin);
+                    // When invoked inside an installer's 0700 WORK directory (or any
+                    // other directory uid 65534 cannot traverse), stage the runner in
+                    // a fresh 0711 directory outside the LSM-protected drop roots.
+                    // Deliberately NOT under /tmp, /var/tmp or /dev/shm: titan_exec
+                    // keeps `lsm_link=pinned` across a core stop (e.g. OneClick
+                    // re-install) and would reject the exec with EPERM.
+                    match stage_test_runner_outside_drop_roots(&exe) {
+                        Some(staged_bin) => {
+                            let result = run_as_nobody(&staged_bin);
+                            if let Some(stage_dir) = staged_bin.parent() {
+                                let _ = fs::remove_dir_all(stage_dir);
                             }
-                            let _ = fs::remove_dir_all(&stage_dir);
-                            if let Ok(ref st) = result {
-                                if st.success() {
-                                    break;
-                                }
-                            }
+                            result
                         }
+                        None => Err(err),
                     }
-                    result
                 }
                 Err(err) => Err(err),
             };

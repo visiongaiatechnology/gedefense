@@ -24,10 +24,35 @@ type SelfGuardReport struct {
 	Events     uint64     `json:"events"`
 	Drops      uint64     `json:"drops"`
 	SampledAt  *time.Time `json:"sampled_at,omitempty"`
+	// Additive AP 6.4 map-pin restart projection from the core PING suffix. The
+	// fields are diagnostic only; the authoritative pin health stays derived from
+	// the strict SELF_GUARD_STATUS counters.
+	MapPins         string `json:"map_pins,omitempty"`
+	MapPinFresh     uint64 `json:"map_pin_fresh,omitempty"`
+	MapPinAdoptOK   uint64 `json:"map_pin_adopt_ok,omitempty"`
+	MapPinAdoptFail uint64 `json:"map_pin_adopt_fail,omitempty"`
 }
 
-// SelfGuardReport returns the honest read-only AP-0 self-guard state.
+// SelfGuardReport returns the honest read-only AP-0 self-guard state without the
+// additive PING-suffix projection. Callers that have the dashboard core-mode
+// snapshot should use SelfGuardReportWithCoreMode.
 func (e *XDREngine) SelfGuardReport() SelfGuardReport {
+	return e.selfGuardReport("")
+}
+
+// SelfGuardReportWithCoreMode additionally projects the additive core PING
+// map-pins suffix. The suffix is treated strictly as an extra failure signal:
+// malformed suffixes and an explicit map_pins=unavailable/degraded can only
+// downgrade the reported state, never invent "active" from insufficient status.
+// Recovery to active therefore still requires the strict SELF_GUARD_STATUS
+// evidence (pins available, no current missing/replaced evidence, canary healthy)
+// and never deletes the historical self-tamper incidents.
+func (e *XDREngine) SelfGuardReportWithCoreMode(coreMode string) SelfGuardReport {
+	return e.selfGuardReport(coreMode)
+}
+
+// selfGuardReport is the shared projection used by both public entry points.
+func (e *XDREngine) selfGuardReport(coreMode string) SelfGuardReport {
 	report := SelfGuardReport{State: "unavailable", Capability: "unknown"}
 	if e == nil {
 		return report
@@ -75,6 +100,31 @@ func (e *XDREngine) SelfGuardReport() SelfGuardReport {
 		report.Capability = "available"
 		report.State = "active"
 	}
+	projection := parseCoreModeMapPins(coreMode)
+	if projection.Present {
+		report.MapPins = projection.State
+		report.MapPinFresh = projection.Fresh
+		report.MapPinAdoptOK = projection.AdoptOK
+		report.MapPinAdoptFail = projection.AdoptFail
+		// Defensive projection: a malformed or explicitly degraded/unavailable
+		// suffix may only downgrade the state. It can never claim active.
+		switch {
+		case projection.Malformed:
+			report.MapPins = "invalid"
+			report.PinsOK = false
+			report.State = "degraded"
+			report.Reason = "core PING map-pins suffix is malformed"
+		case projection.StateKnown && projection.State == "unavailable":
+			report.BPFFSOK = false
+			report.PinsOK = false
+			report.State = "degraded"
+			report.Reason = "core PING suffix reports map pins unavailable"
+		case projection.StateKnown && projection.State == "degraded":
+			report.PinsOK = false
+			report.State = "degraded"
+			report.Reason = "core PING suffix reports degraded map-pin restart"
+		}
+	}
 	return report
 }
 
@@ -82,7 +132,7 @@ func (e *XDREngine) SelfGuardReport() SelfGuardReport {
 // aggregation across all V6.3.0 antispyware & anti-rootkit planes (AP-0..AP-9).
 func (s *APIServer) antispywareStatus(w http.ResponseWriter, _ *http.Request) {
 	snap := s.state.Snapshot()
-	selfGuard := s.xdr.SelfGuardReport()
+	selfGuard := s.xdr.SelfGuardReportWithCoreMode(snap.CoreMode)
 	execInode := s.xdr.ExecInodeGateReport()
 	bpfGuard := s.xdr.BpfGuardReport()
 	crossView := s.xdr.CrossViewReport()

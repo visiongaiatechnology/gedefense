@@ -23,11 +23,23 @@
 #   gedefense-provision --remove-cis-baseline
 #                                  # remove exactly the managed baseline
 #                                  # files/blocks (unmanaged files are refused)
+#   gedefense-provision --aide-exclusion
+#                                  # apply only the scoped AIDE canary exclusion
+#                                  # (package post-transaction hook entry point);
+#                                  # no secrets/TLS provisioning, no service contact
+#                                  # and no access binary required
+#
+# AP 2 (v6.3.2): the same provisioning contract also manages the scoped AIDE
+# canary exclusion (helper: gedefense-aide-canary-exclusion, installed next to
+# this script). dailyaidecheck.service would otherwise read the Nemesis canary
+# decoys and be frozen by CANARY_SUSPICIOUS_SYSTEM_ACCESS. Only AIDE's file
+# selection is narrowed; the canary access protection itself is unchanged.
 #
 # Test support (used by packaging/tests/install-smoke.sh):
 #   GEDEFENSE_PROVISION_ROOT=/tmp/stage   prefix every absolute path
 #   GEDEFENSE_SKIP_OWNER=1                chown not possible (unprivileged test)
 #   GEDEFENSE_ACCESS_BIN=/path            access binary under test
+#   GEDEFENSE_AIDE_CANARY_HELPER=/path    AIDE exclusion helper override
 #   GEDEFENSE_CONTROL_USER/GROUP, GEDEFENSE_ACCESS_USER/GROUP
 #
 # This helper never starts or enables a service and never contacts the network.
@@ -53,6 +65,10 @@ readonly ACCESS_STATE_PARENT="${ROOT}/var/lib/vgt/gedefense-access"
 readonly ACCESS_STATE_DIR="${ACCESS_STATE_PARENT}/state"
 readonly SCAN_RUN_DIR="${ROOT}/run/gedefense-scan"
 readonly PUBLIC_HOST="${GEDEFENSE_PUBLIC_HOST:-127.0.0.1:9843}"
+# AP 2: the scoped AIDE canary exclusion helper is installed next to this
+# provisioner by the distribution package (fail closed when the sibling is
+# missing, unless a test root overrides it explicitly).
+readonly AIDE_CANARY_HELPER="${GEDEFENSE_AIDE_CANARY_HELPER:-${BASH_SOURCE[0]%/*}/gedefense-aide-canary-exclusion}"
 # Canonical absolute token path as written in gedefense.toml (not prefixed by a
 # staged test root, because the configuration file is not rewritten by tests).
 readonly CANONICAL_TOKEN_PATH="/var/lib/vgt/gedefense-access/dashboard.token"
@@ -64,17 +80,24 @@ readonly ACCESS_GROUP="${GEDEFENSE_ACCESS_GROUP:-gedefense-access}"
 SKIP_OWNER="${GEDEFENSE_SKIP_OWNER:-0}"
 check_only=0
 cis_mode=""
+aide_exclusion_only=0
 while (( $# > 0 )); do
   case "$1" in
     --check) check_only=1 ;;
+    # AP 2: standalone entry point for the package post-transaction hook. It
+    # only manages the scoped AIDE canary exclusion (idempotent, logged no-op
+    # when the distribution ships no /etc/aide/aide.conf.d) and intentionally
+    # does not require the access binary or any service.
+    --aide-exclusion) aide_exclusion_only=1 ;;
     # M5.1 opt-in CIS/Lynis Level-1 userland baseline. Nothing is applied unless
     # the operator passes one of these flags; --remove-cis-baseline removes only
     # files/blocks carrying the managed marker and restores commented UMASK lines.
     --cis-baseline) cis_mode="apply" ;;
     --remove-cis-baseline) cis_mode="remove" ;;
     --help|-h)
-      printf '%s: usage: %s [--check] [--cis-baseline | --remove-cis-baseline]\n' "$PROGRAM" "$PROGRAM"
+      printf '%s: usage: %s [--check] [--aide-exclusion] [--cis-baseline | --remove-cis-baseline]\n' "$PROGRAM" "$PROGRAM"
       printf '  --check                  validate only, change nothing\n'
+      printf '  --aide-exclusion         apply only the scoped AIDE canary exclusion (post-transaction hook path)\n'
       printf '  --cis-baseline           apply the opt-in CIS Level-1 userland baseline (SSHD drop-in, UMASK, banner, module blacklist, audit rules)\n'
       printf '  --remove-cis-baseline    remove exactly the managed baseline files/blocks\n'
       exit 0
@@ -507,6 +530,49 @@ ensure_malware_hash_ownership() {
   fi
 }
 
+# AP 2 (v6.3.2): scoped AIDE canary exclusion.
+#
+# dailyaidecheck.service reads /var/lib/vgt/gedefense/canaries/.aws_credentials
+# and shadow.bak during its nightly scan. That read is a legitimate AIDE read but
+# the deception engine correctly raises CANARY_SUSPICIOUS_SYSTEM_ACCESS (high,
+# FREEZE_EXECUTION) for every canary access, so the scan was frozen repeatedly.
+# The helper manages exactly one AIDE include rule for exactly that directory:
+#   /etc/aide/aide.conf.d/99-vgt-gedefense-canaries -> !/var/lib/vgt/gedefense/canaries
+# It is idempotent, writes atomically (temp file + rename), only touches its own
+# file, refuses symlinked/insecure AIDE paths, and is a logged no-op when the
+# distribution ships no /etc/aide/aide.conf.d. The canary access protection in
+# control/deception.go stays unchanged; only AIDE's file selection is narrowed.
+ensure_aide_canary_exclusion() {
+  local helper=$AIDE_CANARY_HELPER status=0
+  if [[ -L $helper || ( -e $helper && ! -f $helper ) ]]; then
+    if (( check_only )); then
+      problem "AIDE canary exclusion helper is not a regular file: $helper"
+    else
+      fail "AIDE canary exclusion helper is not a regular file: $helper"
+    fi
+    return
+  fi
+  if [[ ! -f $helper ]]; then
+    if (( check_only )); then
+      problem "AIDE canary exclusion helper is missing: $helper"
+    else
+      fail "AIDE canary exclusion helper is missing: $helper"
+    fi
+    return
+  fi
+  if (( check_only )); then
+    GEDEFENSE_AIDE_ROOT="$ROOT" bash "$helper" --check >/dev/null 2>&1 ||
+      problem "AIDE canary exclusion is missing or invalid (repair: $helper --apply)"
+    return
+  fi
+  GEDEFENSE_AIDE_ROOT="$ROOT" bash "$helper" --apply || status=$?
+  case $status in
+    0) ;;
+    3) note "AIDE canary exclusion skipped (unsafe AIDE configuration path; see warning above)" ;;
+    *) fail "AIDE canary exclusion failed (exit $status)" ;;
+  esac
+}
+
 xdr_baseline_valid() {
   local path=$1
   [[ -s $path && ! -L $path ]] || return 1
@@ -603,6 +669,28 @@ if [[ $SKIP_OWNER == 1 ]]; then
   note "ownership changes/assertions are skipped (GEDEFENSE_SKIP_OWNER=1 or unprivileged staged root)"
 fi
 
+# AP 2: package post-transaction hook entry point. The pacman hook calls this
+# after every install/upgrade so the scoped AIDE canary exclusion also reaches
+# already-provisioned hosts without waiting for the next boot. It only runs the
+# idempotent AIDE step: no secrets/TLS provisioning, no service contact and no
+# access binary dependency. A host without /etc/aide/aide.conf.d is a logged
+# no-op; unsafe AIDE paths are skipped with a warning (never fail the package
+# transaction for a host-side hardening hint).
+if (( aide_exclusion_only )); then
+  ensure_aide_canary_exclusion
+  if (( check_only )); then
+    if (( ${#problems[@]} > 0 )); then
+      printf '%s: CHECK FAILED (%d problem(s))\n' "$PROGRAM" "${#problems[@]}" >&2
+      printf '  - %s\n' "${problems[@]}" >&2
+      exit 1
+    fi
+    printf '%s: AIDE canary exclusion check passed (no changes made)\n' "$PROGRAM"
+    exit 0
+  fi
+  printf '%s: AIDE canary exclusion step complete\n' "$PROGRAM"
+  exit 0
+fi
+
 if [[ ! -x $ACCESS_BIN ]]; then
   fail "GeDefense access binary is not installed: $ACCESS_BIN"
 fi
@@ -628,6 +716,9 @@ for directory in \
   "/var/lib/vgt:0755:root:root" \
   "/var/lib/vgt/gedefense:1770:root:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/quarantine:0700:root:${CONTROL_GROUP}" \
+  "/var/lib/vgt/gedefense/updates:0750:root:${CONTROL_GROUP}" \
+  "/var/lib/vgt/gedefense/updates/staged:0770:root:${CONTROL_GROUP}" \
+  "/var/lib/vgt/gedefense/updates/rejected:0770:root:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/quarantine/objects:0700:root:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/canaries:0750:root:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/parser-inputs:0730:${CONTROL_USER}:${CONTROL_GROUP}" \
@@ -658,6 +749,7 @@ ensure_tls_identity
 ensure_xdr_baseline
 ensure_config_ownership
 ensure_malware_hash_ownership
+ensure_aide_canary_exclusion
 
 if (( check_only )); then
   if (( ${#problems[@]} > 0 )); then

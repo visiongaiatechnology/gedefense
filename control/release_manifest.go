@@ -16,22 +16,43 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/updater"
+	"github.com/visiongaiatechnology/gedefense/control/pqc"
 )
 
 const (
 	releaseManifestDomain = "VGT-GEDEFENSE-RELEASE-MANIFEST-V1\n"
-	// Pinned release signing public key (release/gedefense-release-2026-10-25.ed25519.pub,
-	// RELEASE-KEYS.md ed25519:e011a96c7c6ab4f6). Update windows accept only manifests
-	// verified against this pinned release trust anchor, never caller-chosen keys.
-	pinnedReleasePublicKeyHex = "e011a96c7c6ab4f6b0d8c80edcb414c0593d675c2fb65494cffe7f53ac621b6e"
+	// releaseManifestSchemaV1 is the legacy Ed25519-signed release envelope.
+	releaseManifestSchemaV1 = "vgt.gedefense.release.v1"
+	// releaseManifestSchemaV2 is the hybrid ML-DSA-87 + SLH-DSA signed release
+	// envelope. A V2 document always carries the PQC envelope; it is never
+	// accepted on the legacy Ed25519 signature alone.
+	releaseManifestSchemaV2 = "vgt.gedefense.release.v2"
 )
 
-func pinnedReleasePublicKey() (ed25519.PublicKey, error) {
-	raw, err := hex.DecodeString(pinnedReleasePublicKeyHex)
-	if err != nil || len(raw) != ed25519.PublicKeySize {
+// pinnedReleasePublicKeys returns the compile-time pinned release trust anchors
+// from control/internal/updater (active key plus optional rotation overlap key
+// injected synchronously via -ldflags -X during release builds). Update windows
+// never trust caller-chosen keys.
+func pinnedReleasePublicKeys() ([]ed25519.PublicKey, error) {
+	cfg, err := updater.ProductionConfig()
+	if err != nil {
 		return nil, errors.New("pinned release public key is invalid")
 	}
-	return ed25519.PublicKey(raw), nil
+	keys := []ed25519.PublicKey{cfg.PinnedReleasePublicKey}
+	if len(cfg.PinnedReleaseOverlapPublicKey) == ed25519.PublicKeySize {
+		keys = append(keys, cfg.PinnedReleaseOverlapPublicKey)
+	}
+	return keys, nil
+}
+
+func pinnedReleasePublicKey() (ed25519.PublicKey, error) {
+	keys, err := pinnedReleasePublicKeys()
+	if err != nil || len(keys) == 0 {
+		return nil, errors.New("pinned release public key is invalid")
+	}
+	return keys[0], nil
 }
 
 type ReleaseArtifact struct {
@@ -49,10 +70,22 @@ type ReleaseManifestEnvelope struct {
 	Artifacts  map[string]ReleaseArtifact `json:"artifacts"`
 }
 
+// ReleaseManifestPQCSignature is the optional hybrid ML-DSA-87 + SLH-DSA
+// envelope of a V2 release manifest. It is the canonical JSON wrapper defined by
+// control/pqc_rootsign.go; the envelope covers the exact canonical envelope bytes
+// with the pqc.DomainReleaseManifest context.
+type ReleaseManifestPQCSignature struct {
+	Schema         string `json:"schema"`
+	EnvelopeBase64 string `json:"envelope_base64"`
+}
+
 type SignedReleaseManifest struct {
 	Envelope  ReleaseManifestEnvelope `json:"envelope"`
 	Signer    string                  `json:"signer"`
 	Signature string                  `json:"signature"`
+	// PQC is present on hybrid-signed (V2) manifests. Its absence is a legacy V1
+	// manifest, accepted only while the Ed25519 dual-verify window is open.
+	PQC *ReleaseManifestPQCSignature `json:"pqc,omitempty"`
 }
 
 func canonicalReleaseManifest(envelope ReleaseManifestEnvelope) ([]byte, error) {
@@ -181,6 +214,17 @@ func SignReleaseDirectory(dir, privatePath, publicPath, output string) error {
 	if err != nil {
 		return err
 	}
+	// Optional hybrid signature (AP 5 / B2b): when the offline root key pair is
+	// configured, the manifest becomes a V2 document and carries the ML-DSA-87 +
+	// SLH-DSA envelope in addition to the legacy Ed25519 signature. A
+	// half-configured key pair is a hard error, never a silent legacy downgrade.
+	hybridKeys, hybridConfigured, err := rootSigningKeysFromEnv()
+	if err != nil {
+		return err
+	}
+	if hybridConfigured {
+		envelope.Schema = releaseManifestSchemaV2
+	}
 	payload, err := canonicalReleaseManifest(envelope)
 	if err != nil {
 		return err
@@ -188,6 +232,17 @@ func SignReleaseDirectory(dir, privatePath, publicPath, output string) error {
 	signature := ed25519.Sign(privateKey, append([]byte(releaseManifestDomain), payload...))
 	document := SignedReleaseManifest{
 		Envelope: envelope, Signer: fmt.Sprintf("ed25519:%x", publicKey[:8]), Signature: base64.RawURLEncoding.EncodeToString(signature),
+	}
+	if hybridConfigured {
+		wrapperJSON, err := rootSignEnvelopeJSON(pqc.DomainReleaseManifest, payload, hybridKeys)
+		if err != nil {
+			return fmt.Errorf("release manifest PQC signature: %w", err)
+		}
+		var wrapper ReleaseManifestPQCSignature
+		if err := json.Unmarshal(wrapperJSON, &wrapper); err != nil {
+			return fmt.Errorf("release manifest PQC signature encoding: %w", err)
+		}
+		document.PQC = &wrapper
 	}
 	encoded, err := json.MarshalIndent(document, "", "  ")
 	if err != nil {
@@ -238,12 +293,32 @@ func expectedReleaseToolchains() map[string]string {
 	}
 }
 
-func validateReleaseEnvelope(envelope ReleaseManifestEnvelope) error {
-	if envelope.Schema != "vgt.gedefense.release.v1" || envelope.Product != "VGT GeDefense" || envelope.Channel != releaseManifestChannel() {
+var abBundleRequiredArtifacts = []string{
+	"bin/gedefense-control",
+	"bin/gedefense-access",
+	"libexec/gedefense-core",
+	"libexec/gedefense-cell-helper",
+	"lib/gedefense/gedefense-ebpf",
+}
+
+func isABBundleArtifactSet(artifacts map[string]ReleaseArtifact) bool {
+	if len(artifacts) != len(abBundleRequiredArtifacts) {
+		return false
+	}
+	for _, required := range abBundleRequiredArtifacts {
+		if _, ok := artifacts[required]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func validateReleaseEnvelope(envelope ReleaseManifestEnvelope, allowABUpgrade bool) error {
+	if envelope.Schema != releaseManifestSchemaV1 && envelope.Schema != releaseManifestSchemaV2 {
 		return errors.New("unsupported release manifest")
 	}
-	if envelope.Version != version {
-		return errors.New("release manifest version does not match this verifier")
+	if envelope.Product != "VGT GeDefense" {
+		return errors.New("unsupported release manifest")
 	}
 	if envelope.CreatedAt.IsZero() {
 		return errors.New("release manifest timestamp is missing")
@@ -256,6 +331,21 @@ func validateReleaseEnvelope(envelope ReleaseManifestEnvelope) error {
 		if envelope.Toolchains[name] != expected {
 			return fmt.Errorf("release manifest toolchain mismatch: %s", name)
 		}
+	}
+	if allowABUpgrade && isABBundleArtifactSet(envelope.Artifacts) {
+		if _, err := updater.ParseVersion(envelope.Version); err != nil {
+			return errors.New("release manifest version is invalid")
+		}
+		if envelope.Channel != releaseManifestChannelForVersion(envelope.Version) {
+			return errors.New("unsupported release manifest")
+		}
+		return nil
+	}
+	if envelope.Channel != releaseManifestChannel() {
+		return errors.New("unsupported release manifest")
+	}
+	if envelope.Version != version {
+		return errors.New("release manifest version does not match this verifier")
 	}
 	for _, required := range []string{"gedefense-control", "gedefense-core", "gedefense-ebpf", "sbom.spdx.json", "build-provenance.json"} {
 		if _, ok := envelope.Artifacts[required]; !ok {
@@ -270,7 +360,15 @@ func validateReleaseEnvelope(envelope ReleaseManifestEnvelope) error {
 // is supplied, it must be a valid regular key file whose exact bytes match the
 // pinned trust anchor.
 func VerifyPinnedReleaseManifest(manifestPath, publicPath, artifactDir string, pinnedPublicKey ed25519.PublicKey) (SignedReleaseManifest, error) {
-	return verifyReleaseManifestWithKey(manifestPath, publicPath, artifactDir, pinnedPublicKey, true)
+	return VerifyPinnedReleaseManifestKeys(manifestPath, publicPath, artifactDir, []ed25519.PublicKey{pinnedPublicKey})
+}
+
+// VerifyPinnedReleaseManifestKeys verifies manifestPath against one of the
+// compile-time pinned trust anchors (active key + optional rotation overlap
+// key). Both flat staging manifests and canonical 5-artifact A/B bundle
+// manifests are supported for update windows.
+func VerifyPinnedReleaseManifestKeys(manifestPath, publicPath, artifactDir string, pinnedKeys []ed25519.PublicKey) (SignedReleaseManifest, error) {
+	return verifyReleaseManifestWithKeys(manifestPath, publicPath, artifactDir, pinnedKeys, true, true)
 }
 
 func VerifyReleaseManifest(manifestPath, publicPath, artifactDir string) (SignedReleaseManifest, error) {
@@ -278,19 +376,31 @@ func VerifyReleaseManifest(manifestPath, publicPath, artifactDir string) (Signed
 	if err != nil {
 		return SignedReleaseManifest{}, err
 	}
-	return verifyReleaseManifestWithKey(manifestPath, "", artifactDir, ed25519.PublicKey(publicRaw), false)
+	return verifyReleaseManifestWithKeys(manifestPath, "", artifactDir, []ed25519.PublicKey{ed25519.PublicKey(publicRaw)}, false, false)
 }
 
-func verifyReleaseManifestWithKey(manifestPath, publicPath, artifactDir string, publicKey ed25519.PublicKey, requireArtifactDir bool) (SignedReleaseManifest, error) {
-	if len(publicKey) != ed25519.PublicKeySize {
+func verifyReleaseManifestWithKeys(manifestPath, publicPath, artifactDir string, pinnedKeys []ed25519.PublicKey, requireArtifactDir, allowABUpgrade bool) (SignedReleaseManifest, error) {
+	if len(pinnedKeys) == 0 {
 		return SignedReleaseManifest{}, errors.New("pinned release public key is unavailable")
+	}
+	for _, key := range pinnedKeys {
+		if len(key) != ed25519.PublicKeySize {
+			return SignedReleaseManifest{}, errors.New("pinned release public key is unavailable")
+		}
 	}
 	if publicPath != "" {
 		supplied, err := strictPublicReleaseKey(publicPath)
 		if err != nil {
 			return SignedReleaseManifest{}, err
 		}
-		if !ed25519.PublicKey(supplied).Equal(publicKey) {
+		matchedSupplied := false
+		for _, key := range pinnedKeys {
+			if ed25519.PublicKey(supplied).Equal(key) {
+				matchedSupplied = true
+				break
+			}
+		}
+		if !matchedSupplied {
 			return SignedReleaseManifest{}, errors.New("release public key does not match the pinned release trust anchor")
 		}
 	}
@@ -320,20 +430,50 @@ func verifyReleaseManifestWithKey(manifestPath, publicPath, artifactDir string, 
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return SignedReleaseManifest{}, errors.New("release manifest contains trailing data")
 	}
-	if err := validateReleaseEnvelope(document.Envelope); err != nil {
+	if err := validateReleaseEnvelope(document.Envelope, allowABUpgrade); err != nil {
 		return SignedReleaseManifest{}, err
 	}
-	expectedSigner := fmt.Sprintf("ed25519:%x", publicKey[:8])
-	if document.Signer != expectedSigner {
-		return SignedReleaseManifest{}, errors.New("release manifest signer fingerprint mismatch")
+	hybrid := document.PQC != nil
+	if document.Envelope.Schema == releaseManifestSchemaV2 && !hybrid {
+		return SignedReleaseManifest{}, fmt.Errorf("%w: V2 release manifest has no hybrid envelope", ErrRootPQCRequired)
 	}
 	payload, err := canonicalReleaseManifest(document.Envelope)
 	if err != nil {
 		return SignedReleaseManifest{}, err
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(document.Signature)
-	if err != nil || len(signature) != ed25519.SignatureSize || !ed25519.Verify(publicKey, append([]byte(releaseManifestDomain), payload...), signature) {
-		return SignedReleaseManifest{}, errors.New("release manifest signature verification failed")
+	// The hybrid envelope is verified before the legacy signature: a present V2
+	// envelope is either valid or the manifest is refused. It never downgrades to
+	// the Ed25519 path.
+	if hybrid {
+		wrapperJSON, err := json.Marshal(*document.PQC)
+		if err != nil {
+			return SignedReleaseManifest{}, fmt.Errorf("release manifest PQC envelope: %w", err)
+		}
+		if err := verifyRootHybridEnvelopeJSON(pqc.DomainReleaseManifest, payload, wrapperJSON); err != nil {
+			return SignedReleaseManifest{}, fmt.Errorf("release manifest PQC signature: %w", err)
+		}
+	}
+	// Legacy Ed25519 signature: verified only while the dual-verify window is open.
+	// A V2 hybrid manifest remains verifiable after the window closes; a V1
+	// manifest does not (there is no silent fallback).
+	if rootLegacyVerifyEnabled() {
+		var matchedKey ed25519.PublicKey
+		for _, key := range pinnedKeys {
+			expectedSigner := fmt.Sprintf("ed25519:%x", key[:8])
+			if document.Signer == expectedSigner {
+				matchedKey = key
+				break
+			}
+		}
+		if len(matchedKey) == 0 {
+			return SignedReleaseManifest{}, errors.New("release manifest signer fingerprint mismatch")
+		}
+		signature, err := base64.RawURLEncoding.DecodeString(document.Signature)
+		if err != nil || len(signature) != ed25519.SignatureSize || !ed25519.Verify(matchedKey, append([]byte(releaseManifestDomain), payload...), signature) {
+			return SignedReleaseManifest{}, errors.New("release manifest signature verification failed")
+		}
+	} else if !hybrid {
+		return SignedReleaseManifest{}, fmt.Errorf("%w: release manifest has no hybrid envelope", ErrRootLegacyDisabled)
 	}
 	if artifactDir != "" {
 		if err := verifyReleaseArtifacts(document.Envelope, artifactDir); err != nil {
@@ -343,17 +483,41 @@ func verifyReleaseManifestWithKey(manifestPath, publicPath, artifactDir string, 
 	return document, nil
 }
 
+func verifyNoParentSymlinks(root, relSlash string) error {
+	parts := strings.Split(filepath.ToSlash(filepath.Dir(filepath.FromSlash(relSlash))), "/")
+	cur := root
+	for _, part := range parts {
+		if part == "" || part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		info, err := os.Lstat(cur)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("manifest contains a symlinked artifact directory")
+		}
+	}
+	return nil
+}
+
 func verifyReleaseArtifacts(envelope ReleaseManifestEnvelope, artifactDir string) error {
+	abBundle := isABBundleArtifactSet(envelope.Artifacts)
 	names := make([]string, 0, len(envelope.Artifacts))
 	for name := range envelope.Artifacts {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if filepath.Base(name) != name {
+		if abBundle {
+			if err := verifyNoParentSymlinks(artifactDir, name); err != nil {
+				return fmt.Errorf("artifact %s: %w", name, err)
+			}
+		} else if filepath.Base(name) != name {
 			return errors.New("manifest contains an invalid artifact path")
 		}
-		digest, size, err := fileSHA256(filepath.Join(artifactDir, name))
+		digest, size, err := fileSHA256(filepath.Join(artifactDir, filepath.FromSlash(name)))
 		if err != nil {
 			return fmt.Errorf("artifact %s: %w", name, err)
 		}

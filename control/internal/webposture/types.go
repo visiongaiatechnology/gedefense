@@ -32,9 +32,9 @@ type Server struct {
 	QUIC  bool       `json:"quic"`
 	HTTP2 bool       `json:"http2"`
 	// Reachable reports whether a non-loopback listener exists.
-	Reachable bool          `json:"reachable"`
-	Affected  []AdvisoryHit `json:"affected"`
-	Posture   string        `json:"posture"`
+	Reachable      bool          `json:"reachable"`
+	Affected       []AdvisoryHit `json:"affected"`
+	Posture        string        `json:"posture"`
 	fdInaccessible bool
 }
 

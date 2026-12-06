@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const version = "6.3.1-access"
+const version = "6.4.0-access"
 const cookieName = "__Host-vgt_gedefense_session"
 const csrfCookieName = "vgt_gedefense_login_csrf"
 
@@ -282,6 +282,12 @@ func (g *gateway) routes() *http.ServeMux {
 	// The mark is served before authentication because the login page needs it. It is a
 	// static embedded image with no user input in its path, so there is nothing to
 	// validate and nothing it can disclose.
+	// AP 6c: authenticated offline-update upload surface. The upload/reject
+	// routes require a session plus the existing Argon2id step-up proof; the
+	// handler forwards one streamed request to the fixed control-plane path.
+	mux.HandleFunc("POST /gateway/updates/upload", g.updateUpload)
+	mux.HandleFunc("GET /gateway/updates/status", g.updateStatus)
+	mux.HandleFunc("POST /gateway/updates/reject", g.updateReject)
 	mux.HandleFunc("GET /gateway/logo.png", g.logo)
 	mux.HandleFunc("GET /gateway/sirdu.png", g.mascot)
 	mux.HandleFunc("GET /login", g.loginPage)

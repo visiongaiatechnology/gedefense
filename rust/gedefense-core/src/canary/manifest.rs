@@ -122,6 +122,7 @@ impl CanaryBroker {
                         canary_type: canary_type.to_owned(),
                         mode,
                         sha256: digest,
+                        recovered_from_manifest: true,
                     },
                 );
                 loaded += 1;

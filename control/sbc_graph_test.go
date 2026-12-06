@@ -8,6 +8,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,8 @@ func TestSBCDefaultHalfLifeAndClamp(t *testing.T) {
 func TestSBCHalfLifeDecayMath(t *testing.T) {
 	base := sbcTestBaseTime()
 	engine := NewSBCFusionEngine()
-	incident := sbcTestIncident("i-1", "/opt/sbc/entity-bin", "XDR.TEMP_EXEC", "warning", base)
+	executable := sbcTestExecutable(t, "entity-bin")
+	incident := sbcTestIncident("i-1", executable, "XDR.TEMP_EXEC", "warning", base)
 	if context := engine.observeIncident(incident, SBCFamilyProvenance, base); context != nil {
 		t.Fatalf("first observation invented a prior context: %+v", context)
 	}
@@ -64,7 +66,7 @@ func TestSBCHalfLifeDecayMath(t *testing.T) {
 	}
 	// The second observation reads the decayed value *before* adding its own
 	// weight: 1.0 weight decayed by 30 minutes is exactly 0.5.
-	second := sbcTestIncident("i-2", "/opt/sbc/entity-bin", "XDR.THREAT_INTEL_C2", "warning", base.Add(30*time.Minute))
+	second := sbcTestIncident("i-2", executable, "XDR.THREAT_INTEL_C2", "warning", base.Add(30*time.Minute))
 	context := engine.observeIncident(second, SBCFamilyC2, base.Add(30*time.Minute))
 	if context == nil {
 		t.Fatal("second observation lost the prior context")
@@ -119,8 +121,10 @@ func TestSBCCapacityIsBoundedAndEvictionDeterministic(t *testing.T) {
 }
 
 func TestSBCEntityKeyPriority(t *testing.T) {
+	binary := sbcTestExecutable(t, "binary")
+	current := sbcTestExecutable(t, "current")
 	inodeIncident := XDRIncident{
-		ID: "inode", Executable: "/opt/sbc/binary", PID: 42,
+		ID: "inode", Executable: binary, PID: 42,
 		AttackStory: []AttackStoryNode{{Metadata: map[string]string{"sbc_entity": "inode:8:123"}}},
 	}
 	if key := sbcEntityKey(inodeIncident); key != "meta:inode:8:123" {
@@ -129,24 +133,24 @@ func TestSBCEntityKeyPriority(t *testing.T) {
 	// Entity metadata from an earlier correlated finding must not become the
 	// identity of the current one (the producer appends its own node last).
 	priorChainIncident := XDRIncident{
-		ID: "prior-chain", Executable: "/opt/sbc/current", PID: 42,
+		ID: "prior-chain", Executable: current, PID: 42,
 		AttackStory: []AttackStoryNode{
 			{Metadata: map[string]string{"sbc_entity": "inode:8:999"}},
 			{},
 		},
 	}
-	if key, want := sbcEntityKey(priorChainIncident), "exe:"+sbcHashIdentity("/opt/sbc/current"); key != want {
+	if key, want := sbcEntityKey(priorChainIncident), "exe:"+sbcHashIdentity(current); key != want {
 		t.Fatalf("prior chain identity was used: %q, want %q", key, want)
 	}
-	executableIncident := XDRIncident{ID: "exe", Executable: "/opt/sbc/binary", PID: 42}
+	executableIncident := XDRIncident{ID: "exe", Executable: binary, PID: 42}
 	if key := sbcEntityKey(executableIncident); !strings.HasPrefix(key, "exe:") {
 		t.Fatalf("executable path hash priority failed: %q", key)
 	}
-	if got, want := sbcEntityKey(executableIncident), "exe:"+sbcHashIdentity("/opt/sbc/binary"); got != want {
+	if got, want := sbcEntityKey(executableIncident), "exe:"+sbcHashIdentity(binary); got != want {
 		t.Fatalf("executable key is %q, want %q", got, want)
 	}
 	// The kernel's deleted-file marker must not split one binary into two entities.
-	deleted := XDRIncident{ID: "deleted", Executable: "/opt/sbc/binary (deleted)"}
+	deleted := XDRIncident{ID: "deleted", Executable: binary + " (deleted)"}
 	if sbcEntityKey(deleted) != sbcEntityKey(executableIncident) {
 		t.Fatal("deleted-file marker changed the entity identity")
 	}
@@ -177,25 +181,80 @@ func TestSBCEntityKeyPriority(t *testing.T) {
 		t.Fatalf("rule-based anonymous key is %q", key)
 	}
 	// An entity identity never leaks a raw executable path.
-	if strings.Contains(sbcEntityKey(executableIncident), "/opt/sbc/binary") {
+	if strings.Contains(sbcEntityKey(executableIncident), binary) {
 		t.Fatal("entity key contains the raw executable path")
+	}
+}
+
+// TestSBCNormalizeExecutableRejectsPlaceholders is the AP-3 root fix: the
+// kernel/sensor tokens "unknown" and "kernel" and every non-existing value must
+// yield no executable identity, so sbcEntityKey falls through to the process or
+// evidence identity instead of manufacturing a global exe bucket.
+func TestSBCNormalizeExecutableRejectsPlaceholders(t *testing.T) {
+	realPath := sbcTestExecutable(t, "real-binary")
+	missing := filepath.Join(t.TempDir(), "missing-binary")
+	for _, rejected := range []string{
+		"", "   ", "unknown", "UNKNOWN", " kernel ", "kernel", "unknown (deleted)",
+		".", "/", "relative/binary", "bin/tool", "unknown/binary",
+		missing, missing + " (deleted)",
+	} {
+		if got := sbcNormalizeExecutable(rejected); got != "" {
+			t.Fatalf("sbcNormalizeExecutable(%q) = %q, want no identity", rejected, got)
+		}
+	}
+	if got := sbcNormalizeExecutable(realPath); got != realPath {
+		t.Fatalf("real path normalized to %q, want %q", got, realPath)
+	}
+	// Clean, not merely trimmed: the same file reached through path noise is the
+	// same entity, and the deleted marker keeps resolving while the path exists.
+	for _, variant := range []string{" " + realPath + " ", realPath + "//", realPath + "/./", realPath + " (deleted)"} {
+		if got := sbcNormalizeExecutable(variant); got != realPath {
+			t.Fatalf("sbcNormalizeExecutable(%q) = %q, want %q", variant, got, realPath)
+		}
+	}
+	// A directory exists but is not an executable identity candidate; the
+	// normalizer only canonicalizes the path, callers never execute it.
+	if got := sbcNormalizeExecutable(t.TempDir()); got == "" {
+		t.Fatal("an existing absolute directory lost its identity candidate")
+	}
+	// A path beyond PATH_MAX cannot name a file and is noise, never a digest.
+	oversized := "/" + strings.Repeat("a", sbcExecutableMaxBytes)
+	if got := sbcNormalizeExecutable(oversized); got != "" {
+		t.Fatalf("oversized path kept an identity: %d bytes", len(got))
+	}
+}
+
+// TestSBCEntityKeyFallsBackWithoutExecutable pins the documented fallback order
+// when the normalizer rejects the executable: process identity first, then the
+// evidence root, then the anonymous per-incident identity.
+func TestSBCEntityKeyFallsBackWithoutExecutable(t *testing.T) {
+	for _, placeholder := range []string{"unknown", "kernel", "", "relative/binary", filepath.Join(t.TempDir(), "gone")} {
+		if key := sbcEntityKey(XDRIncident{ID: "p", PID: 42, UID: 1000, StartTicks: 7, Executable: placeholder}); key != "proc:42:1000:7" {
+			t.Fatalf("placeholder %q key = %q, want the process fallback", placeholder, key)
+		}
+	}
+	if key := sbcEntityKey(XDRIncident{ID: "p", Executable: "unknown", EvidenceRoot: "chain-digest"}); key != "evid:"+sbcHashIdentity("chain-digest") {
+		t.Fatalf("evidence-root fallback key = %q", key)
 	}
 }
 
 func TestSBCReportIsBoundedAndDeterministicallyOrdered(t *testing.T) {
 	engine := NewSBCFusionEngine()
 	base := sbcTestBaseTime()
+	alpha := sbcTestExecutable(t, "alpha")
+	beta := sbcTestExecutable(t, "beta")
+	gamma := sbcTestExecutable(t, "gamma")
 	add := func(executable, ruleID, severity string, at time.Time) {
 		incident := sbcTestIncident("", executable, ruleID, severity, at)
 		engine.observeIncident(incident, sbcBoundedFamilyForRule(ruleID), at)
 	}
 	// Six observations spread over three entities with distinct weights.
 	for i := 0; i < 3; i++ {
-		add("/opt/sbc/alpha", "XDR.CREDENTIAL_READ_BLOCKED", "critical", base)
+		add(alpha, "XDR.CREDENTIAL_READ_BLOCKED", "critical", base)
 	}
-	add("/opt/sbc/beta", "XDR.TEMP_EXEC", "warning", base)
-	add("/opt/sbc/gamma", "XDR.WORKER_CRASH_STORM", "high", base)
-	add("/opt/sbc/gamma", "XDR.WORKER_CRASH_STORM", "high", base)
+	add(beta, "XDR.TEMP_EXEC", "warning", base)
+	add(gamma, "XDR.WORKER_CRASH_STORM", "high", base)
+	add(gamma, "XDR.WORKER_CRASH_STORM", "high", base)
 
 	report := engine.Report(base, sbcReportTopEntities)
 	if got, want := report.Entities, 3; got != want {
@@ -210,16 +269,17 @@ func TestSBCReportIsBoundedAndDeterministicallyOrdered(t *testing.T) {
 			t.Fatalf("top[%d] score is %v, want %v", i, report.Top[i].DecayedScore, want)
 		}
 	}
-	if report.Top[0].Entity != "exe:"+sbcHashIdentity("/opt/sbc/alpha") {
+	if report.Top[0].Entity != "exe:"+sbcHashIdentity(alpha) {
 		t.Fatalf("top entity is %q", report.Top[0].Entity)
 	}
 	// Family lists are sorted, never map order.
 	multi := NewSBCFusionEngine()
+	multiPath := sbcTestExecutable(t, "multi")
 	for _, ruleID := range []string{"XDR.TEMP_EXEC", "XDR.CREDENTIAL_READ_BLOCKED", "XDR.THREAT_INTEL_C2"} {
-		incident := sbcTestIncident("", "/opt/sbc/multi", ruleID, "warning", base)
+		incident := sbcTestIncident("", multiPath, ruleID, "warning", base)
 		multi.observeIncident(incident, sbcBoundedFamilyForRule(ruleID), base)
 	}
-	context := multi.observeIncident(sbcTestIncident("", "/opt/sbc/multi", "XDR.TEMP_EXEC", "warning", base), SBCFamilyProvenance, base)
+	context := multi.observeIncident(sbcTestIncident("", multiPath, "XDR.TEMP_EXEC", "warning", base), SBCFamilyProvenance, base)
 	if context == nil {
 		t.Fatal("multi-family entity lost its context")
 	}
@@ -257,7 +317,7 @@ func TestSBCReportUnavailableWithoutSeam(t *testing.T) {
 func TestSBCPruneDropsStaleEntities(t *testing.T) {
 	engine := NewSBCFusionEngine()
 	base := sbcTestBaseTime()
-	incident := sbcTestIncident("stale", "/opt/sbc/stale", "XDR.TEMP_EXEC", "warning", base)
+	incident := sbcTestIncident("stale", sbcTestExecutable(t, "stale"), "XDR.TEMP_EXEC", "warning", base)
 	engine.observeIncident(incident, SBCFamilyProvenance, base)
 	key := sbcEntityKey(incident)
 	if _, ok := engine.EntitySnapshot(key, base); !ok {

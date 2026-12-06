@@ -152,6 +152,12 @@ var webAssetAllowlist = map[string]bool{
 	"overview-connections.css": true,
 	"setup-wizard.js":          true,
 	"setup-wizard.css":         true,
+	// AP 6c-UI: offline update upload surface. Own module folder plus its
+	// stylesheet; the contract test keeps this list and the embed tree equal.
+	"updates/updates-api.js":    true,
+	"updates/updates-render.js": true,
+	"updates/updates-view.js":   true,
+	"css/updates.css":           true,
 }
 
 // webAssetNameAllowed validates a request path before any resolution happens. It

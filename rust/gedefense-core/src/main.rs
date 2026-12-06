@@ -4,19 +4,19 @@ use aya::{
         Array as AyaArray, HashMap as AyaHashMap, Map, MapData, MapError, PerCpuArray, RingBuf,
     },
     programs::{
-        tc, CgroupAttachMode, CgroupSkb, CgroupSkbAttachType, Lsm, SchedClassifier, TcAttachType,
-        TracePoint, Xdp, XdpMode,
+        tc, CgroupAttachMode, CgroupSkb, CgroupSkbAttachType, SchedClassifier, TcAttachType,
+        TracePoint,
     },
     Btf, Ebpf,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use gedefense_common::{
     decode_ingress_event, decode_styx_flow_event, decode_titan_exec_event, CellLsmDenyEvent,
-    EgressDropEvent, ExecEvent, ACTION_DROP, CELL_LSM_DENY_ALL_KNOWN,
-    EXEC_COMM_BYTES, NETWORK_ADDRESS_BYTES, NETWORK_FAMILY_V4, NETWORK_FAMILY_V6,
-    STYX_FLOW_EVENT_WIRE_BYTES, STYX_MODE_OFF, TITAN_EXEC_EVENT_WIRE_BYTES,
-    TITAN_EXEC_MODE_OFF, TITAN_EXEC_OFFSETS_ABI, TITAN_EXEC_OFFSETS_MAGIC, TITAN_EXEC_SCOPE_FLAG_JIT_ALLOW,
-    TITAN_EXEC_STATE_ABI, TITAN_EXEC_STATE_MAGIC,
+    EgressDropEvent, ExecEvent, ACTION_DROP, CELL_LSM_DENY_ALL_KNOWN, EXEC_COMM_BYTES,
+    NETWORK_ADDRESS_BYTES, NETWORK_FAMILY_V4, NETWORK_FAMILY_V6, STYX_FLOW_EVENT_WIRE_BYTES,
+    STYX_MODE_OFF, TITAN_EXEC_EVENT_WIRE_BYTES, TITAN_EXEC_MODE_OFF, TITAN_EXEC_OFFSETS_ABI,
+    TITAN_EXEC_OFFSETS_MAGIC, TITAN_EXEC_SCOPE_FLAG_JIT_ALLOW, TITAN_EXEC_STATE_ABI,
+    TITAN_EXEC_STATE_MAGIC,
 };
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
@@ -24,9 +24,9 @@ mod archive_deflate;
 mod archive_gzip;
 mod archive_scan;
 mod archive_tar;
-mod archive_zip;
 #[cfg(test)]
 mod archive_tests;
+mod archive_zip;
 mod btf_offsets;
 mod btf_validate;
 mod canary;
@@ -44,10 +44,13 @@ mod process_control;
 mod process_tree;
 #[cfg(test)]
 mod process_tree_tests;
-mod quarantine;
+// v6.3.2 AP 1: verified system-maintenance ancestry for the ransom response.
 mod credential_guard;
 #[cfg(test)]
 mod credential_guard_tests;
+#[cfg(test)]
+mod process_tree_maintenance_tests;
+mod quarantine;
 mod ransom;
 #[cfg(test)]
 mod ransom_tests;
@@ -59,24 +62,27 @@ mod xdr_kernel;
 // V6.3.0 AP-0/AP-1/AP-2: sensor self-protection, executable-inode trust gate and
 // the attach-time eBPF guard. Each module owns its maps/rings/status; main.rs is
 // only the ABI + dispatch seam.
-mod self_defense;
-mod exec_inode;
 mod bpf_guard;
+mod exec_inode;
+mod self_defense;
 // V6.3.0 AP-3/AP-4/AP-5: cross-view verifier, io_uring/LKM hooks and the
 // persistence/peripheral integrity guard.
 mod cross_view;
 mod kernel_hooks;
 mod persistence;
 // V6.3.0 AP-6: ingress RX flow observer (PCR phase 2) and bounded DNS capture.
-mod styx_ingress;
 mod dns_capture;
+mod styx_ingress;
 // V6.3.0 AP-8/AP-9: opt-in Chameleon install profile and the high-priority
 // security evidence ring / telemetry token buckets.
 mod chameleon;
-mod sec_crit;
 mod ebpf_loader;
+mod sec_crit;
+// V6.4.0 AP 6.4: bpffs link-pin handoff across core restarts (XDP/LSM adopt +
+// BPF_LINK_UPDATE, attach-first-then-release fallback).
 mod ipc;
 mod kernel_core;
+mod link_handoff;
 mod poller;
 mod sysctl_broker;
 use canary::{collect_canary_roots, CanaryBroker};
@@ -115,10 +121,10 @@ pub(crate) use ipc::dispatch_lockdown::{
     LockdownStateLoad, UeventPolicy,
 };
 pub(crate) use ipc::dispatch_quarantine::{open_componentwise, open_componentwise_from};
-pub(crate) use kernel_core::{KernelCore, TitanExecGate};
 use ipc::server::{
     bind_secure_runtime_socket, handle_connection, load_auth_key, load_secret_key, ReplayGuard,
 };
+pub(crate) use kernel_core::{KernelCore, TitanExecGate};
 use sysctl_broker::reassert_persisted_hardening;
 
 fn arg(name: &str, default: &str) -> String {
@@ -274,7 +280,7 @@ fn main() -> Result<(), BoxError> {
         Arc::clone(&malware_inode_lock),
         &on_write_roots,
     )
-        .map_err(|error| std::io::Error::other(format!("on-write sensor: {error}")))?;
+    .map_err(|error| std::io::Error::other(format!("on-write sensor: {error}")))?;
     eprintln!("GeDefense core startup phase=canary-broker");
     // The unprivileged control plane cannot create decoys outside its sandbox
     // (ProtectSystem=strict, PrivateTmp) and cannot observe host file accesses.
@@ -328,7 +334,9 @@ fn main() -> Result<(), BoxError> {
                         // F-HOTFIX-1: an accept() error (EMFILE/ENFILE/ECONNABORTED)
                         // must not abort the privileged core. Back off briefly and keep
                         // the enforcement daemon and its IPC response channel online.
-                        eprintln!("GeDefense user scan IPC accept error (core stays online): {error}");
+                        eprintln!(
+                            "GeDefense user scan IPC accept error (core stays online): {error}"
+                        );
                         std::thread::sleep(std::time::Duration::from_millis(200));
                     }
                 }
@@ -347,10 +355,15 @@ fn main() -> Result<(), BoxError> {
     let listener = bind_secure_runtime_socket(Path::new(&socket), control_gid, 0o660)
         .map_err(|error| std::io::Error::other(format!("IPC socket hardening: {error}")))?;
     eprintln!("GeDefense core startup phase=xdp-load interface={iface}");
-    let mut core = KernelCore::load(&object, &iface, require_cell_lsm, &lockdown_state_path, &bpf_pin_root, &chameleon_manifest)
-        .map_err(|error| {
-            std::io::Error::other(format!("kernel data-plane load/attach: {error}"))
-        })?;
+    let mut core = KernelCore::load(
+        &object,
+        &iface,
+        require_cell_lsm,
+        &lockdown_state_path,
+        &bpf_pin_root,
+        &chameleon_manifest,
+    )
+    .map_err(|error| std::io::Error::other(format!("kernel data-plane load/attach: {error}")))?;
     // V6.3.0 AP-0: the canary broker already owns a fanotify instance per
     // registered decoy; the self-test uses it to prove the sensor chain is live.
     core.self_defense.attach_canary(canary.clone());
@@ -365,7 +378,7 @@ fn main() -> Result<(), BoxError> {
     }
     let mut replay = ReplayGuard::new();
     eprintln!(
-        "GeDefense Rust core online: interface={iface} ingress={} cgroup_egress=attached cell_lsm={} titan_exec={} titan_exec_attached={} on_access={} user_scan=peercred-jail canary=fanotify-jail authenticated_ipc=VGT3 socket={socket} lockdown={}",
+        "GeDefense Rust core online: interface={iface} ingress={} cgroup_egress=attached cell_lsm={} titan_exec={} titan_exec_attached={} on_access={} user_scan=peercred-jail canary=fanotify-jail authenticated_ipc=VGT4 socket={socket} lockdown={}",
         core.mode,
         if core.cell_lsm_attached { "attached" } else { "optional-unavailable" },
         core.titan_exec.state_text(),

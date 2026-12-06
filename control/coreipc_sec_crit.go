@@ -132,7 +132,7 @@ type CoreSecCritEvent struct {
 	Extra      string
 }
 
-// mapSecCritCommandError narrows a rejected VGT3 command to the capability
+// mapSecCritCommandError narrows a rejected VGT4 command to the capability
 // sentinel: "unknown command"/"unsupported command" means the privileged core
 // predates the SEC_CRIT_* family (a capability fact), every other error is a
 // real transport/command failure and stays distinguishable.

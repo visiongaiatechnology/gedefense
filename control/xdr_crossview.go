@@ -21,7 +21,9 @@ import (
 //	HIDDEN_PROCESS                     -> XDR.HIDDEN_PROCESS (high)
 //	LKM_HIDDEN                         -> XDR.LKM_HIDDEN (high)
 //	FTRACE_HOOK                        -> XDR.FTRACE_HOOK_ANOMALY (high)
-//	LIBRARY_MISMATCH                   -> XDR.LIBRARY_CROSSVIEW (high)
+//	LIBRARY_MISMATCH                   -> XDR.LIBRARY_CROSSVIEW (high); a
+//	                                      "(deleted)" mapping is a warning-level
+//	                                      maintenance hint with its own cooldown
 //	PIN_MISMATCH                       -> XDR.BPF_PIN_TAMPER (critical)
 //	RAW_TAP_FILTER                     -> tolerated policy, escalated only for a
 //	                                      writable/deleted executable
@@ -344,16 +346,32 @@ func (e *XDREngine) recordCrossViewContradiction(event CoreCrossViewEvent, now t
 			score = 140
 		}
 	}
-	if event.DetailCode == CrossViewDetailNameHeuristic {
+	// Detail codes are kind-specific: code 2 is the name-view heuristic inside the
+	// map-name domain but the "(deleted) mapping" class of a library mismatch.
+	// Conflating them downgraded one class with the policy of the other, so the
+	// heuristic downgrade is scoped to its domain.
+	if event.Domain == CrossViewDomainMapNameView && event.DetailCode == CrossViewDetailNameHeuristic {
 		// A name hit alone is heuristic evidence, not a proven gap.
 		severity = "warning"
 		score = 60
+	}
+	maintenanceHint := crossViewLibraryDeleted(event)
+	if maintenanceHint {
+		// A mapping the kernel already marks deleted is the expected state after a
+		// package upgrade or a library rotation. It is reported once per
+		// (process, mapping) cooldown as a maintenance hint instead of flooding the
+		// incident stream as a fresh foreign-library contradiction.
+		severity = "warning"
+		score = 70
 	}
 	path := crossViewProcessPath(uint32(event.PID))
 	summary := fmt.Sprintf(
 		"Cross-view contradiction: domain=%s kind=%s severity=%s pid=%d uid=%d dev=%d ino=%d detail=%d comm=%s exec_path=%s",
 		CrossViewDomainName(event.Domain), CrossViewKindName(event.Kind), severity,
 		event.PID, event.UID, event.Dev, event.Ino, event.DetailCode, event.Comm, path)
+	if maintenanceHint {
+		summary += " (deleted library mapping: typical after a package upgrade or library rotation; maintenance hint, observe-only)"
+	}
 	summary = crossViewBounded(summary, crossViewReportReasonBytes*2)
 	evidenceErr := e.state.RecordEvidence(EvidenceRecord{
 		Severity: severity, Kind: eventKind, Source: "kernel",
@@ -361,8 +379,34 @@ func (e *XDREngine) recordCrossViewContradiction(event CoreCrossViewEvent, now t
 		Target:  crossViewTarget(event), Time: now,
 	})
 	outcome := "observed only; the cross-view verifier is observe-only and no active response was derived"
+	if maintenanceHint {
+		outcome = "observed only; a deleted system library mapping after an installation change is a maintenance hint (one incident per process, mapping and cooldown) - no active response and no kill path is derived"
+	}
 	if evidenceErr != nil {
 		outcome = "observed only; mandatory evidence commit failed, incident recorded without response: " + evidenceErr.Error()
+	}
+	metadata := map[string]string{
+		"domain":       CrossViewDomainName(event.Domain),
+		"kind":         CrossViewKindName(event.Kind),
+		"detail_code":  strconv.FormatUint(uint64(event.DetailCode), 10),
+		"pid":          strconv.Itoa(event.PID),
+		"uid":          strconv.FormatUint(uint64(event.UID), 10),
+		"dev":          strconv.FormatUint(uint64(event.Dev), 10),
+		"ino":          strconv.FormatUint(event.Ino, 10),
+		"ts_ns":        strconv.FormatUint(event.TsNS, 10),
+		"comm":         event.Comm,
+		"exec_path":    path,
+		"observe_only": "true",
+	}
+	if event.Kind == CrossViewKindLibraryMismatch {
+		// The maintenance class is metadata, not a second rule: both classes keep
+		// the documented XDR.LIBRARY_CROSSVIEW rule id and category set.
+		switch event.DetailCode {
+		case CrossViewDetailLibDeleted:
+			metadata["library_class"] = "deleted"
+		case CrossViewDetailLibForeign:
+			metadata["library_class"] = "foreign"
+		}
 	}
 	node := AttackStoryNode{
 		NodeID:     fmt.Sprintf("crossview-%d-%d", event.PID, now.UnixNano()),
@@ -376,19 +420,7 @@ func (e *XDREngine) recordCrossViewContradiction(event CoreCrossViewEvent, now t
 		Confidence: 90,
 		CausalEdge: EdgeRootCause,
 		EventUUID:  randomID(),
-		Metadata: map[string]string{
-			"domain":       CrossViewDomainName(event.Domain),
-			"kind":         CrossViewKindName(event.Kind),
-			"detail_code":  strconv.FormatUint(uint64(event.DetailCode), 10),
-			"pid":          strconv.Itoa(event.PID),
-			"uid":          strconv.FormatUint(uint64(event.UID), 10),
-			"dev":          strconv.FormatUint(uint64(event.Dev), 10),
-			"ino":          strconv.FormatUint(event.Ino, 10),
-			"ts_ns":        strconv.FormatUint(event.TsNS, 10),
-			"comm":         event.Comm,
-			"exec_path":    path,
-			"observe_only": "true",
-		},
+		Metadata:   metadata,
 	}
 	if event.Kind == CrossViewKindLKMHidden {
 		// Module records carry the raw kernel taint word in `dev` (documented

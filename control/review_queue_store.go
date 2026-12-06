@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -19,13 +20,28 @@ import (
 )
 
 type reviewQueueHMACEnvelope struct {
-	Schema   string `json:"schema"`
-	Sequence uint64 `json:"sequence"`
-	Payload  string `json:"payload"`
-	MAC      string `json:"mac"`
+	Schema       string `json:"schema"`
+	Sequence     uint64 `json:"sequence"`
+	Payload      string `json:"payload"`
+	MAC          string `json:"mac"`
+	MACVersion   int    `json:"mac_version,omitempty"`
+	MACAlgorithm string `json:"mac_algorithm,omitempty"`
 }
 
-var reviewQueueHMACDomain = []byte(reviewQueueHMACDomainString)
+const (
+	// reviewQueueHMACSchemaV2 is the V2 (HMAC-SHA-512) store envelope schema.
+	reviewQueueHMACSchemaV2 = "vgt-gedefense-review-queue-hmac-v2"
+	// reviewQueueHMACMACVersionV2 is the V2 MAC version marker.
+	reviewQueueHMACMACVersionV2 = 2
+	// reviewQueueHMACMACAlgorithmV2 is the V2 MAC wire token.
+	reviewQueueHMACMACAlgorithmV2 = "hmac-sha-512"
+)
+
+var (
+	reviewQueueHMACDomain = []byte(reviewQueueHMACDomainString)
+	// reviewQueueHMACDomainV2 is the versioned V2 MAC domain.
+	reviewQueueHMACDomainV2 = []byte("VGT-GEDEFENSE-REVIEW-QUEUE-HMAC-V2\x00")
+)
 
 // bindReviewQueue binds the queue to its store and loads the persisted entries.
 func (q *ReviewQueue) bindReviewQueue(binding reviewQueueBinding) error {
@@ -208,15 +224,20 @@ func reviewQueueSealHMAC(key []byte, sequence uint64, payload []byte) ([]byte, e
 	if len(key) != permitStoreKeyBytes {
 		return nil, errors.New("review queue HMAC key is invalid")
 	}
-	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write(reviewQueueHMACDomain)
+	// New flushes are always written with the V2 HMAC (HMAC-SHA-512). The legacy
+	// HMAC-SHA-256 verifier exists only for read-only V1 envelopes; the migration
+	// happens on the next flush, there is no batch rewrite.
+	mac := hmac.New(sha512.New, key)
+	_, _ = mac.Write(reviewQueueHMACDomainV2)
 	_, _ = mac.Write(sequenceBytes(sequence))
 	_, _ = mac.Write(payload)
 	envelope := reviewQueueHMACEnvelope{
-		Schema:   reviewQueueHMACSchema,
-		Sequence: sequence,
-		Payload:  base64.RawURLEncoding.EncodeToString(payload),
-		MAC:      hex.EncodeToString(mac.Sum(nil)),
+		Schema:       reviewQueueHMACSchemaV2,
+		Sequence:     sequence,
+		Payload:      base64.RawURLEncoding.EncodeToString(payload),
+		MAC:          hex.EncodeToString(mac.Sum(nil)),
+		MACVersion:   reviewQueueHMACMACVersionV2,
+		MACAlgorithm: reviewQueueHMACMACAlgorithmV2,
 	}
 	return json.Marshal(envelope)
 }
@@ -233,23 +254,46 @@ func reviewQueueOpenHMAC(key []byte, data []byte) ([]byte, error) {
 	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return nil, errors.New("review queue envelope contains trailing data")
 	}
-	if envelope.Schema != reviewQueueHMACSchema {
-		return nil, errors.New("review queue envelope schema is invalid")
-	}
 	payload, err := base64.RawURLEncoding.DecodeString(envelope.Payload)
 	if err != nil {
 		return nil, errors.New("review queue payload encoding is invalid")
 	}
-	supplied, err := hex.DecodeString(envelope.MAC)
-	if err != nil || len(supplied) != sha256.Size || len(key) != permitStoreKeyBytes {
+	if len(key) != permitStoreKeyBytes {
 		return nil, errors.New("review queue MAC is malformed")
 	}
-	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write(reviewQueueHMACDomain)
-	_, _ = mac.Write(sequenceBytes(envelope.Sequence))
-	_, _ = mac.Write(payload)
-	if !hmac.Equal(supplied, mac.Sum(nil)) {
-		return nil, errors.New("review queue authentication failed")
+	supplied, err := hex.DecodeString(envelope.MAC)
+	if err != nil {
+		return nil, errors.New("review queue MAC is malformed")
+	}
+	switch envelope.Schema {
+	case reviewQueueHMACSchemaV2:
+		if envelope.MACVersion != reviewQueueHMACMACVersionV2 || envelope.MACAlgorithm != reviewQueueHMACMACAlgorithmV2 || len(supplied) != sha512.Size {
+			return nil, errors.New("review queue MAC version binding mismatch")
+		}
+		mac := hmac.New(sha512.New, key)
+		_, _ = mac.Write(reviewQueueHMACDomainV2)
+		_, _ = mac.Write(sequenceBytes(envelope.Sequence))
+		_, _ = mac.Write(payload)
+		if !hmac.Equal(supplied, mac.Sum(nil)) {
+			return nil, errors.New("review queue authentication failed")
+		}
+	case reviewQueueHMACSchema:
+		// Read-only legacy window.
+		if !macLegacyVerifyEnabled() {
+			return nil, ErrMACLegacyVerifyDisabled
+		}
+		if envelope.MACVersion != 0 || envelope.MACAlgorithm != "" || len(supplied) != sha256.Size {
+			return nil, errors.New("review queue MAC version binding mismatch")
+		}
+		mac := hmac.New(sha256.New, key)
+		_, _ = mac.Write(reviewQueueHMACDomain)
+		_, _ = mac.Write(sequenceBytes(envelope.Sequence))
+		_, _ = mac.Write(payload)
+		if !hmac.Equal(supplied, mac.Sum(nil)) {
+			return nil, errors.New("review queue authentication failed")
+		}
+	default:
+		return nil, errors.New("review queue envelope schema is invalid")
 	}
 	return payload, nil
 }

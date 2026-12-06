@@ -20,6 +20,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/pqc"
 )
 
 // parseTUFManifestEnvelope strictly decodes one envelope and proves that the
@@ -199,8 +201,27 @@ func verifyTUFManifestEnvelope(raw []byte, trust *TUFTrustSet, options TUFVerify
 		return nil, err
 	}
 	signed := envelope.Signed
-	if signed.Schema != tufEnvelopeSchema {
+	if signed.Schema != tufEnvelopeSchema && signed.Schema != tufEnvelopeSchemaV2 {
 		return nil, newTUFError(TUFReasonSchema, "TUF manifest envelope schema rejected")
+	}
+	// AP 5 / B2b: the hybrid ML-DSA-87 + SLH-DSA root signature is an additional
+	// mandatory layer when present, and becomes mandatory itself once the legacy
+	// Ed25519 dual-verify window closes. The 2-of-3 Ed25519 role threshold below
+	// stays in force in both cases; it is not replaced by the hybrid signature.
+	hybridRoot := envelope.PQC != nil
+	if signed.Schema == tufEnvelopeSchemaV2 && !hybridRoot {
+		return nil, newTUFError(TUFReasonPQCRequired, "V2 TUF envelope has no hybrid root signature")
+	}
+	if hybridRoot {
+		wrapperJSON, marshalErr := json.Marshal(*envelope.PQC)
+		if marshalErr != nil {
+			return nil, newTUFError(TUFReasonSchema, "hybrid root signature could not be re-encoded")
+		}
+		if verifyErr := verifyRootHybridEnvelopeJSON(pqc.DomainTUFRoot, signedBytes, wrapperJSON); verifyErr != nil {
+			return nil, newTUFError(TUFReasonPQCRequired, "hybrid root signature verification failed")
+		}
+	} else if !rootLegacyVerifyEnabled() {
+		return nil, newTUFError(TUFReasonPQCRequired, "TUF envelope has no hybrid root signature and the legacy Ed25519 window is closed")
 	}
 	if signed.Epoch == 0 {
 		return nil, newTUFError(TUFReasonSchema, "TUF manifest epoch must be strictly positive")

@@ -7,7 +7,7 @@ package main
 // The kernel half observes `io_uring` ring creation/registration/submission,
 // module loads (tracepoint + pre-stealth kprobes) and the BTF-optional
 // `uring_override_creds`/`uring_sqpoll`/`uring_cmd` LSM hooks; this file frames
-// and validates the VGT3 records. It is a strict transport: every answer is
+// and validates the VGT4 records. It is a strict transport: every answer is
 // parsed all-or-nothing with bounded counters, bounded payloads and a closed
 // kind/action set, and a core that predates the family answers "unknown
 // command", which maps onto ErrKernelHooksUnavailable (a capability fact, not an

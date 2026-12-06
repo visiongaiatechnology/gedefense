@@ -90,7 +90,11 @@ func TestReviewQueueRoundTripDedupeAndTTL(t *testing.T) {
 	}
 
 	reviewQueueFlush(t, queue, now)
-	reloaded := bindTestReviewQueue(t, dir)
+	// The reload must use the same test clock: bindReviewQueue prunes expired
+	// entries against the queue clock, so a reload on the real wall clock turns
+	// this fixed-date fixture into a time bomb (it expired the 2026-11-24
+	// fixture once the real date passed the 7-day TTL).
+	reloaded := bindTestReviewQueue(t, dir, func() time.Time { return now })
 	report = reloaded.Report()
 	if report.Entries != 2 || report.Bytes <= 0 {
 		t.Fatalf("review queue round-trip lost entries: %+v", report)
@@ -105,7 +109,7 @@ func TestReviewQueueRoundTripDedupeAndTTL(t *testing.T) {
 	if expired != 2 || !flushed {
 		t.Fatalf("expected both entries to expire and flush, got expired=%d flushed=%t", expired, flushed)
 	}
-	again := bindTestReviewQueue(t, dir)
+	again := bindTestReviewQueue(t, dir, func() time.Time { return now.Add(reviewQueueDefaultTTL + time.Hour) })
 	if report := again.Report(); report.Entries != 0 {
 		t.Fatalf("expired review entries were restored: %+v", report)
 	}

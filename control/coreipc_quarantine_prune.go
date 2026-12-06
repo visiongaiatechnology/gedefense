@@ -3,7 +3,7 @@ package main
 
 // V6.3.0 AP-7: authenticated QUARANTINE_PRUNE IPC command.
 //
-// Wire contract (append-only VGT3 command surface):
+// Wire contract (append-only VGT4 command surface):
 //   QUARANTINE_PRUNE <object_id> <protocol_identity_token> -> "pruned"
 //
 // The identity token is the existing v1:... encoding validated by

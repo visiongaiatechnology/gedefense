@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# VGT GeDefense 6.3.1 source-self-contained one-click bootstrap installer
+# VGT GeDefense 6.4.0 source-self-contained one-click bootstrap installer
 set -Eeuo pipefail
 umask 0077
 
-readonly PRODUCT_VERSION="6.3.1"
+readonly PRODUCT_VERSION="6.4.0"
 readonly PAYLOAD_SHA256="__SOURCE_PAYLOAD_SHA256__"
 readonly GO_VERSION="1.27.4"
 readonly GO_LINUX_AMD64_SHA256="7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
@@ -36,14 +36,14 @@ trap cleanup EXIT
 
 usage(){
   cat <<'USAGE'
-VGT GeDefense 6.3.1 One-Click Installer
+VGT GeDefense 6.4.0 One-Click Installer
 
 Usage:
-  ./GeDefense-6.3.1-OneClick.run              Install or upgrade GeDefense
-  ./GeDefense-6.3.1-OneClick.run --self-test  Verify this installer and inspect host readiness without modifying the host
-  ./GeDefense-6.3.1-OneClick.run --verify     Alias for --self-test
-  ./GeDefense-6.3.1-OneClick.run --allow-downgrade  Explicit recovery downgrade (still blocked below the release floor)
-  ./GeDefense-6.3.1-OneClick.run --help       Show this help
+  ./GeDefense-6.4.0-OneClick.run              Install or upgrade GeDefense
+  ./GeDefense-6.4.0-OneClick.run --self-test  Verify this installer and inspect host readiness without modifying the host
+  ./GeDefense-6.4.0-OneClick.run --verify     Alias for --self-test
+  ./GeDefense-6.4.0-OneClick.run --allow-downgrade  Explicit recovery downgrade (still blocked below the release floor)
+  ./GeDefense-6.4.0-OneClick.run --help       Show this help
 
 The installer verifies the embedded signed release index with the pinned
 Ed25519 release public key and enforces semantic version monotonicity before any
@@ -199,7 +199,18 @@ PY
 extract_and_verify_payload(){
   have python3 || fail "python3 is required to verify the installer payload."
   have sha256sum || fail "sha256sum is required to verify the installer payload."
-  WORK=$(mktemp -d "${TMPDIR:-/tmp}/gedefense-oneclick.XXXXXX")
+  # AP-1 titan_exec pins stay attached in the kernel across core stops and deny
+  # direct execution from /tmp, /var/tmp, and /dev/shm; the bootstrap downloads
+  # and executes a Go toolchain and its build/test binaries, so stage inside
+  # /opt/vgt exactly like the transactional installer header. A non-root
+  # --self-test keeps the private tmp path because it only verifies/extracts.
+  if [[ ${EUID} -eq 0 ]]; then
+    install -d -o root -g root -m 0755 /opt /opt/vgt
+    WORK=$(mktemp -d /opt/vgt/.install-work.XXXXXX)
+  else
+    WORK=$(mktemp -d "${TMPDIR:-/tmp}/gedefense-oneclick.XXXXXX")
+  fi
+  chmod 0700 "$WORK"
   local marker archive actual
   marker=$(awk '/^__VGT_SOURCE_PAYLOAD_BELOW__$/{print NR+1; exit}' "$SELF")
   [[ $marker =~ ^[0-9]+$ ]] || fail "Embedded payload marker is missing."
@@ -234,6 +245,10 @@ extract_and_verify_payload(){
     control/go.mod gateway/go.mod rust/Cargo.lock \
     rust/gedefense-cell-helper/Cargo.toml \
     scripts/oneclick-installer-header.sh \
+    packaging/scripts/gedefense-aide-canary-exclusion \
+    packaging/systemd/gedefense-updater.service \
+    packaging/systemd/gedefense-updater.path \
+    control/cmd/gedefense-updater/main.go \
     packaging/systemd/gedefense-core.service \
     packaging/systemd/gedefense-capture-helper.service \
     packaging/systemd/gedefense-cell-helper.service \
@@ -313,15 +328,20 @@ prepare_exact_go(){
 }
 
 build_go_release(){
-  local go_bin=$1 build="$WORK/go-build"
-  mkdir -p "$build"
+  local go_bin=$1 build="$WORK/go-build" gotmp="$WORK/go-tmp"
+  mkdir -p "$build" "$gotmp"
+  # Go writes and executes test binaries in TMPDIR/GOTMPDIR; keep them outside
+  # the titan_exec-protected drop roots as well.
+  chmod 0700 "$gotmp"
   log "Running Go unit/vet gates with pinned Go ${GO_VERSION}."
-  (cd "$SOURCE_ROOT/control" && umask 0022 && GOTOOLCHAIN=local "$go_bin" test ./... && GOTOOLCHAIN=local "$go_bin" vet ./...)
-  (cd "$SOURCE_ROOT/gateway" && umask 0022 && CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" test ./... && CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" vet ./...)
+  (cd "$SOURCE_ROOT/control" && umask 0022 && TMPDIR="$gotmp" GOTMPDIR="$gotmp" GOTOOLCHAIN=local "$go_bin" test ./... && TMPDIR="$gotmp" GOTMPDIR="$gotmp" GOTOOLCHAIN=local "$go_bin" vet ./...)
+  (cd "$SOURCE_ROOT/gateway" && umask 0022 && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" test ./... && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" vet ./...)
   log "Building release Go binaries."
-  (cd "$SOURCE_ROOT/control" && CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$build/gedefense-control" .)
-  (cd "$SOURCE_ROOT/gateway" && CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags='-s -w -buildid= -extldflags=-Wl,--build-id=none' -o "$build/gedefense-access" .)
+  (cd "$SOURCE_ROOT/control" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$build/gedefense-control" .)
+  (cd "$SOURCE_ROOT/control" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$build/gedefense-updater" ./cmd/gedefense-updater)
+  (cd "$SOURCE_ROOT/gateway" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags='-s -w -buildid= -extldflags=-Wl,--build-id=none' -o "$build/gedefense-access" .)
   [[ $("$build/gedefense-control" --version) == "$PRODUCT_VERSION" ]] || fail "Built control version mismatch."
+  [[ $("$build/gedefense-updater" --version) == "gedefense-updater $PRODUCT_VERSION" ]] || fail "Built updater worker version mismatch."
   [[ $("$build/gedefense-access" --version) == "${PRODUCT_VERSION}-access" ]] || fail "Built access version mismatch."
   ldd "$build/gedefense-access" | grep -q 'libargon2.so.1' || fail "Built gateway is not linked against libargon2.so.1."
   ! ldd "$build/gedefense-access" | grep -q 'not found' || fail "Built gateway has unresolved runtime libraries."
@@ -333,9 +353,17 @@ make_inner_payload(){
   install -m 0755 "$go_build/gedefense-control" "$payload/bin/gedefense-control"
   install -m 0755 "$go_build/gedefense-access" "$payload/bin/gedefense-access"
   install -m 0755 "$SOURCE_ROOT/scripts/apply-chameleon-profile.sh" "$payload/scripts/apply-chameleon-profile.sh"
+  # AP 2: scoped AIDE canary exclusion helper; the inner installer installs it
+  # to /usr/libexec/gedefense and applies it when /etc/aide/aide.conf.d exists.
+  install -m 0755 "$SOURCE_ROOT/packaging/scripts/gedefense-aide-canary-exclusion" \
+    "$payload/scripts/gedefense-aide-canary-exclusion"
+  # AP 6 B2: privileged A/B offline updater worker (units are shipped by the
+  # packaging/systemd wildcard copy below).
+  install -m 0755 "$go_build/gedefense-updater" "$payload/bin/gedefense-updater"
   cp -a "$SOURCE_ROOT/rust/." "$payload/rust/"
   rm -rf "$payload/rust/target"
   for f in README.md VALIDATION.md SECURITY.md THIRD-PARTY-LICENSES.md CRYPTOGRAPHY.md TOOLCHAINS.lock; do install -m 0644 "$SOURCE_ROOT/$f" "$payload/share/$f"; done
+  install -m 0644 "$SOURCE_ROOT/docs/UPDATER.md" "$payload/share/UPDATER.md"
   install -m 0644 "$SOURCE_ROOT"/packaging/systemd/* "$payload/systemd/"
   install -m 0644 "$SOURCE_ROOT/packaging/tmpfiles/vgt-gedefense-l7.conf" "$payload/tmpfiles/vgt-gedefense-l7.conf"
   # POINT 2: helper staging/ledger/profile contract for the inner installer.

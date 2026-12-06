@@ -212,4 +212,22 @@ text = desktop.read_text(encoding='utf-8')
 assert 'Exec=gedefense-app' in text and 'Terminal=false' in text
 PY
 
+# AP 2: dailyaidecheck.service reads the Nemesis canary decoys during its full
+# filesystem scan; without the scoped exclusion that legitimate read is frozen by
+# CANARY_SUSPICIOUS_SYSTEM_ACCESS/FREEZE_EXECUTION. When the distribution ships
+# the AIDE include directory, the installer must have provisioned exactly the
+# managed rule. The canary access protection itself is unchanged - only AIDE's
+# file selection is narrowed.
+aide_conf_dir=/etc/aide/aide.conf.d
+aide_rule=${aide_conf_dir}/99-vgt-gedefense-canaries
+if [[ -d $aide_conf_dir && ! -L $aide_conf_dir ]]; then
+  [[ -f $aide_rule && ! -L $aide_rule ]] ||
+    fail 'AIDE canary exclusion is missing (dailyaidecheck would be frozen by CANARY_SUSPICIOUS_SYSTEM_ACCESS; repair: /usr/libexec/gedefense/gedefense-aide-canary-exclusion --apply)'
+  [[ $(tr -d '\r\n' <"$aide_rule") == '!/var/lib/vgt/gedefense/canaries' ]] ||
+    fail 'AIDE canary exclusion has unexpected content (repair: /usr/libexec/gedefense/gedefense-aide-canary-exclusion --apply)'
+  printf 'AIDE canary exclusion: PASS (only /var/lib/vgt/gedefense/canaries is excluded from the AIDE scan)\n'
+else
+  not_tested "AIDE include directory ${aide_conf_dir} is absent; no AIDE scan can read the canaries on this host"
+fi
+
 printf 'GeDefense installed-host kernel, XDP, systemd, Polkit, desktop and P2 deployment gates: PASS\n'

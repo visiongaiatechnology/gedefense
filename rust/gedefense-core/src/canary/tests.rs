@@ -121,6 +121,35 @@ mod tests {
             .lock()
             .expect("registry")
             .contains_key(&path));
+
+        // Legacy manifest-verified canary rotates atomically on KDF/domain upgrade.
+        let v2_content = b"root:v2-kmac256-decoy\n";
+        assert_eq!(
+            reloaded
+                .deploy_token_inner(
+                    &token_for(&path),
+                    "SHADOW_BAK",
+                    "640",
+                    &URL_SAFE_NO_PAD.encode(v2_content),
+                    false,
+                )
+                .expect("rotate manifest-verified decoy"),
+            "deployed"
+        );
+        assert_eq!(fs::read(&path).expect("read rotated"), v2_content);
+
+        // Once rotated in this runtime, a conflicting overwrite must still fail closed.
+        let conflict = reloaded
+            .deploy_token_inner(
+                &token_for(&path),
+                "SHADOW_BAK",
+                "640",
+                &URL_SAFE_NO_PAD.encode(b"TAMPERED=1\n"),
+                false,
+            )
+            .expect_err("post-rotation overwrite must still fail closed");
+        assert!(conflict.to_string().contains("different identity"), "{conflict}");
+
         let _ = fs::remove_dir_all(&root);
     }
 

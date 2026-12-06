@@ -105,9 +105,52 @@ func (l *EvidenceLedger) rotationMarkerPath() string {
 }
 
 // Rotate archives the sealed chain and starts a fresh one.
+//
+// V6.3.2 AP-3: a rotation copies, hashes and archives the whole sealed segment -
+// the largest bounded transient working set of the ledger. After a successful
+// rotation that working set is returned to the OS, outside the ledger lock so the
+// append path is not blocked by the GC. A failed rotation leaves the evidence in
+// place and is not released differently from any other failure.
 func (l *EvidenceLedger) Rotate(ctx context.Context, reason string) (EvidenceRotationResult, error) {
+	result, err := l.rotateLocked(ctx, reason)
+	if err != nil {
+		return result, err
+	}
+	releaseHeapToOS()
+	return result, nil
+}
+
+// RotateAtBudget seals the active ledger only when it has reached budget exhaustion or at least
+// thresholdPercent of MaxBytes under a single lock acquisition, avoiding duplicate rotations across
+// concurrent background loops.
+func (l *EvidenceLedger) RotateAtBudget(ctx context.Context, thresholdPercent int64, reason string) (EvidenceRotationResult, bool, error) {
+	if l == nil || thresholdPercent <= 0 {
+		return EvidenceRotationResult{}, false, nil
+	}
+	l.mu.Lock()
+	maxBytes := l.effectiveMaxBytesLocked()
+	needsRotate := l.integrityErr == nil && (l.budgetExhausted || (maxBytes > 0 && l.expectedSize > 0 && l.expectedSize*100 >= maxBytes*thresholdPercent))
+	if !needsRotate {
+		l.mu.Unlock()
+		return EvidenceRotationResult{}, false, nil
+	}
+	result, err := l.rotateUnderLockLocked(ctx, reason)
+	l.mu.Unlock()
+	if err != nil {
+		return result, true, err
+	}
+	releaseHeapToOS()
+	return result, true, nil
+}
+
+// rotateLocked is the rotation body. The caller (Rotate) owns the heap release.
+func (l *EvidenceLedger) rotateLocked(ctx context.Context, reason string) (EvidenceRotationResult, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.rotateUnderLockLocked(ctx, reason)
+}
+
+func (l *EvidenceLedger) rotateUnderLockLocked(ctx context.Context, reason string) (EvidenceRotationResult, error) {
 	if l.integrityErr != nil {
 		return EvidenceRotationResult{}, fmt.Errorf("evidence ledger is quarantined: %w", l.integrityErr)
 	}
@@ -139,6 +182,30 @@ func (l *EvidenceLedger) Rotate(ctx context.Context, reason string) (EvidenceRot
 		ArchiveID: archiveID, ManifestSHA256: manifestSHA,
 		RotatedAt: time.Now().UTC(), SealedRecords: sealedRecords, SealedHead: sealedHead,
 	}, nil
+}
+
+// maybeRotateStateEvidenceLedger proactively seals the state's evidence ledger at the canonical
+// 90% budget threshold and records the resulting audit event and status snapshot.
+func maybeRotateStateEvidenceLedger(ctx context.Context, state *State, reason string) {
+	if state == nil {
+		return
+	}
+	ledger := state.EvidenceLedger()
+	if ledger == nil {
+		return
+	}
+	result, attempted, rotateErr := ledger.RotateAtBudget(ctx, evidenceRotationThresholdPercent, reason)
+	if !attempted {
+		return
+	}
+	if rotateErr != nil {
+		state.AddEvent(Event{Severity: "warning", Kind: "evidence.rotation_failed", Source: "integrity",
+			Message: "Evidence ledger rotation failed: " + rotateErr.Error()})
+	} else {
+		state.AddEvent(Event{Severity: "high", Kind: "evidence.rotated", Source: "integrity",
+			Message: fmt.Sprintf("Evidence ledger sealed %d records into %s and started a fresh chain", result.SealedRecords, result.ArchiveID)})
+	}
+	state.SetEvidenceStatus(ledger.Status())
 }
 
 // evidenceArchiveRetention is the hard ceiling on rotation archives. Rotation happens automatically at

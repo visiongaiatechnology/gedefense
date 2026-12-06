@@ -223,7 +223,7 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
   display: grid;
   place-items: center;
 }
-.operation-state-icon img { width: 58px; height: 58px; object-fit: contain; z-index: 2; transition: opacity .18s, transform .18s; }
+.operation-state-icon img { width: 62px; height: 56px; object-fit: contain; z-index: 2; transition: opacity .18s, transform .18s; }
 .operation-orbit {
   position: absolute;
   inset: 3px;
@@ -316,7 +316,7 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
   border-radius: 16px 0 0 16px;
 }
 .auth-mark { display: flex; flex-direction: column; gap: 3px; }
-.auth-sigil { width: 40px; height: 40px; object-fit: contain; margin-bottom: 10px; }
+.auth-sigil { width: 52px; height: 48px; object-fit: contain; margin-bottom: 10px; }
 .auth-wordmark { margin: 0; color: #f2f9ff; font-size: 1.16rem; font-weight: 700; letter-spacing: -.015em; }
 .auth-descriptor { margin: 0; color: #7d99ac; font-size: .64rem; letter-spacing: .14em; text-transform: uppercase; }
 

@@ -35,7 +35,12 @@ self_defense = read('rust/gedefense-core/src/self_defense.rs')
 for anchor in [
     'const TAMPER_QUEUE_CAPACITY', 'const PIN_VERIFY_INTERVAL_MS',
     'const CANARY_TEST_INTERVAL_MS', 'fn install_pins(',
-    'fn verify_pins(', 'fn pin_one(', 'fn inspect_pin(',
+    'fn verify_pins(', 'fn inspect_pin(',
+    # v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: the map-pin restart
+    # hardening replaced pin_one with the atomic install/replace path; the
+    # atomic temp-pin + rename mechanics stay pinned as separate anchors.
+    'fn install_one_pin(', 'fn replace_pin_atomically(',
+    'pin_to(temp)?;', 'rename(temp, target)',
     'KIND_PIN_MISSING', 'KIND_PIN_REPLACED', 'KIND_CANARY_DEAD',
     'DECOY_CANARY_TYPE', 'const CRITICAL_MAPS',
 ]:

@@ -65,6 +65,7 @@ import { loadTitanExecView } from '../v61/v6-titan.js';
 import { loadCellsView } from '../v61/v6-cells.js';
 import { loadLockdownView } from '../v61/v6-lockdown.js';
 import { loadWitnessView } from '../v61/v6-witness.js';
+import { loadUpdatesView } from '../updates/updates-view.js';
 import { loadSetupWizard } from '../setup-wizard.js';
 
 // F-22: one protection-reducing removal is surfaced with its server-side undo
@@ -89,6 +90,7 @@ const viewMeta = {
   policy: ['view.policy.eyebrow', 'view.policy.title'],
   forensics: ['view.forensics.eyebrow', 'view.forensics.title'],
   release: ['view.release.eyebrow', 'view.release.title'],
+  updates: ['updates.eyebrow', 'updates.title'],
   settings: ['view.settings.eyebrow', 'view.settings.title'],
   system: ['view.system.eyebrow', 'view.system.title'],
   titan: ['view.titan.eyebrow', 'view.titan.title'],
@@ -156,6 +158,7 @@ function activateView(name) {
   if (selected === 'parser-cells') loadCellsView().catch(handleActionError);
   if (selected === 'lockdown') loadLockdownView().catch(handleActionError);
   if (selected === 'witness') loadWitnessView().catch(handleActionError);
+  if (selected === 'updates') loadUpdatesView().catch(handleActionError);
   if (selected === 'setup-wizard') loadSetupWizard().catch(handleActionError);
 }
 

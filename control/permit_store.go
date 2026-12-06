@@ -2,6 +2,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,9 @@ type permitBrokerBinding struct {
 	Cipher     *StorageCipher
 	VerifyKey  []byte
 	SignKey    []byte
+	// PQCSigner is the ML-DSA-87 signer for V2 permits. When present, new permits
+	// are written as V2 and V1 permits stay readable through the legacy key.
+	PQCSigner *runtimePQCSigner
 }
 
 // ensurePrivateStoreDir validates (and, for a first run, creates) the state
@@ -139,10 +143,13 @@ func (b *PermitBroker) bindPermitStore(binding permitBrokerBinding) error {
 		return errors.New("permit verification key is invalid")
 	}
 	b.verifyKey = append([]byte(nil), binding.VerifyKey...)
-	if len(binding.SignKey) != 0 && len(binding.SignKey) != 64 {
+	if len(binding.SignKey) != 0 && len(binding.SignKey) != ed25519.PrivateKeySize {
 		return errors.New("permit signing key is invalid")
 	}
 	b.signKey = append([]byte(nil), binding.SignKey...)
+	// V6.4.0 AP 5: the ML-DSA-87 signer is the V2 permit trust anchor. It replaces
+	// nothing: the legacy key stays for V1 permits during the dual-verify window.
+	b.pqcSigner = binding.PQCSigner
 	if b.cipher == nil {
 		keyPath := filepath.Join(binding.StorageDir, permitStoreKeyFileName)
 		key, err := loadOrCreatePrivateKey(keyPath, permitStoreKeyBytes)
@@ -256,7 +263,9 @@ func (b *PermitBroker) loadPermitStoreLocked() error {
 // admitPermitTrustLocked applies the honest signature policy. A permit whose
 // signature cannot be verified is never treated as AUTHORIZED: an unsigned
 // object is demoted to ANALYST_MODE (review only), and an object whose
-// signature does not verify against the bound key is dropped.
+// signature does not verify against the bound key is dropped. A permit whose
+// signature cannot be checked at all (no key, closed legacy window, V2 permit
+// without the ML-DSA-87 signer) is demoted fail-closed, never trusted.
 func (b *PermitBroker) admitPermitTrustLocked(permit *PermitV1) error {
 	if permit.Signature == permitSignatureAbsent {
 		if permit.TrustLevel != permitTrustAnalyst {
@@ -265,12 +274,12 @@ func (b *PermitBroker) admitPermitTrustLocked(permit *PermitV1) error {
 		}
 		return nil
 	}
-	if len(b.verifyKey) == 0 {
-		permit.TrustLevel = permitTrustAnalyst
-		b.notePermitDropLocked("signature_unverifiable_demoted_to_analyst")
-		return nil
-	}
-	if err := verifyPermitObject(permit, b.verifyKey); err != nil {
+	if err := b.verifyPermitLocked(permit); err != nil {
+		if errors.Is(err, errPermitSignatureUnverifiable) {
+			permit.TrustLevel = permitTrustAnalyst
+			b.notePermitDropLocked("signature_unverifiable_demoted_to_analyst")
+			return nil
+		}
 		return errors.New("signature_invalid")
 	}
 	return nil
@@ -358,10 +367,7 @@ func (b *PermitBroker) PermitReport() PermitReport {
 	report.Stored = len(b.permits)
 	report.BuiltinProfiles = len(b.builtins)
 	report.Expired = b.expired
-	report.SignatureStatus = permitSignatureAbsent
-	if len(b.verifyKey) != 0 {
-		report.SignatureStatus = "attached"
-	}
+	report.SignatureStatus = b.permitSignatureStatusLocked()
 	if len(b.dropped) > 0 {
 		report.Dropped = make(map[string]uint64, len(b.dropped))
 		for reason, count := range b.dropped {

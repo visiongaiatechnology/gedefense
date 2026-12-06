@@ -15,3 +15,8 @@ Description=Enable the VGT GeDefense service contract
 When=PostTransaction
 Exec=/usr/bin/systemctl daemon-reload
 Exec=/usr/bin/systemctl enable gedefense-provision.service gedefense-bpffs.service gedefense-core.service gedefense-capture-helper.service gedefense-control.service gedefense-access.service gedefense-cell-helper.service
+# AP 2: apply the scoped AIDE canary exclusion immediately on install/upgrade,
+# without waiting for the next boot. The call is idempotent, needs no systemd,
+# is a logged no-op when the distribution ships no /etc/aide/aide.conf.d and
+# never touches foreign AIDE configuration.
+Exec=/usr/libexec/gedefense/gedefense-provision --aide-exclusion

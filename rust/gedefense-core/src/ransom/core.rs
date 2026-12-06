@@ -16,7 +16,10 @@ use std::{
 };
 
 use super::{
-    policy::{MAX_RANSOM_PAYLOAD_BYTES, RANSOM_KPROBES, POOL_SERVICE_COMMS, TRUSTED_COMMS},
+    policy::{
+        MAINTENANCE_RENAME_COMMS, MAX_RANSOM_PAYLOAD_BYTES, POOL_SERVICE_COMMS, RANSOM_KPROBES,
+        TRUSTED_COMMS,
+    },
     queue::{lock_queue, RansomQueue},
     signals::{encode_state_word, random_epoch},
     watcher::spawn_watcher,
@@ -134,6 +137,11 @@ impl RansomCore {
 
     fn populate_trusted_comm(&mut self) -> Result<(), BoxError> {
         self.insert_comm_tier(TRUSTED_COMMS, RANSOM_TRUST_FULL)?;
+        // v6.3.2 AP 1: standard maintenance programs are exempt from the
+        // rename/unlink storm only. The pool-metadata tier keeps the entropy
+        // burst signal live, so a compromised package manager cannot hide an
+        // encryption burst behind a benign comm name.
+        self.insert_comm_tier(MAINTENANCE_RENAME_COMMS, RANSOM_TRUST_POOL_METADATA)?;
         self.insert_comm_tier(POOL_SERVICE_COMMS, RANSOM_TRUST_POOL_METADATA)?;
         Ok(())
     }

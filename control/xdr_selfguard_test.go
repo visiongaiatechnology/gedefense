@@ -427,3 +427,42 @@ func TestSelfGuardKindMappingIsClosed(t *testing.T) {
 		t.Fatalf("unknown kind mapped to %q", got)
 	}
 }
+
+func TestSelfGuardReArmsAfterCoreRestart(t *testing.T) {
+	fake := &fakeSelfGuardCore{status: enabledSelfGuardStatus()}
+	engine := newSelfGuardTestEngine(fake)
+	runtime := RuntimeSettings{XDREnabled: true}
+	now := time.Now().UTC()
+
+	// 1. Live control sees an already-armed core.
+	engine.pollSelfGuard(runtime, now, time.Time{})
+	_, _, sets := fake.calls()
+	if len(sets) != 0 {
+		t.Fatalf("expected 0 arm calls for already-enabled core, got %v", sets)
+	}
+
+	// 2. Core restarts silently between status polls and comes back disarmed.
+	fake.mu.Lock()
+	fake.status = unarmedSelfGuardStatus()
+	fake.mu.Unlock()
+	engine.pollSelfGuard(runtime, now.Add(10*time.Second), now.Add(time.Second))
+	_, _, sets = fake.calls()
+	if len(sets) != 1 || !sets[0] {
+		t.Fatalf("expected re-arm after core restart (enabled->disarmed transition), got %v", sets)
+	}
+
+	// 3. Even if a transient IPC disconnect happens during restart, next poll re-arms.
+	fake.mu.Lock()
+	fake.statusErr = errors.New("core socket reset")
+	fake.mu.Unlock()
+	engine.pollSelfGuard(runtime, now.Add(20*time.Second), now.Add(11*time.Second))
+	fake.mu.Lock()
+	fake.statusErr = nil
+	fake.status = unarmedSelfGuardStatus()
+	fake.mu.Unlock()
+	engine.pollSelfGuard(runtime, now.Add(30*time.Second), now.Add(21*time.Second))
+	_, _, sets = fake.calls()
+	if len(sets) != 2 || !sets[1] {
+		t.Fatalf("expected re-arm after transient statusErr/reconnect, got %v", sets)
+	}
+}

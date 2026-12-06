@@ -69,6 +69,7 @@ func (s *styxPolicySyncer) clearIdentityStatus() {
 	s.lastIdentityReport = styxIdentityReport{}
 	s.status.PathsResolved = 0
 	s.status.PathsUnresolved = 0
+	s.status.PathsInactive = 0
 	s.status.LegacyIDs = 0
 	s.status.Degraded = false
 	s.status.DegradedReason = ""
@@ -230,6 +231,7 @@ func (s *styxPolicySyncer) reconcileIdentity(identity styxIdentityReport) {
 func (s *styxPolicySyncer) writeIdentityStatusLocked(identity styxIdentityReport) {
 	s.status.PathsResolved = identity.Resolved
 	s.status.PathsUnresolved = identity.Unresolved
+	s.status.PathsInactive = identity.Inactive
 	s.status.LegacyIDs = identity.Legacy
 	s.status.CgroupDriftTotal = s.cgroupDriftTotal
 	s.status.Degraded = identity.degraded()
@@ -240,7 +242,10 @@ func (s *styxPolicySyncer) writeIdentityStatusLocked(identity styxIdentityReport
 		s.status.Identities = append([]StyxIdentityState(nil), identity.Entries...)
 		return
 	}
-	if identity.Drifted > 0 || identity.Legacy > 0 {
+	// Inactive cells stay visible per path even though they do not degrade the
+	// namespace: an operator has to be able to tell "not applied because stopped"
+	// from "not applied because the kernel rejected it".
+	if identity.Drifted > 0 || identity.Legacy > 0 || identity.Inactive > 0 {
 		s.status.Identities = append([]StyxIdentityState(nil), identity.Entries...)
 	}
 }

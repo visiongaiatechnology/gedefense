@@ -9,11 +9,26 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 )
+
+// sbcExecutableMaxBytes bounds one executable path taken from an incident. It is
+// the Linux PATH_MAX: a longer value cannot name a file and is treated as noise.
+const sbcExecutableMaxBytes = 4096
+
+// sbcPlaceholderExecutables are the transport/core tokens that mean "no
+// executable identity" rather than a real path. Hashing one of them put every
+// unrelated finding into one global entity bucket (measured: 46% of the evidence
+// volume under exe:sha256("unknown")), which inflated the graph and defeated
+// corroboration instead of documenting it.
+var sbcPlaceholderExecutables = map[string]struct{}{
+	"unknown": {},
+	"kernel":  {},
+}
 
 // sbcScoreScale is the rounding scale used for every exposed decayed score
 // (six decimal places), so reports and envelope JSON are deterministic instead
@@ -25,8 +40,11 @@ const sbcScoreScale = 1e6
 // Documented priority (first usable candidate wins):
 //  1. attack-story metadata `sbc_entity` — the kernel identity (e.g. exe inode)
 //     a sensor already established for the finding;
-//  2. SHA-256 of the executable path (deleted-suffix stripped) — one binary
-//     running several times corroborates itself;
+//  2. SHA-256 of the canonical, existing executable path (deleted-suffix
+//     stripped) — one binary running several times corroborates itself. A
+//     placeholder token ("unknown", "kernel"), a relative path or a path that
+//     does not exist on this host yields no identity here, so the finding falls
+//     through instead of joining a global bucket;
 //  3. PID + UID + start ticks — a process lifetime identity;
 //  4. SHA-256 of the remote endpoint — network-only findings;
 //  5. SHA-256 of the evidence root — findings rooted in a correlated chain;
@@ -62,14 +80,48 @@ func sbcEntityKey(incident XDRIncident) string {
 	return "anon:rule:" + boundedText(giefRuleHint(incident), 48)
 }
 
-// sbcNormalizeExecutable strips the kernel's deleted-file marker and the path
-// noise so the same binary maps to the same entity across observations.
+// sbcNormalizeExecutable returns the canonical executable identity of one
+// finding, or "" when the value carries no usable identity.
+//
+// The kernel and the sensors use placeholder tokens ("unknown", "kernel") and
+// the transport tolerates a relative or not-yet-existing path. Digesting those
+// manufactured one global entity that every unrelated finding corroborated; at
+// ~46% of the evidence volume that inflated the graph and made the remaining
+// corroboration meaningless. The normalizer therefore accepts only a cleaned
+// absolute path that exists on this host:
+//
+//   - the kernel's " (deleted)" marker is stripped first (a binary replaced by a
+//     package update can still resolve to its live path),
+//   - "" / "." / "/" / placeholder tokens / relative or oversized values are
+//     rejected outright,
+//   - the cleaned path is checked with Lstat, so a symlink path stays a valid
+//     identity without resolving its target, and a racing deletion (or any other
+//     unresolvable path) degrades to "no identity" instead of a panic, a guess or
+//     a false entity.
+//
+// Callers must treat "" as "fall back to the next identity candidate" (PID,
+// evidence root, ...), never as a shared bucket key.
 func sbcNormalizeExecutable(executable string) string {
 	cleaned := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(executable), " (deleted)"))
-	if cleaned == "" || cleaned == "." || cleaned == string(filepath.Separator) {
+	if cleaned == "" || cleaned == "." || cleaned == string(filepath.Separator) ||
+		len(cleaned) > sbcExecutableMaxBytes {
 		return ""
 	}
-	return filepath.Clean(cleaned)
+	if _, placeholder := sbcPlaceholderExecutables[strings.ToLower(cleaned)]; placeholder {
+		return ""
+	}
+	if !filepath.IsAbs(cleaned) {
+		return ""
+	}
+	cleaned = filepath.Clean(cleaned)
+	if cleaned == string(filepath.Separator) || len(cleaned) > sbcExecutableMaxBytes {
+		return ""
+	}
+	if _, err := os.Lstat(cleaned); err != nil {
+		// Deleted, replaced, unlinked or unreadable: no stable identity to hash.
+		return ""
+	}
+	return cleaned
 }
 
 // sbcHashIdentity returns the lowercase SHA-256 hex digest of an identity value.

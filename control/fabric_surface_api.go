@@ -251,6 +251,8 @@ func (s *APIServer) fabricSettingsImportPreview(w http.ResponseWriter, r *http.R
 	})
 }
 
+const settingsImportTokenMaxBytes = 256
+
 type fabricImportApplyRequest struct {
 	Token            string `json:"token"`
 	ExpectedRevision uint64 `json:"expected_revision"`
@@ -266,7 +268,7 @@ func (s *APIServer) fabricSettingsImportApply(w http.ResponseWriter, r *http.Req
 		apiError(w, http.StatusBadRequest, "invalid import apply request", err)
 		return
 	}
-	if request.Token == "" || len(request.Token) > 128 {
+	if request.Token == "" || len(request.Token) > settingsImportTokenMaxBytes {
 		apiError(w, http.StatusBadRequest, "an import token from a completed preview is required", nil)
 		return
 	}

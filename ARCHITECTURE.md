@@ -143,11 +143,11 @@ VGT GeDefense System (v5.2.0 — Fail-Closed Kinetic Rework & Security Fabric, P
 │   ├── Correlated Security Case Engine (Fingerprint Deduplication & Self-Repairing Storage)
 │   ├── Encrypted File Quarantine Broker (AES-256-GCM Storage Orchestration via Core IPC)
 │   ├── Honeytoken Deception Fabric (HMAC Canary Tokens: SSH Keys, AWS Tokens, .env Decoys)
-│   ├── Styx Egress Telemetry & Policy Orchestration (Go-Evaluator, XDR-Beacon-Detektor, Policy-Syncer zu VGT3-STYX_*)
+│   ├── Styx Egress Telemetry & Policy Orchestration (Go-Evaluator, XDR-Beacon-Detektor, Policy-Syncer zu VGT4-STYX_*)
 │   ├── Morpheus RASP (Process Injection, Ptrace Attach, and Memory Tampering Detection)
 │   ├── Staged Release Controller (Fail-Closed Retention, Anti-Flapping Soak, Automatic Re-Arm)
 │   ├── AstraeaOS Gaia Cells Adapter (VGTGC1 Protocol, Cgroup v2 Isolation, Socket LSM)
-│   ├── Core IPC Client (Capability-Bounded Unix Socket Client · VGT3 Protocol · HMAC Auth)
+│   ├── Core IPC Client (Capability-Bounded Unix Socket Client · VGT4 Protocol · HMAC-SHA-512 Auth)
 │   ├── Path Containment Jail (Symlink-Safe Jails Preventing Path Traversal)
 │   ├── Platform Capabilities Discovery (Kernel Version, eBPF, XDP, LSM, TPM Feature Matrix)
 │   └── System Supervised Restart Controller (Clean IPC Drain & Supervisor Hand-off)
@@ -225,7 +225,7 @@ control/
   chronos_fim_test.go                          Testing                        Unit tests for Chronos FIM scheduling and delta calculation
   config.go                                    Configuration                  Strict TOML subset parser for gedefense.toml daemon configuration
   config_test.go                               Testing                        Unit tests for configuration validation, bounds checking, and defaults
-  coreipc.go                                   Control / Core IPC             HMAC-authenticated VGT3 IPC client communicating with gedefense-core.sock
+  coreipc.go                                   Control / Core IPC             HMAC-SHA-512-authenticated VGT4 IPC client communicating with gedefense-core.sock
   coreipc_cell_lsm_test.go                     Testing                        Integration tests for Core IPC cell LSM command serialization
   coreipc_egress_test.go                       Testing                        Integration tests for Core IPC egress events and rule enforcement
   coreipc_exec_test.go                         Testing                        Integration tests for Core IPC process execution events
@@ -1865,7 +1865,7 @@ control/deception.go
 Enthält die Go-seitige StyX-Schicht: Regel-Evaluator und Telemetrie (`styx_egress.go`),
 den C2-Beacon-/Exfiltrations-Detektor (`styx_beacon.go`) und den Projektor der
 Operator-Settings auf die Kernel-Policy (`styx_policy.go`). Go bleibt unprivilegiert und
-spricht ausschließlich über den authentifizierten VGT3-IPC-Client mit dem Rust-Core; die
+spricht ausschließlich über den authentifizierten VGT4-IPC-Client mit dem Rust-Core; die
 Kernel-Enforcement-Pfade selbst liegen in `rust/gedefense-ebpf`/`rust/gedefense-core`
 (→ §3.34).
 
@@ -1952,7 +1952,7 @@ Doku:
 #### Abhängigkeiten
 ```text
 control/styx_egress.go / styx_beacon.go / styx_policy.go
-├── lesen Flow-Events und schreiben Policy über control/coreipc.go (VGT3 STYX_*)
+├── lesen Flow-Events und schreiben Policy über control/coreipc.go (VGT4 STYX_*)
 ├── die Kernel-Maps CELL_EGRESS_MODE / STYX_* / FLOW_* gehören rust/gedefense-core + eBPF
 └── protokolliert Verstöße/Beacon-Funde in control/xdr.go + control/evidence_ledger.go
 ```
@@ -2168,7 +2168,7 @@ control/cells.go
 ### 3.26 Control-to-Core IPC Client (`coreipc.go`)
 
 #### Purpose
-Provides the unprivileged Control Plane with a hardened, capability-bounded Unix domain socket client to dispatch privileged actions to the root response daemon (`gedefense-core`) over the VGT3 protocol.
+Provides the unprivileged Control Plane with a hardened, capability-bounded Unix domain socket client to dispatch privileged actions to the root response daemon (`gedefense-core`) over the VGT4 protocol (HMAC-SHA-512).
 
 #### Fähigkeiten
 - Connects strictly to `/run/vgt/gedefense-core.sock` (mode `0660`, user `root`, group `vgt-gedefense`).
@@ -2358,7 +2358,7 @@ Backend:
 - rust/gedefense-core/src/titan_exec.rs
 
 API:
-- Core IPC Protocol VGT3 on /run/vgt/gedefense-core.sock
+- Core IPC Protocol VGT4 (HMAC-SHA-512) on /run/vgt/gedefense-core.sock
 - Local user scan socket /run/vgt/scan.sock
 
 Styles:
@@ -2706,7 +2706,7 @@ Kurzüberblick der Architektur:
 - **Rust-Core** (`rust/gedefense-core`): Map-Handles/Attach, Seed der Pflicht-Veto-Liste,
   `STYX_*`-Kommandos mit vollständiger Validierung vor dem einen Map-Write, Text-Wire,
   Health-Zähler; keine Shell-/Datei-Aktionen im Enforcement-Pfad.
-- **Go-Control** (`control/`, unprivilegiert): `coreipc.go` (VGT3-Client, strikter Parser,
+- **Go-Control** (`control/`, unprivilegiert): `coreipc.go` (VGT4-Client, strikter Parser,
   Capability-Gate), `styx_beacon.go` (Detektor), `styx_settings.go`/`styx_policy_plan.go`
   (Settings-Namespace und pure Policy-Validierung/Plan), `styx_syncer.go`/
   `styx_syncer_status.go` (`styxPolicySyncer` Sync/Status) und `styx_policy.go`
@@ -2729,7 +2729,7 @@ Kurzüberblick der Architektur:
 Es gibt **kein Map-Pinning** (die Maps leben im geladenen Objekt des Core-Prozesses; ein
 Core-Neustart leert sie). `gedefense-bpffs.service` stellt nur das bpffs-Mount bereit.
 
-#### VGT3-Kommandos (`STYX_*`, HMAC-authentifiziert, unbekannt ⇒ `ERR unknown command`)
+#### VGT4-Kommandos (`STYX_*`, HMAC-SHA-512-authentifiziert, unbekannt ⇒ `ERR unknown command`)
 `STYX_VERSION` (`styx-v1`), `STYX_EPOCH` (16 Hex, random pro Core-Start),
 `STYX_GLOBAL mode flags` (IPC-Flag-Bit 0 = LOG_FLOWS, intern `1<<6`),
 `STYX_MODE_SET cgroup mode flags`, `STYX_MODE_DEL cgroup`,
@@ -2844,7 +2844,7 @@ die Inert-Policy-Grenze ist präzisiert (§13.15). Kurzüberblick:
   Default disabled/off, Schema v14), `titan_exec_plan.go` (purer Allowlist-Compiler),
   `titan_exec_syncer.go`/`titan_exec_syncer_status.go` (`titanExecPolicySyncer`,
   Fail-safe-Push-Order, Ehrlichkeits-Status), `titan_exec_events.go` (Parser/XDR),
-  `coreipc.go` (VGT3-Client, `ErrTitanExecUnavailable`) und `xdr.go`
+  `coreipc.go` (VGT4-Client, `ErrTitanExecUnavailable`) und `xdr.go`
   (Poll, Evidence/Incident, Status). Jede neue Datei bleibt ≤ 500 Zeilen.
 
 #### ABI-1: Wire-Format (`rust/gedefense-common/src/titan_exec.rs`)
@@ -2880,7 +2880,7 @@ LSM-Liste), damit ein veraltetes eBPF-Objekt beim Start laut scheitert statt bli
 laufen. Kein Map-Pinning; Core-Restart leert die Maps und erzeugt eine neue Epoch
 (Go-Voll-Resync).
 
-#### ABI-3: VGT3-Kommandos (HMAC-authentifiziert; unbekannt ⇒ `ERR unknown command`)
+#### ABI-3: VGT4-Kommandos (HMAC-SHA-512-authentifiziert; unbekannt ⇒ `ERR unknown command`)
 `TITAN_EXEC_VERSION` (`titan-exec-v1`), `TITAN_EXEC_EPOCH` (16 Hex, random pro
 Core-Start), `TITAN_EXEC_STATUS` (feste Key-Reihenfolge
 `status;mode;flags;path;lsm;offsets;entries;scopes;epoch`),
@@ -2991,7 +2991,7 @@ werden ohne Attach abgelehnt; Go meldet `cell-lsm-unavailable` statt
   Allowlist (sonst Exec-/SSH-Lockout); Map-Verlust = Fail-open-Fenster bis Resync.
 - Phase 1 hat keine UI-Panels: nur Settings-Namespace + read-only Status/Event-API.
 - Keine Shell-/Exec-Primitive im Rust-Core/eBPF (vom Audit-Gate geprüft); Go bleibt
-  unprivilegiert und spricht ausschließlich VGT3.
+  unprivilegiert und spricht ausschließlich VGT4.
 
 #### Verifikation (Gates)
 - `scripts/security-audit.sh`: additive P1-Pflicht-Anker für ABI-1/2 (Common/eBPF/
@@ -3224,7 +3224,7 @@ Tests:
   Flags: DROP_ALL, ALLOW_LOOPBACK, WITNESS_ALLOW (Phase 2), HARDENING_APPLIED,
   USB_LOCKED, TB_LOCKED.
 - `LockdownEvent` exakt 64 Byte, `reserved[24]` (Offset 40..64, §13.1).
-- VGT3-Kommandos: `LOCKDOWN_VERSION/EPOCH/STATUS/ARM/TRIGGER/CLEAR/SET_MODE/
+- VGT4-Kommandos: `LOCKDOWN_VERSION/EPOCH/STATUS/ARM/TRIGGER/CLEAR/SET_MODE/
   EVENTS/HEALTH/PHASE`; Antworten ≤2048 B, geschlossene Tokens, unbekannt ⇒ `ERR`.
 
 #### Phasen (Reihenfolge, idempotent, je Read-back)
@@ -4986,7 +4986,7 @@ graph TD
         Evidence["Evidence Ledger v2 (evidence_ledger.go / rotation.go)"]
         Release["Release Controller (release.go / fail-closed)"]
         Storage["Storage Crypto (storage_crypto.go AES-256-GCM)"]
-        CoreIPC["control/coreipc.go (Unix Socket Client VGT3)"]
+        CoreIPC["control/coreipc.go (Unix Socket Client VGT4)"]
     end
 
     subgraph Core_Plane["Privileged Root Core (Rust: gedefense-core)"]
@@ -5284,7 +5284,7 @@ This cross-reference details the core functions, data structures, and constants 
 ### 10.8 Core Daemon & eBPF Kernel Data Plane
 - `rust/gedefense-core/src/main.rs`:
   - `fn main()`: Root-Daemon, IPC-Socket-Bindung, Capability-/Replay-Guards, eBPF-Load/Attach.
-  - `fn process_command(...)`: VGT3-Dispatch u. a. `STYX_VERSION`, `STYX_GLOBAL`,
+  - `fn process_command(...)`: VGT4-Dispatch u. a. `STYX_VERSION`, `STYX_GLOBAL`,
     `STYX_MODE_SET`, `STYX_FLOW_EVENTS`, `STYX_FLOW_HEALTH` (→ §3.34) sowie
     `TITAN_EXEC_VERSION/EPOCH/STATUS/SET_GLOBAL/ALLOW_ADD(_BATCH)/ALLOW_DEL/CLEAR/
     SCOPE_SET/SCOPE_DEL/EVENTS/HEALTH` (→ §3.35).

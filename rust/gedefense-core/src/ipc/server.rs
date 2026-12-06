@@ -1,11 +1,34 @@
-//! Wave 3a extraction: the VGT3 Unix-socket IPC server (SO_PEERCRED peer check,
-//! HMAC authentication, replay window, request loop and command router)
-//! formerly inline in `main.rs`.
+//! Wave 3a extraction: the VGT4 Unix-socket IPC server (SO_PEERCRED peer check,
+//! HMAC-SHA-512 authentication with the IPC-V2 key domain, replay window, request
+//! loop and command router) formerly inline in `main.rs`.
+//!
+//! VGT4 replaced the retired VGT3 channel (HMAC-SHA-256, no MAC key domain). The
+//! canonical MAC construction is byte-identical to `control/coreipc_auth.go`:
+//!
+//! ```text
+//! MAC_input = "VGT-GEDEFENSE-IPC-V2\n" ||
+//!             field[0] || 0x1f || field[1] || 0x1f || ... || field[n-1]
+//! MAC       = HMAC-SHA-512(key, MAC_input)        (64 bytes, lowercase hex)
+//!
+//! request  fields: "VGT4", unix timestamp, 128-bit nonce, command, arguments...
+//! response fields: "VGT4R", nonce, status ("OK"|"ERR"), base64url(payload)
+//! ```
+//!
+//! There is no SHA-256 fallback. A VGT3 tag, a 32-byte legacy MAC or any other
+//! malformed request is rejected before a command is dispatched.
 
 use super::{dispatch_lockdown, dispatch_net, dispatch_quarantine, dispatch_titan, dispatch_xdr};
 use crate::*;
 
-pub(crate) const PROTOCOL: &str = "VGT3";
+// The VGT4 MAC layer lives in the size-bounded `ipc::mac` module. The server
+// re-exports the parts its request/response path uses; the IPC test module
+// imports the full primitive set directly from `crate::ipc::mac`.
+pub(crate) use super::mac::{authenticated_mac, verify_mac, MAC_FIELD_SEPARATOR};
+pub(crate) const PROTOCOL: &str = "VGT4";
+/// The retired VGT3 request tag. It is recognized only to produce a precise
+/// mismatch message; it never selects the legacy verifier.
+pub(crate) const LEGACY_PROTOCOL: &str = "VGT3";
+
 pub(crate) const MAX_REQUEST_BYTES: u64 = 4096;
 // Response ceiling for the authenticated IPC wire (busybox-sized multi-record
 // batches such as the 64-record StyX flow drain are the reason this is not
@@ -122,44 +145,21 @@ pub(crate) fn unix_seconds() -> Result<u64, BoxError> {
     Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
 }
 
-// F-20: the IPC MAC covers length-less fields joined by a 0x1f delimiter. That
-// encoding is only unambiguous when no field itself contains the delimiter.
-// Fields are therefore rejected when they do, which keeps the on-wire format
-// compatible with the control plane and makes ("ab","c") and ("a","bc") - or
-// any field split that smuggles the separator - impossible to conflate.
-pub(crate) const MAC_FIELD_SEPARATOR: u8 = 0x1f;
-
-pub(crate) fn pack_mac_fields(fields: &[&str]) -> Result<Vec<u8>, BoxError> {
-    let mut packed = Vec::with_capacity(64);
-    for (index, field) in fields.iter().enumerate() {
-        if field.as_bytes().contains(&MAC_FIELD_SEPARATOR) {
-            return Err("IPC field contains the MAC field separator".into());
-        }
-        if index > 0 {
-            packed.push(MAC_FIELD_SEPARATOR);
-        }
-        packed.extend_from_slice(field.as_bytes());
+/// Classifies the request protocol tag. VGT4 is the only accepted protocol; the
+/// retired VGT3 tag is named explicitly so an upgrade mismatch is visible in the
+/// core log, and every other tag stays an invalid header. Neither path
+/// authenticates nor executes a legacy request, and no response is written
+/// (fail-closed): an old control plane learns the mismatch from its own error.
+pub(crate) fn protocol_tag_error(protocol: &str) -> Option<&'static str> {
+    if protocol == PROTOCOL {
+        return None;
     }
-    Ok(packed)
-}
-
-pub(crate) fn authenticated_mac(key: &[u8], fields: &[&str]) -> Result<Vec<u8>, BoxError> {
-    let packed = pack_mac_fields(fields)?;
-    let mut mac = HmacSha256::new_from_slice(key)?;
-    mac.update(&packed);
-    Ok(mac.finalize().into_bytes().to_vec())
-}
-
-pub(crate) fn verify_mac(key: &[u8], fields: &[&str], encoded_mac: &str) -> Result<(), BoxError> {
-    let supplied = hex::decode(encoded_mac)?;
-    if supplied.len() != 32 {
-        return Err("request authentication failed".into());
+    if protocol == LEGACY_PROTOCOL {
+        return Some(
+            "rejected IPC protocol mismatch: client speaks VGT3, core requires VGT4; upgrade core and control together",
+        );
     }
-    let packed = pack_mac_fields(fields)?;
-    let mut mac = HmacSha256::new_from_slice(key)?;
-    mac.update(&packed);
-    mac.verify_slice(&supplied)
-        .map_err(|_| "request authentication failed".into())
+    Some("rejected invalid IPC protocol header")
 }
 
 // The one timestamp policy for authenticated IPC. A timestamp may be at most
@@ -409,8 +409,12 @@ pub(crate) fn handle_connection(
     let timestamp = fields[1];
     let nonce = fields[2];
     let supplied_mac = fields[fields.len() - 1];
-    if protocol != PROTOCOL || !valid_nonce(nonce) {
-        eprintln!("rejected invalid IPC protocol header");
+    if let Some(message) = protocol_tag_error(protocol) {
+        eprintln!("{message}");
+        return;
+    }
+    if !valid_nonce(nonce) {
+        eprintln!("rejected invalid IPC nonce");
         return;
     }
     let now = match unix_seconds() {

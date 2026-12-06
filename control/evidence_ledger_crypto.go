@@ -8,7 +8,6 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -105,8 +104,16 @@ func decodeEvidenceRecord(data []byte) (EvidenceRecord, error) {
 	return record, nil
 }
 
+// verifyEvidenceRecord verifies one chained record.
+//
+// publicKey is the opaque dual verifier described in pqc_evidence.go: the legacy
+// 32-byte Ed25519 key alone, or legacy||ML-DSA-87 (32+2592 bytes). The record
+// version selects the scheme: V1 = Ed25519 (dual-verify window only), V2 =
+// ML-DSA-87. A V2 record can never be accepted by the legacy path, because the
+// version, not the artifact, decides which verifier runs.
 func verifyEvidenceRecord(record EvidenceRecord, sequence uint64, previous string, publicKey ed25519.PublicKey) error {
-	if record.Version != evidenceRecordVersion || record.Sequence != sequence || record.ID == "" || record.Time.IsZero() {
+	if (record.Version != evidenceRecordVersion && record.Version != evidenceRecordVersionV2) ||
+		record.Sequence != sequence || record.ID == "" || record.Time.IsZero() {
 		return errors.New("evidence record identity is invalid")
 	}
 	if record.PrevHash != previous {
@@ -124,11 +131,7 @@ func verifyEvidenceRecord(record EvidenceRecord, sequence uint64, previous strin
 	if err != nil || len(providedHash) != sha256.Size || !bytes.Equal(providedHash, expected) {
 		return errors.New("evidence content hash mismatch")
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(record.Signature)
-	if err != nil || len(signature) != ed25519.SignatureSize || !ed25519.Verify(publicKey, expected, signature) {
-		return errors.New("evidence signature verification failed")
-	}
-	return nil
+	return verifyEvidenceRecordSignature(record, expected, publicKey)
 }
 
 func validateEvidenceText(record EvidenceRecord) error {

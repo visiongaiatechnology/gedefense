@@ -4,7 +4,6 @@ package main
 
 import (
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -109,6 +108,8 @@ type EvidenceLedger struct {
 	// read from that checkpoint at construction, incremented when a rotation replaces the chain,
 	// and written with every append, so a witness can order checkpoints across rotations.
 	ledgerEpoch uint64
+	// pqcSigner signs new V2 records; V1 records keep the legacy Ed25519 path.
+	pqcSigner *runtimePQCSigner
 }
 
 func NewEvidenceLedger(path, keyPath, storageKeyPath, nodeName string, maxBytes int64) (*EvidenceLedger, error) {
@@ -133,6 +134,12 @@ func NewEvidenceLedger(path, keyPath, storageKeyPath, nodeName string, maxBytes 
 	publicKey, privateKey, err := loadOrCreateEvidenceKey(keyPath, storage)
 	if err != nil {
 		return nil, err
+	}
+	// V6.4.0 AP 5: ML-DSA-87 signer for new V2 records. The legacy Ed25519 key above stays
+	// verification-only; a PQC key failure is fail-closed, never an Ed25519 write fallback.
+	pqcSigner, err := newEvidencePQCSigner(keyPath, storage)
+	if err != nil {
+		return nil, fmt.Errorf("evidence PQC signing key: %w", err)
 	}
 	// Construction must not reject a ledger the running service would accept.
 	//
@@ -164,7 +171,7 @@ func NewEvidenceLedger(path, keyPath, storageKeyPath, nodeName string, maxBytes 
 	fabricDefaults.MaxBytes = constructionBudget
 	ledger := &EvidenceLedger{
 		path: path, headPath: path + ".head", keyPath: keyPath, publicPath: keyPath + ".pub",
-		privateKey: privateKey, publicKey: publicKey, crypto: storage, maxBytes: maxBytes,
+		privateKey: privateKey, publicKey: publicKey, pqcSigner: pqcSigner, crypto: storage, maxBytes: maxBytes,
 		policy:           fabricDefaults,
 		recent:           make([]EvidenceRecord, 0, 256),
 		incrementalChunk: evidenceIncrementalChunkRecords,
@@ -186,7 +193,7 @@ func NewEvidenceLedger(path, keyPath, storageKeyPath, nodeName string, maxBytes 
 	// the operator on demand. Paying for the history here meant the service could not start at
 	// all once the ledger was large - the platform lost its dashboard and its release gate
 	// because a forensic log had grown.
-	head, sequence, recent, size, scope, verifyErr := verifyEvidenceFilesBounded(path, ledger.headPath, publicKey, storage, constructionBudget, evidenceRecentLimit)
+	head, sequence, recent, size, scope, verifyErr := verifyEvidenceFilesBounded(path, ledger.headPath, ledger.evidenceVerifier(), storage, constructionBudget, evidenceRecentLimit)
 	ledger.headHash = head
 	ledger.sequence = sequence
 	ledger.recent = recent
@@ -230,7 +237,8 @@ func (l *EvidenceLedger) Append(record EvidenceRecord) (EvidenceRecord, error) {
 	if record.Time.IsZero() {
 		record.Time = time.Now().UTC()
 	}
-	record.Version = evidenceRecordVersion
+	// V6.4.0 AP 5: new records are always V2/ML-DSA-87 signed (V1 is verification-only).
+	record.Version = evidenceRecordVersionV2
 	record.Sequence = l.sequence + 1
 	record.Time = record.Time.UTC()
 	record.PrevHash = l.headHash
@@ -249,7 +257,11 @@ func (l *EvidenceLedger) Append(record EvidenceRecord) (EvidenceRecord, error) {
 	}
 	digest := evidenceHash(canonical)
 	record.Hash = hex.EncodeToString(digest)
-	record.Signature = base64.RawURLEncoding.EncodeToString(ed25519.Sign(l.privateKey, digest))
+	signature, err := l.signEvidenceRecordV2(digest)
+	if err != nil {
+		return EvidenceRecord{}, err
+	}
+	record.Signature = signature
 	line, err := json.Marshal(record)
 	if err != nil {
 		return EvidenceRecord{}, err
@@ -326,11 +338,17 @@ func (l *EvidenceLedger) verifyUnchangedLocked() error {
 // watermark is missing. It is deliberately not a startup path: the walk decrypts and verifies
 // every record, so its cost is proportional to the whole history, and it holds the ledger lock
 // for the duration.
+//
+// V6.3.2 AP-3: after a successful full walk the transient decode/verify working set is returned
+// to the OS. The lock is released first - releasing the heap must never extend the window in
+// which the append path is blocked - and the security property is unchanged: nothing is
+// verified differently, the release only runs after the whole history verified.
 func (l *EvidenceLedger) Verify() error {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 	if l.integrityErr != nil {
-		return l.integrityErr
+		err := l.integrityErr
+		l.mu.Unlock()
+		return err
 	}
 	// The same limit the append path enforces. These two disagreed: Append consulted
 	// effectiveMaxBytesLocked(), which prefers the administrable policy, while Verify
@@ -339,12 +357,13 @@ func (l *EvidenceLedger) Verify() error {
 	// boot as "exceeds its size budget" - the ledger they had just been told to enlarge,
 	// refused by the process that was told to accept it. One budget, read the same way
 	// from both sides.
-	head, sequence, _, size, err := verifyEvidenceFiles(l.path, l.headPath, l.publicKey, l.crypto, l.effectiveMaxBytesLocked(), l.ledgerEpoch)
+	head, sequence, _, size, err := verifyEvidenceFiles(l.path, l.headPath, l.evidenceVerifier(), l.crypto, l.effectiveMaxBytesLocked(), l.ledgerEpoch)
 	if err == nil && (head != l.headHash || sequence != l.sequence || size != l.expectedSize) {
 		err = errors.New("evidence ledger advanced outside the trusted writer")
 	}
 	if err != nil {
 		l.integrityErr = err
+		l.mu.Unlock()
 		return err
 	}
 	if err := l.writeWatermark(evidenceWatermark{Version: evidenceRecordVersion, Sequence: sequence, HeadHash: head}); err != nil {
@@ -354,6 +373,10 @@ func (l *EvidenceLedger) Verify() error {
 		log.Printf("evidence watermark commit failed after a full verification: %v", err)
 	}
 	l.markFullVerifiedLocked()
+	l.mu.Unlock()
+	// A full verification of a large ledger is this process' largest transient
+	// allocation burst; return it to the OS instead of keeping it mapped.
+	releaseHeapToOS()
 	return nil
 }
 
@@ -432,7 +455,7 @@ func (l *EvidenceLedger) VerifyIncremental() error {
 		to = checkpoint.Sequence
 	}
 
-	head, walked, _, _, err := verifyEvidenceChain(l.path, l.publicKey, l.crypto, maxBytes,
+	head, walked, _, _, err := verifyEvidenceChain(l.path, l.evidenceVerifier(), l.crypto, maxBytes,
 		evidenceWalkBounds{From: from, To: to, PrevHash: prev, SnapshotSize: snapshotSize})
 	if err != nil {
 		// A rotation replaces the ledger while the walk runs. That is a new chain, not evidence

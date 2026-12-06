@@ -91,7 +91,14 @@ if 'v2$argon2id$v=19$m=%d,t=%d,p=%d' not in gw or 'memoryKiB uint32 = 65536' not
 if 'argon2id_hash_raw' not in argon or 'libargon2.so.1' not in argon:
     raise SystemExit('Argon2id implementation/runtime binding missing')
 crypto=(root/'control'/'storage_crypto.go').read_text(encoding='utf-8')
-for anchor in ['aes.NewCipher', 'cipher.NewGCM', 'storageAAD', 'AADHash', 'purposeKey', 'encrypted storage authentication failed']:
+# v6.4.0 AP5f: the storage envelope is schema/KDF-token bound (KMAC256-v2 via
+# DeriveKeyV2, with a v1 LegacyPurposeKey dual-read path). The former generic
+# 'purposeKey' token no longer exists literally; the stronger anchors below prove
+# the same property (AES-256-GCM + AAD binding + per-purpose key derivation +
+# schema/KDF binding). Change them only together with a real storage-crypto change,
+# never to weaken the gate; the AES-GCM/AAD/authentication anchors stay mandatory.
+for anchor in ['aes.NewCipher', 'cipher.NewGCM', 'storageAAD', 'AADHash', 'encrypted storage authentication failed',
+               'DeriveKeyV2', 'LegacyPurposeKey', 'encryptedStorageSchemaV2', 'storageKDFTokenV2', 'isEncryptedStorageSchema']:
     if anchor not in crypto:
         raise SystemExit('storage encryption anchor missing: '+anchor)
 PY
@@ -101,9 +108,17 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import json, sys
 root=Path(sys.argv[1])
-ledger=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('evidence_ledger*.go')) if not p.name.endswith('_test.go'))
+ledger_files = sorted(p for p in (root/'control').glob('evidence_ledger*.go') if not p.name.endswith('_test.go'))
+ledger = ''.join(p.read_text(encoding='utf-8') for p in ledger_files) + (root/'control'/'pqc_evidence.go').read_text(encoding='utf-8')
+# v6.4.0 AP5b — Anchor nachgezogen, keine Abschwächung: V2 records verify only as
+# ML-DSA-87 in the evidence-ledger domain, V1 only as Ed25519 while the
+# dual-verify window is open; both verifier branches and the version switch are
+# pinned, so a single doc line cannot satisfy the gate.
 for anchor in [
-    'ed25519.Sign', 'ed25519.Verify', '"evidence-record"', '"evidence-head"',
+    'verifyEvidenceRecord(', 'verifyEvidenceRecordSignature(', 'case evidenceRecordVersionV2:',
+    'ed25519.Verify(legacyKey, digest, signature)',
+    'pqc.Verify(publicKey, pqc.DomainEvidenceLedger, digest, signature)',
+    '"evidence-record"', '"evidence-head"',
     'evidence checkpoint does not match verified ledger head',
     'evidence ledger size changed outside the trusted writer',
     'file.Sync()', 'atomicWriteFile',

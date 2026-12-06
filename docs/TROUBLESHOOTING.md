@@ -1,4 +1,4 @@
-# GeDefense Linux 6.3.0 — Troubleshooting & Diagnostics
+# GeDefense Linux 6.4.0 — Troubleshooting & Diagnostics
 
 ---
 
@@ -24,6 +24,17 @@ cat /sys/kernel/security/lsm
 - **Symptom:** FIM reports tampered hashes or `xdr degraded` after manual file replacement.
 - **Fix:** Always deploy via immutable versioned releases (`OneClick.run` or `install-beta.sh`), update `/etc/vgt/gedefense/xdr-baseline.json` digests if modifying local binaries cleanly, and seal the release baseline via `POST /api/v1/fim/baseline` (`"scope": "release"`, `"confirm": "REBASELINE RELEASE"`).
 
+### Nightly AIDE Scan (`dailyaidecheck.service`) Frozen or Blocked
+- **Symptom:** The distribution's AIDE scan stalls at `/var/lib/vgt/gedefense/canaries/`; the journal shows a canary incident (`CANARY_SUSPICIOUS_SYSTEM_ACCESS`, `FREEZE_EXECUTION`) for `aide` reading `.aws_credentials` or `shadow.bak`.
+- **Cause:** AIDE scans the Nemesis canary decoys. Every access to a canary is (correctly) suspicious and triggers the deception response.
+- **Fix:** Verify/repair the scoped exclusion — it removes only that canary directory from AIDE's file selection, never the canary protection:
+  ```bash
+  cat /etc/aide/aide.conf.d/99-vgt-gedefense-canaries
+  sudo /usr/libexec/gedefense/gedefense-aide-canary-exclusion --check
+  sudo /usr/libexec/gedefense/gedefense-aide-canary-exclusion --apply
+  ```
+  Hosts without `/etc/aide/aide.conf.d` need no exclusion. Uninstall removes only the managed file: `sudo /usr/libexec/gedefense/gedefense-aide-canary-exclusion --remove`. See [`../ONECLICK-INSTALL.md`](../ONECLICK-INSTALL.md).
+
 ### Cannot Promote `Canary → Enforce`
 - **Symptom:** Promotion endpoint refuses transition with empty allowlist error.
 - **Fix:** Add at least one verified operator management IP/CIDR (`[defense] allowlist` or Settings UI), restart/reconcile so XDP shows `Allowlist SYNC`, then retry promotion.
@@ -35,3 +46,11 @@ cat /sys/kernel/security/lsm
 ### `EMERGENCY_STOP` Triggered (`/readyz` Returns Error, `/livez` OK)
 - **Check:** Verify whether `/var/lib/vgt/gedefense/EMERGENCY_STOP` exists and inspect `GET /api/v1/release`.
 - **Recovery:** Review signed forensics, verify no active compromise, clear via `POST /api/v1/release/emergency-stop/clear`, inspect kernel maps, and re-promote cautiously from `observe`.
+
+---
+
+## 3. Update Bundle Staged but Not Applied (6.4.0)
+
+- **Symptom:** The Updates area reports a job as `staged`, but the running release version does not change.
+- **Cause:** `staged` means verified and queued for the privileged worker. The worker performs the zero-trust second verification, preflight, A/B slot swap and health gate asynchronously; a failed gate triggers an automatic rollback instead of an applied update.
+- **Check / fix:** Inspect `GET /gateway/updates/status` (`jobs`, `update_window`, `slots`, `last_update_result`) and the updater worker logs (`journalctl -u gedefense-updater`). Reject a bundle that should not be applied via the Updates UI (critical step-up + reason). Contract, window and rollback: [`UPDATER.md`](UPDATER.md) · [`UPDATER-UPLOAD.md`](UPDATER-UPLOAD.md) · [`UPDATER-WINDOW.md`](UPDATER-WINDOW.md) · [`UPDATER-UI.md`](UPDATER-UI.md). Real-host upgrade/rollback rehearsal remains **NOT_TESTED** in the repository and is operator acceptance.

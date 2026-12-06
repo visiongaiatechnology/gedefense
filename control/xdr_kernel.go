@@ -16,6 +16,11 @@ type xdrKernelCore interface {
 	KernelProbeEvents() ([]CoreKernelProbeEvent, error)
 }
 
+// kernelProbeSeenLimit bounds the kernel-probe dedupe map. Above the bound the map
+// is rebuilt into a fresh allocation (compactSeenMap), which is what lets the Go
+// runtime release the buckets of a probe flood instead of keeping the peak layout.
+const kernelProbeSeenLimit = 4096
+
 func (e *XDREngine) consumeExecArgvEvents(events []CoreExecArgvEvent, drainErr error, maxCmdBytes int) time.Duration {
 	if e == nil {
 		return 10 * time.Second
@@ -109,13 +114,9 @@ func (e *XDREngine) claimKernelProbeRecord(ev CoreKernelProbeEvent, now time.Tim
 		return false
 	}
 	e.probeSeen[key] = now.Add(5 * time.Minute)
-	if len(e.probeSeen) > 4096 {
-		for k, until := range e.probeSeen {
-			if !until.After(now) {
-				delete(e.probeSeen, k)
-			}
-		}
-	}
+	// Deleting entries never releases a Go map's buckets; keep the peak layout of
+	// a probe flood from staying resident for the process lifetime.
+	e.probeSeen = compactSeenMap(e.probeSeen, now, kernelProbeSeenLimit)
 	return true
 }
 

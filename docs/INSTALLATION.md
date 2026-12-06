@@ -1,4 +1,4 @@
-# GeDefense Linux 6.3.1 — GeDefense Vasili Edition (CE) Installation Guide
+# GeDefense Linux 6.4.0 — GeDefense Vasili Edition (CE) Installation Guide
 
 > **Canonical Sources:** [`../ONECLICK-INSTALL.md`](../ONECLICK-INSTALL.md) · [`../OPERATIONS.md`](../OPERATIONS.md) · [`../TOOLCHAINS.lock`](../TOOLCHAINS.lock) · [`../RELEASE-KEYS.md`](../RELEASE-KEYS.md)
 
@@ -16,44 +16,46 @@
 
 ---
 
-## 2. Recommended: Verified One-Click Installer (`v6.3.1`)
+## 2. Recommended: Verified One-Click Installer (`v6.4.0`)
 
 Always download artifacts alongside their `.sha256` sidecars and verify integrity before running privileged installation:
 
 ```bash
-# 1. Download v6.3.1 release installer & checksum
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
+# 1. Download v6.4.0 release installer & checksum
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/VGT_GeDefense_V6_6.4.0_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/VGT_GeDefense_V6_6.4.0_OneClick.run.sha256
 
 # 2. Verify archive digest and inspect options non-destructively
-sha256sum --check VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
-chmod 0700 VGT_GeDefense_V6_6.3.1_OneClick.run
-./VGT_GeDefense_V6_6.3.1_OneClick.run --help
+sha256sum --check VGT_GeDefense_V6_6.4.0_OneClick.run.sha256
+chmod 0700 VGT_GeDefense_V6_6.4.0_OneClick.run
+./VGT_GeDefense_V6_6.4.0_OneClick.run --help
 
-# 3. Install interactively (verifies embedded Ed25519 release index + manifest offline before extraction)
-sudo ./VGT_GeDefense_V6_6.3.1_OneClick.run
+# 3. Install interactively (verifies the embedded signed release index + manifest offline before
+#    extraction; 6.4.0 uses hybrid ML-DSA-87+SLH-DSA signatures, legacy Ed25519 only inside
+#    the documented dual-verify window)
+sudo ./VGT_GeDefense_V6_6.4.0_OneClick.run
 ```
 
 ### Desktop Tray Client (Linux Workstation · Optional)
 
 ```bash
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run.sha256
-sha256sum --check GeDefense-6.3.1-Desktop-OneClick.run.sha256
-chmod 0700 GeDefense-6.3.1-Desktop-OneClick.run
-sudo ./GeDefense-6.3.1-Desktop-OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/GeDefense-6.4.0-Desktop-OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/GeDefense-6.4.0-Desktop-OneClick.run.sha256
+sha256sum --check GeDefense-6.4.0-Desktop-OneClick.run.sha256
+chmod 0700 GeDefense-6.4.0-Desktop-OneClick.run
+sudo ./GeDefense-6.4.0-Desktop-OneClick.run
 ```
 
 ---
 
-## 3. Source Archive Installation (`GeDefense-6.3.1-OneClick.run` / `Source.zip`)
+## 3. Source Archive Installation (`GeDefense-6.4.0-OneClick.run` / `Source.zip`)
 
 ```bash
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_Source.zip
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_Source.zip.sha256
-sha256sum --check VGT_GeDefense_V6_6.3.1_Source.zip.sha256
-unzip VGT_GeDefense_V6_6.3.1_Source.zip
-cd VGT_GeDefense_V6_6.3.1
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/VGT_GeDefense_V6_6.4.0_Source.zip
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/VGT_GeDefense_V6_6.4.0_Source.zip.sha256
+sha256sum --check VGT_GeDefense_V6_6.4.0_Source.zip.sha256
+unzip VGT_GeDefense_V6_6.4.0_Source.zip
+cd VGT_GeDefense_V6_6.4.0
 ```
 
 ---
@@ -72,7 +74,25 @@ cd VGT_GeDefense_V6_6.3.1
 
 ---
 
-## 5. Post-Install Verification & Rollback
+## 5. A/B Offline-Updater & PQC Migration Notes
+
+- **A/B offline updater (6.4.0):** after installation, signed bundles are uploaded
+  through the authenticated gateway/control API (RBAC + Argon2id step-up) and
+  applied by the privileged `gedefense-updater` worker. The control plane never
+  writes below `/opt/vgt/gedefense`. Build/upload/apply/rollback contract:
+  [`UPDATER.md`](UPDATER.md) · [`UPDATER-UPLOAD.md`](UPDATER-UPLOAD.md) ·
+  [`UPDATER-WINDOW.md`](UPDATER-WINDOW.md) · [`UPDATER-UI.md`](UPDATER-UI.md).
+- **Post-quantum migration:** 6.4.0 writes ML-DSA-87 V2 artifacts (policy,
+  evidence, forensics, permits) and hybrid root/offline signatures. Back up the
+  encrypted stores, storage master key and the new `*.mldsa87`/`*.pub.mldsa87`
+  anchors before upgrading; keep the dual-verify windows
+  (`GEDEFENSE_PQC_LEGACY_VERIFY`, `GEDEFENSE_MAC_LEGACY_VERIFY`) open until every
+  host has written V2 state. Details: [`MIGRATION-NOTES.md`](../MIGRATION-NOTES.md) ·
+  [`CRYPTOGRAPHY.md`](../CRYPTOGRAPHY.md) · [`PQC-MIGRATION.md`](PQC-MIGRATION.md).
+
+---
+
+## 6. Post-Install Verification & Rollback
 
 ```bash
 # 1. Verify active systemd units and bpffs mount
@@ -85,6 +105,13 @@ curl --fail http://127.0.0.1:9844/readyz
 
 # 3. Verify BPF LSM availability for AP-1..AP-5 & Titan Exec Gate
 cat /sys/kernel/security/lsm
+
+# 4. AIDE compatibility (only relevant when the distribution ships AIDE):
+#    exactly /var/lib/vgt/gedefense/canaries is excluded from the AIDE scan so
+#    dailyaidecheck is not frozen by CANARY_SUSPICIOUS_SYSTEM_ACCESS. The canary
+#    access protection itself stays active (see ../ONECLICK-INSTALL.md).
+cat /etc/aide/aide.conf.d/99-vgt-gedefense-canaries 2>/dev/null || true
+sudo /usr/libexec/gedefense/gedefense-aide-canary-exclusion --check
 
 # Verify Qt6/Systemlib ABI & rollback to prior verified immutable release if host qualification fails
 sudo /opt/vgt/gedefense/current/scripts/rollback-gedefense.sh --check-abi

@@ -47,6 +47,15 @@ RestrictSUIDSGID=true
 RestrictRealtime=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
+# V6.3.2 AP-3: the control plane caps its Go heap at 512 MiB by default
+# (GOMEMLIMIT; an operator-provided GOMEMLIMIT is clamped by the binary to the
+# documented 256 MiB..4 GiB range and logged at start). MemoryHigh throttles
+# reclaim before that ceiling is reached and MemoryMax is the hard boundary
+# against a runaway heap leaking into the host. If GOMEMLIMIT is raised above
+# 512 MiB, raise MemoryMax with it so systemd does not kill the process first.
+# The measured pre-6.3.2 failure mode of this unit was 4.0 GiB RSS / 6.3 GiB peak.
+MemoryHigh=512M
+MemoryMax=640M
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM

@@ -1,7 +1,7 @@
 // V6.3.0 AP-1: authenticated transport for the executable-inode trust family
 // (`EXEC_INODE_*`, `MALWARE_INODE_*`). The kernel guard denies by `(s_dev,
 // i_ino)` of the real executable; this file only frames and validates the
-// VGT3 records. Path tokens are base64url-encoded absolute paths.
+// VGT4 records. Path tokens are base64url-encoded absolute paths.
 //
 // Wire vocabulary (additive; a core that predates the family answers "unknown
 // command" and the capability is reported as missing, never as an XDR outage):

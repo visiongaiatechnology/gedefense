@@ -14,14 +14,19 @@
 //!
 //! Wave 3c (structure-only) split: this parent keeps the public API and
 //! re-exports the children — `tree` (`/proc` model and tree/group collection),
-//! `signals` (protection allowlist and pidfd-verified signaling) and `requests`
-//! (strict wire parsing and group `SIGSTOP`/`SIGCONT`). The synthetic-`/proc`
-//! tests stay in `process_tree_tests.rs`.
+//! `signals` (protection allowlist and pidfd-verified signaling), `requests`
+//! (strict wire parsing and group `SIGSTOP`/`SIGCONT`) and `maintenance`
+//! (v6.3.2 AP 1: verified system-maintenance ancestry that keeps benign
+//! package-manager transactions out of the freeze/kill path). The synthetic-
+//! `/proc` tests stay in `process_tree_tests.rs` and
+//! `process_tree_maintenance_tests.rs`.
 
+mod maintenance;
 mod requests;
 mod signals;
 mod tree;
 
+pub(crate) use self::maintenance::*;
 pub(crate) use self::requests::*;
 pub(crate) use self::signals::*;
 pub(crate) use self::tree::*;

@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
+import stat
 import sys
 import zipfile
 from pathlib import Path
@@ -460,9 +462,178 @@ def _remove_tree(path: Path) -> None:
         shutil.rmtree(path, ignore_errors=False)
 
 
+# ---------------------------------------------------------------------------
+# Deterministic release-root key derivation (AP 27, Track B)
+# ---------------------------------------------------------------------------
+
+_DERIVE_DOMAIN = b"VGT-RELEASE-ROOT-KEY-DERIVE-V1\n"
+_DERIVE_SCRYPT_N = 1 << 15
+_DERIVE_SCRYPT_R = 8
+_DERIVE_SCRYPT_P = 1
+_DERIVE_SCRYPT_DKLEN = 64
+_DERIVE_PURPOSES = {
+    "ed25519": (b"ed25519-release-v1", 32),
+    "mldsa87": (b"mldsa87-release-v1", 32),
+    "slhdsa": (b"slhdsa-shake256s-release-v1", 128),
+}
+
+
+def _hkdf_sha512(secret: bytes, salt: bytes, info: bytes, length: int) -> bytes:
+    prk = hmac.new(salt, secret, hashlib.sha512).digest()
+    okm = b""
+    block = b""
+    counter = 1
+    while len(okm) < length:
+        block = hmac.new(prk, block + info + bytes([counter]), hashlib.sha512).digest()
+        okm += block
+        counter += 1
+    return okm[:length]
+
+
+def _derive_release_material(master: bytes, index: int) -> dict[str, bytes]:
+    salt = hashlib.sha512(_DERIVE_DOMAIN + b"scrypt-salt-v1").digest()
+    ikm = hashlib.scrypt(
+        master, salt=salt, n=_DERIVE_SCRYPT_N, r=_DERIVE_SCRYPT_R, p=_DERIVE_SCRYPT_P,
+        dklen=_DERIVE_SCRYPT_DKLEN, maxmem=64 * 1024 * 1024,
+    )
+    info_index = index.to_bytes(4, "big")
+    derived: dict[str, bytes] = {}
+    for name, (purpose, length) in _DERIVE_PURPOSES.items():
+        info = _DERIVE_DOMAIN + purpose + b"\x00" + info_index
+        derived[name] = _hkdf_sha512(ikm, _DERIVE_DOMAIN, info, length)
+    return derived
+
+
+def _read_derive_master(args: argparse.Namespace) -> bytes:
+    env_value = os.environ.get("VGT_RELEASE_MASTER_PASSPHRASE", "")
+    sources = int(bool(args.master_seed_file)) + int(bool(args.passphrase_stdin)) + int(bool(env_value))
+    if sources == 0:
+        raise security.ReleaseError("provide --master-seed-file, --passphrase-stdin or VGT_RELEASE_MASTER_PASSPHRASE")
+    if sources > 1:
+        raise security.ReleaseError("provide exactly one master-input source")
+    if args.master_seed_file:
+        path = Path(args.master_seed_file)
+        if not path.is_absolute():
+            raise security.ReleaseError("master seed path must be absolute")
+        info = os.lstat(path)
+        if not stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+            raise security.ReleaseError("master seed must be a regular non-symlink file")
+        if info.st_mode & 0o077:
+            raise security.ReleaseError("master seed must be mode 0600")
+        raw = security.read_limited(path, limit=4096)
+        # Raw high-entropy seeds are used verbatim (a seed byte may be 0x0a).
+        if len(raw) == 32:
+            return raw
+        text = raw.rstrip(b"\r\n")
+        if len(text) == 64:
+            try:
+                decoded = bytes.fromhex(text.decode("ascii"))
+            except (UnicodeDecodeError, ValueError):
+                decoded = b""
+            if len(decoded) == 32:
+                return decoded
+        import base64
+
+        for decoder in (base64.b64decode, base64.urlsafe_b64decode):
+            try:
+                decoded = decoder(text, validate=True)
+            except (ValueError, TypeError):
+                continue
+            if len(decoded) == 32:
+                return decoded
+        raise security.ReleaseError("master seed must be raw 32 bytes, 64 hex chars or base64 of 32 bytes")
+    if args.passphrase_stdin:
+        raw = sys.stdin.buffer.read(4097)
+        if len(raw) > 4096:
+            raise security.ReleaseError("passphrase exceeds the 4096-byte bound")
+        return raw.rstrip(b"\r\n")
+    return env_value.encode("utf-8").rstrip(b"\r\n")
+
+
+def _write_derived_private(path: Path, data: bytes, force: bool) -> None:
+    if path.exists() and not force:
+        raise security.ReleaseError(f"{path.name} already exists; refusing to overwrite without --force")
+    security.write_atomic(path, data, 0o600)
+
+
+def cmd_derive_release_key(args: argparse.Namespace) -> int:
+    if args.key_index < 0 or args.key_index > 0xFFFFFFFF:
+        raise security.ReleaseError("--key-index must be a uint32")
+    master = _read_derive_master(args)
+    derived = _derive_release_material(master, args.key_index)
+    seed = derived["ed25519"]
+    public = security.ed25519_public_from_seed(seed)
+    key = security.ReleaseKey(seed=seed, public=public)
+    if args.emit_pin:
+        if args.out_private or args.out_public:
+            raise security.ReleaseError("--emit-pin cannot be combined with output directories")
+        print(f"RELEASE_SIGNING_PUBLIC_KEY={public.hex()}")
+        return 0
+    private_files: list[str] = []
+    public_files: list[str] = []
+    if args.out_private:
+        directory = Path(args.out_private)
+        if not directory.is_absolute():
+            raise security.ReleaseError("--out-private must be absolute")
+        directory.mkdir(parents=True, exist_ok=True)
+        os.chmod(directory, 0o700)
+        # Signer-compatible Ed25519 file: 64 raw bytes (seed||public), exactly what
+        # scripts/build-offline-update-bundle.sh and vgt-release-sign sign accept.
+        _write_derived_private(directory / "ed25519-private.key", key.private_raw, args.force)
+        _write_derived_private(directory / "mldsa87.seed", derived["mldsa87"], args.force)
+        # SLH-DSA key material needs FIPS 205 key generation (PK.root); the Python
+        # stdlib path derives the 128-byte material but cannot finalize the SK, so
+        # the signer-compatible slhdsa.sk is produced by the Go tool only.
+        private_files = ["ed25519-private.key", "mldsa87.seed"]
+    if args.out_public:
+        directory = Path(args.out_public)
+        if not directory.is_absolute():
+            raise security.ReleaseError("--out-public must be absolute")
+        directory.mkdir(parents=True, exist_ok=True)
+        os.chmod(directory, 0o755)
+        target = directory / "ed25519-public.key"
+        if target.exists() and not args.force:
+            raise security.ReleaseError("ed25519-public.key already exists; refusing to overwrite without --force")
+        security.write_atomic(target, public, 0o644)
+        public_files = ["ed25519-public.key"]
+    document = {
+        "schema": "vgt.gedefense.release-key-derivation.v1",
+        "implementation": "python-stdlib",
+        "index": args.key_index,
+        "kdf": {
+            "algorithm": "scrypt+hkdf-sha512",
+            "domain": _DERIVE_DOMAIN.decode("utf-8"),
+            "scrypt": {"n": _DERIVE_SCRYPT_N, "r": _DERIVE_SCRYPT_R, "p": _DERIVE_SCRYPT_P, "dklen": _DERIVE_SCRYPT_DKLEN},
+            "purposes": ["ed25519-release-v1", "mldsa87-release-v1", "slhdsa-shake256s-release-v1"],
+        },
+        "ed25519": {
+            "public_key_hex": key.public_hex,
+            "key_id": "ed25519:" + hashlib.sha256(key.public).hexdigest()[:16],
+            "legacy_signer_id": key.signer_id,
+            "sha256": key.fingerprint,
+        },
+        "mldsa87": {"public_key": None, "note": "derive with the Go vgt-release-sign tool for PQC public keys"},
+        "slhdsa": {"public_key": None, "note": "derive with the Go vgt-release-sign tool for PQC public keys; slhdsa.sk is Go-only"},
+        "private_files": private_files,
+        "public_files": public_files,
+    }
+    print(json.dumps(document, indent=2, sort_keys=True))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="release-tool.py", description="GeDefense offline release tooling")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    derive = sub.add_parser("derive-release-key", help="deterministically derive the offline release-root keys from one master seed")
+    derive.add_argument("--master-seed-file", default="")
+    derive.add_argument("--passphrase-stdin", action="store_true")
+    derive.add_argument("--key-index", type=int, default=0)
+    derive.add_argument("--out-private", default="")
+    derive.add_argument("--out-public", default="")
+    derive.add_argument("--force", action="store_true")
+    derive.add_argument("--emit-pin", action="store_true")
+    derive.set_defaults(func=cmd_derive_release_key)
 
     keygen = sub.add_parser("keygen", help="generate a local Ed25519 release key pair")
     keygen.add_argument("--out", required=True)

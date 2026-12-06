@@ -161,6 +161,10 @@ func (e *CaseEngine) load() error {
 		} else {
 			log.Printf("case store repaired: %d duplicate fingerprint records merged into existing cases", e.repaired)
 		}
+		// V6.3.2 AP-3: a one-off case-store repair decodes and rewrites the whole
+		// 16 MiB-bounded history. Return that transient working set to the OS now
+		// instead of waiting for the next heap growth cycle.
+		releaseHeapToOS()
 	}
 	return nil
 }

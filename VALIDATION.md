@@ -57,7 +57,7 @@ This build environment cannot substitute for the destination kernel, driver or B
 1. the eBPF verifier accepts the program;
 2. native or generic XDP attaches to the selected interface;
 3. the Rust socket is created with the expected identity;
-4. authenticated VGT3 IPC succeeds;
+4. authenticated VGT4 IPC succeeds;
 5. `core_connected=true` is reported by the control plane;
 6. the public TLS gateway passes authenticated backend and liveness checks.
 

@@ -216,9 +216,18 @@ fn trusted_group_exemption_keeps_package_managers_and_builds_unfrozen() {
     assert!(!group_has_trusted_comm(600, &plain_table, &trusted));
     // Special groups are always exempt (never a freeze target).
     assert!(group_has_trusted_comm(1, &plain_table, &trusted));
-    // Built-in trusted list covers the documented package-manager set.
-    for name in ["apt", "apt-get", "dpkg", "tar"] {
+    // Built-in trusted list covers the documented build/backup set; the standard
+    // Debian/Ubuntu maintenance programs live in the rename-only tier instead
+    // (v6.3.2 AP 1) so their entropy signal stays live.
+    for name in ["tar", "gzip", "cargo", "rustc", "dpkg-deb"] {
         assert!(crate::ransom::TRUSTED_COMMS.contains(&name), "{name}");
+    }
+    for name in ["apt", "apt-get", "dpkg", "logrotate", "ldconfig"] {
+        assert!(
+            crate::ransom::MAINTENANCE_RENAME_COMMS.contains(&name),
+            "{name}"
+        );
+        assert!(!crate::ransom::TRUSTED_COMMS.contains(&name), "{name}");
     }
 }
 

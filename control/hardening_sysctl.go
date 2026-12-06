@@ -22,6 +22,35 @@ type SysctlTransactionApplier struct {
 	profiles           map[string]SysctlProfile
 	defaultProfile     string
 	allowAdHocControls bool
+	// settingsSource, when wired, resolves the administrable profile catalogue from
+	// the persisted Fabric revision on every preview/reverse. The compiled-in
+	// defaults are only the seed; an operator-defined profile must be usable without
+	// a service restart (AP 4 persistent-profile alignment).
+	settingsSource func() HardeningSysctlSettings
+}
+
+// SetSettingsSource installs the resolver of the persisted Host Security sysctl
+// catalogue. A nil source restores the compiled-in default catalogue.
+func (a *SysctlTransactionApplier) SetSettingsSource(source func() HardeningSysctlSettings) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.settingsSource = source
+	a.mu.Unlock()
+}
+
+// refreshProfiles re-reads the persisted catalogue before a decision that depends
+// on it. An invalid persisted catalogue fails closed instead of silently applying
+// the wrong profile.
+func (a *SysctlTransactionApplier) refreshProfiles() error {
+	a.mu.RLock()
+	source := a.settingsSource
+	a.mu.RUnlock()
+	if source == nil {
+		return nil
+	}
+	return a.UpdateProfiles(source())
 }
 
 type sysctlControlDefinition struct {
@@ -318,6 +347,9 @@ func (a *SysctlTransactionApplier) Preview(
 	if a.core == nil {
 		return nil, nil, errors.New("privileged core is unavailable")
 	}
+	if err := a.refreshProfiles(); err != nil {
+		return nil, nil, fmt.Errorf("hardening profile catalogue is invalid: %w", err)
+	}
 	profiles, defaultProfile, allowAdHoc := a.profileSet()
 	profile, err := decodeSysctlProfileRequest(payload, profiles, defaultProfile, allowAdHoc)
 	if err != nil {
@@ -538,6 +570,9 @@ func (a *SysctlTransactionApplier) Reverse(
 	beforeRaw json.RawMessage,
 	afterRaw json.RawMessage,
 ) error {
+	if err := a.refreshProfiles(); err != nil {
+		return fmt.Errorf("hardening profile catalogue is invalid: %w", err)
+	}
 	beforeProfile, before, beforePersistent, err := decodeSysctlState(beforeRaw)
 	if err != nil {
 		return err

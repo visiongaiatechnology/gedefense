@@ -379,13 +379,9 @@ func (e *XDREngine) claimBpfGuardRecord(event CoreBpfGuardEvent, now time.Time) 
 		return false
 	}
 	e.bpfGuardSeen[key] = now.Add(bpfGuardDedupeTTL)
-	if len(e.bpfGuardSeen) > bpfGuardSeenLimit {
-		for seenKey, until := range e.bpfGuardSeen {
-			if !until.After(now) {
-				delete(e.bpfGuardSeen, seenKey)
-			}
-		}
-	}
+	// Deleting entries never releases a Go map's buckets; rebuild at the bound so a
+	// helper-mask flood does not keep its peak layout for the process lifetime.
+	e.bpfGuardSeen = compactSeenMap(e.bpfGuardSeen, now, bpfGuardSeenLimit)
 	return true
 }
 
@@ -416,12 +412,6 @@ func (e *XDREngine) bpfGuardRememberRisk(event CoreBpfGuardEvent, now time.Time)
 		}
 		aggregate |= uint32(mask)
 	}
-	if len(e.bpfGuardSeen) > bpfGuardSeenLimit {
-		for seenKey, until := range e.bpfGuardSeen {
-			if !until.After(now) {
-				delete(e.bpfGuardSeen, seenKey)
-			}
-		}
-	}
+	e.bpfGuardSeen = compactSeenMap(e.bpfGuardSeen, now, bpfGuardSeenLimit)
 	return aggregate
 }

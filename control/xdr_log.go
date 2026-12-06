@@ -3,9 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,13 +16,15 @@ import (
 )
 
 const incidentRecordVersion = 2
-const incidentDomain = "VGT-GEDEFENSE-INCIDENT-V2\x00"
 
 type incidentRecord struct {
 	Version  int         `json:"version"`
 	Incident XDRIncident `json:"incident"`
 	PrevHash string      `json:"prev_hash"`
 	Hash     string      `json:"hash"`
+	// MACVersion is the additive MAC-scheme version (2 = HMAC-SHA-512 V2). It is
+	// part of the V2 MAC input; a missing/0 value means the legacy V1 record.
+	MACVersion int `json:"mac_version,omitempty"`
 }
 
 type IncidentLogger struct {
@@ -203,22 +203,6 @@ func writeHeadCheckpointWithStorage(path, hash string, storage *StorageCipher) e
 	return atomicWriteFile(path, data, 0o600)
 }
 
-func deriveHMACSubkey(master []byte, domain string) []byte {
-	mac := hmac.New(sha256.New, master)
-	_, _ = mac.Write([]byte("VGT-GEDEFENSE-KDF-V1\x00"))
-	_, _ = mac.Write([]byte(domain))
-	return mac.Sum(nil)
-}
-
-func incidentRecordMAC(key []byte, previous string, payload []byte) []byte {
-	mac := hmac.New(sha256.New, key)
-	_, _ = mac.Write([]byte(incidentDomain))
-	_, _ = mac.Write([]byte(previous))
-	_, _ = mac.Write([]byte{0})
-	_, _ = mac.Write(payload)
-	return mac.Sum(nil)
-}
-
 func decodeIncidentLine(path string, line []byte, lineNo uint64, storage *StorageCipher) (incidentRecord, bool, error) {
 	legacy := false
 	plain := append([]byte(nil), line...)
@@ -287,17 +271,12 @@ func verifyIncidentLogWithStorage(path string, key []byte, storage *StorageCiphe
 			return "", 0, false, fmt.Errorf("incident log chain break at line %d", lineNo)
 		}
 		storedHash := r.Hash
-		if len(storedHash) != sha256.Size*2 {
-			return "", 0, false, fmt.Errorf("incident log line %d has invalid hash length", lineNo)
-		}
-		r.Incident.RecordHash = ""
-		payload, err := json.Marshal(r.Incident)
+		payload, err := readIncidentPayload(&r)
 		if err != nil {
 			return "", 0, false, fmt.Errorf("incident log line %d cannot be canonicalized: %w", lineNo, err)
 		}
-		expected, err := hex.DecodeString(storedHash)
-		if err != nil || !hmac.Equal(expected, incidentRecordMAC(key, last, payload)) {
-			return "", 0, false, fmt.Errorf("incident log authentication failed at line %d", lineNo)
+		if err := verifyIncidentRecordMAC(r, key, last, payload); err != nil {
+			return "", 0, false, fmt.Errorf("incident log authentication failed at line %d: %w", lineNo, err)
 		}
 		last = storedHash
 	}
@@ -410,56 +389,6 @@ func (l *IncidentLogger) Verify() error {
 // The whole file is walked because the records are variable length and the chain is
 // sequential; the result is held in a ring of the requested size, so the memory cost is
 // the answer rather than the file.
-func (l *IncidentLogger) ReadRecent(limit int) ([]XDRIncident, error) {
-	if l == nil || limit <= 0 {
-		return nil, nil
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.integrityErr != nil {
-		// A quarantined log is not read. Its contents are exactly what is in doubt.
-		return nil, fmt.Errorf("incident log is quarantined: %w", l.integrityErr)
-	}
-	f, err := os.Open(l.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	if st, statErr := f.Stat(); statErr != nil {
-		return nil, statErr
-	} else if st.Mode().Perm()&0o077 != 0 {
-		return nil, errors.New("incident log must not be group/world accessible")
-	}
-
-	ring := make([]XDRIncident, 0, limit)
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 4096), 4<<20)
-	var lineNo uint64
-	for sc.Scan() {
-		lineNo++
-		record, _, decodeErr := decodeIncidentLine(l.path, sc.Bytes(), lineNo, l.crypto)
-		if decodeErr != nil {
-			// The chain was verified when the logger was constructed, so a line that
-			// cannot be read here is a change since then. Refusing is the only honest
-			// answer: returning the records that happen to parse would present a
-			// truncated history as the whole one.
-			return nil, fmt.Errorf("incident log line %d is malformed: %w", lineNo, decodeErr)
-		}
-		if len(ring) < limit {
-			ring = append(ring, record.Incident)
-			continue
-		}
-		copy(ring, ring[1:])
-		ring[limit-1] = record.Incident
-	}
-	if err := sc.Err(); err != nil {
-		return nil, err
-	}
-	return ring, nil
-}
 
 func (l *IncidentLogger) Append(i XDRIncident) (string, error) {
 	l.mu.Lock()
@@ -497,9 +426,15 @@ func (l *IncidentLogger) Append(i XDRIncident) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	hash := hex.EncodeToString(incidentRecordMAC(l.key, l.prevHash, payload))
+	subkey, err := deriveIncidentSubkeyV2(l.key)
+	if err != nil {
+		l.integrityErr = err
+		return "", err
+	}
+	hash := hex.EncodeToString(incidentRecordMACV2(subkey, l.prevHash, incidentRecordVersion, incidentMACVersionV2, payload))
+	clear(subkey)
 	i.RecordHash = hash
-	r := incidentRecord{Version: incidentRecordVersion, Incident: i, PrevHash: l.prevHash, Hash: hash}
+	r := incidentRecord{Version: incidentRecordVersion, Incident: i, PrevHash: l.prevHash, Hash: hash, MACVersion: incidentMACVersionV2}
 	line, err := json.Marshal(r)
 	if err != nil {
 		return "", err

@@ -10,16 +10,16 @@ import (
 )
 
 const (
-	maxExecArgvEventsPerResponse   = 32
-	maxExecArgvPayloadBytes        = 20000
-	maxKernelProbeEventsPerReply   = 32
-	maxKernelProbePayloadBytes     = 12000
-	KernelProbeKindPtrace      uint8 = 1
-	KernelProbeKindProtocol    uint8 = 2
-	KernelProbeKindCredOpenat  uint8 = 3
-	KernelProbeKindSymlink     uint8 = 4
-	KernelProbeActionDeny      uint8 = 1
-	KernelProbeActionAudit     uint8 = 2
+	maxExecArgvEventsPerResponse       = 32
+	maxExecArgvPayloadBytes            = 20000
+	maxKernelProbeEventsPerReply       = 32
+	maxKernelProbePayloadBytes         = 12000
+	KernelProbeKindPtrace        uint8 = 1
+	KernelProbeKindProtocol      uint8 = 2
+	KernelProbeKindCredOpenat    uint8 = 3
+	KernelProbeKindSymlink       uint8 = 4
+	KernelProbeActionDeny        uint8 = 1
+	KernelProbeActionAudit       uint8 = 2
 )
 
 type CoreExecArgvEvent struct {

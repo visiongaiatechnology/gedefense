@@ -1,4 +1,6 @@
 SHELL := /bin/bash
+# FIND-NEW-01: one central release version; every shipped binary inherits it.
+VERSION := $(shell tr -d '\r\n' < $(CURDIR)/VERSION)
 GO ?= go
 CARGO ?= cargo
 RUST_STABLE ?= 1.97.1
@@ -9,8 +11,10 @@ MUSL_TARGET_X86_64 ?= x86_64-unknown-linux-musl
 MUSL_TARGET_AARCH64 ?= aarch64-unknown-linux-musl
 MUSL_TARGET ?= $(MUSL_TARGET_X86_64)
 
-.PHONY: all test test-race fuzz-smoke security-audit go gateway rust-ebpf rust-core rust-core-musl rust-check rust-helper rust full clean
-all: test go gateway
+.PHONY: all test test-race fuzz-smoke security-audit go gateway updater update-bundle-tool rust-ebpf rust-core rust-core-musl rust-check rust-helper rust full clean
+# Release trust-pin package for -ldflags -X build-time Ed25519 pinning (task 28).
+RELEASE_TRUST_PKG := github.com/visiongaiatechnology/gedefense/control/internal/updater
+all: test go gateway updater
 
 test:
 	cd control && $(GO) test ./... && $(GO) vet ./...
@@ -59,11 +63,37 @@ fuzz-smoke:
 
 go:
 	mkdir -p dist
-	cd control && CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o ../dist/gedefense-control .
+	@active=$$(./scripts/release-public-key-hex.sh active) || exit 1; \
+	overlap=$$(./scripts/release-public-key-hex.sh overlap) || exit 1; \
+	if [ -n "$$overlap" ] && [ -z "$$active" ]; then echo "overlap release pin requires an active release pin" >&2; exit 1; fi; \
+	ldflags="-s -w -buildid="; \
+	if [ -n "$$active" ]; then ldflags="$$ldflags -X $(RELEASE_TRUST_PKG).PinnedReleasePublicKeyHex=$$active"; fi; \
+	if [ -n "$$overlap" ]; then ldflags="$$ldflags -X $(RELEASE_TRUST_PKG).PinnedReleaseOverlapPublicKeyHex=$$overlap"; fi; \
+	cd control && CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags="$$ldflags" -o ../dist/gedefense-control .
 
 gateway:
 	mkdir -p dist
 	cd gateway && CGO_ENABLED=1 $(GO) build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -extldflags=-Wl,--build-id=none" -o ../dist/gedefense-access .
+
+# AP 6 B2: privileged A/B offline updater worker (systemd oneshot via
+# gedefense-updater.path). Static build, no cgo, no network.
+# FIND-NEW-01: the version comes from VERSION; a plain Makefile-less build uses
+# the matching source default so `--version` never reports the old release.
+updater:
+	mkdir -p dist
+	@active=$$(./scripts/release-public-key-hex.sh active) || exit 1; \
+	overlap=$$(./scripts/release-public-key-hex.sh overlap) || exit 1; \
+	if [ -n "$$overlap" ] && [ -z "$$active" ]; then echo "overlap release pin requires an active release pin" >&2; exit 1; fi; \
+	ldflags="-s -w -buildid= -X main.version=$(VERSION)"; \
+	if [ -n "$$active" ]; then ldflags="$$ldflags -X $(RELEASE_TRUST_PKG).PinnedReleasePublicKeyHex=$$active"; fi; \
+	if [ -n "$$overlap" ]; then ldflags="$$ldflags -X $(RELEASE_TRUST_PKG).PinnedReleaseOverlapPublicKeyHex=$$overlap"; fi; \
+	cd control && CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags="$$ldflags" -o ../dist/gedefense-updater ./cmd/gedefense-updater
+
+# Release tooling: deterministic A/B bundle assembler/signer (not shipped on
+# target hosts; invoked by scripts/build-offline-update-bundle.sh).
+update-bundle-tool:
+	mkdir -p dist
+	cd control && CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o ../dist/gedefense-bundle-tool ./internal/updater/bundletool
 
 rust-ebpf:
 	$(CARGO) +$(RUST_NIGHTLY) build --locked --manifest-path rust/Cargo.toml -p gedefense-ebpf --release --target bpfel-unknown-none -Z build-std=core
@@ -108,7 +138,7 @@ rust-helper:
 	install -m 0755 rust/target/release/gedefense-cell-helper dist/gedefense-cell-helper
 
 rust: rust-ebpf rust-core rust-core-musl rust-helper
-full: test go gateway rust
+full: test go gateway updater rust
 
 clean:
 	rm -rf dist rust/target

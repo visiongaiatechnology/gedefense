@@ -36,7 +36,9 @@ PUBKEY="$WORK/keys/release-public.key"
 PRIVKEY="$WORK/keys/release-private.key"
 ARTIFACTS="$WORK/artifacts"
 mkdir -p "$ARTIFACTS"
-for name in gedefense-control gedefense-core gedefense-ebpf; do printf 'fixture %s\n' "$name" > "$ARTIFACTS/$name"; done
+# Fixtures include the A/B updater so the cross-language manifest rehearsal covers
+# the same signed binary set as the release contract (6 binary artifacts + metadata).
+for name in gedefense-control gedefense-core gedefense-ebpf gedefense-updater; do printf 'fixture %s\n' "$name" > "$ARTIFACTS/$name"; done
 printf '{"spdxVersion":"SPDX-2.3"}\n' > "$ARTIFACTS/sbom.spdx.json"
 printf '{"schema":"vgt.gedefense.build-provenance.v1"}\n' > "$ARTIFACTS/build-provenance.json"
 

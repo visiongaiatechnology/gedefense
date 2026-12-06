@@ -6,7 +6,7 @@ package main
 //
 // The control plane is unprivileged (CapEff=0); every lifecycle action is one
 // authenticated text request to the privileged helper over the Unix socket.
-// Wire: fields separated by 0x1f, payload base64url (no padding), HMAC-SHA256 tag
+// Wire: fields separated by 0x1f, payload base64url (no padding), VGT5 HMAC-SHA-512 tag
 // over the exact bytes. A missing helper is a capability fact
 // (ErrParserCellsRuntimeUnavailable), never a mode to be papered over.
 
@@ -14,7 +14,7 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -27,10 +27,14 @@ import (
 )
 
 const (
-	parserCellRequestMaxBytes   = 8 << 10
-	parserCellResponseMaxBytes  = 64 << 10
-	parserCellFrameTag          = "VGTGC2"
-	parserCellResponseTag       = "VGTGC2R"
+	parserCellRequestMaxBytes  = 8 << 10
+	parserCellResponseMaxBytes = 64 << 10
+	parserCellFrameTag         = "VGT5"
+	parserCellResponseTag      = "VGT5R"
+	// parserCellMACDomainV2 is the versioned cross-language MAC domain; the tag
+	// inside the frame is the wire-version marker, the domain separates this MAC
+	// from every other HMAC in the platform.
+	parserCellMACDomainV2       = "VGT-GEDEFENSE-CELL-MAC-V2\x00"
 	parserCellSep               = "\x1f"
 	parserCellMaxFields         = 24
 	parserCellMaxValueBytes     = 4096
@@ -416,7 +420,7 @@ func parseParserCellResponse(line, id string, key []byte) ([]byte, error) {
 	if fields[2] != "OK" && fields[2] != "ERR" {
 		return nil, parserCellProtocol("invalid response status")
 	}
-	if len(fields[4]) != sha256.Size*2 {
+	if len(fields[4]) != sha512.Size*2 {
 		return nil, parserCellProtocol("invalid response authentication tag")
 	}
 	provided, err := hex.DecodeString(fields[4])
@@ -455,7 +459,8 @@ func parseParserCellError(payload []byte) error {
 }
 
 func parserCellMAC(key []byte, input string) []byte {
-	mack := hmac.New(sha256.New, key)
+	mack := hmac.New(sha512.New, key)
+	mack.Write([]byte(parserCellMACDomainV2))
 	mack.Write([]byte(input))
 	return mack.Sum(nil)
 }

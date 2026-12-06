@@ -45,6 +45,26 @@ curl --fail http://127.0.0.1:9843/readyz
 mountpoint /sys/fs/bpf
 ```
 
+### Status-Hinweise (AP 4)
+
+- `transaction.reconcile_deferred` (Warning) bzw. `reconcile_deferred=true` im
+  Transaction-Status: Die Core-IPC-Verbindung antwortete beim Start noch nicht.
+  Es wurde **nichts** als `recovery_required` reklassifiziert; der Abgleich wird
+  automatisch alle paar Sekunden nachgeholt (`transaction.reconcile_completed`).
+  `recovery_required` bedeutet weiterhin echte, fail-closed zu behandelnde
+  Inkonsistenz.
+- `styx.sync_state=applied` mit `paths_inactive>0` und
+  `identities[].state=inactive`: konfigurierte `per_cell`-Units sind gestoppt
+  (kein Cgroup im Unified-Tree). Das wird je Zelle gemeldet und degradiert das
+  StyX-Subsystem **nicht** global. Nur `identities[].state=unresolved` (Pfad
+  vorhanden, aber nicht inspizierbar) bleibt ein Defekt und setzt
+  `degraded=true`.
+- `core_mode` trägt den aktuellen `titan-exec:<mode>` aus dem Policy-Sync (nicht
+  mehr den Boot-String): `off|observe|contain|untrusted|strict` sind bestätigte
+  Modi, `inactive` = Kernel-Hook kann den konfigurierten Modus nicht durchsetzen,
+  `unknown` = Sync pending/fehlgeschlagen. Der Detailblock `titan_exec` nennt
+  zusätzlich Kernel-Pfad, LSM- und Offset-Fakten.
+
 ## Management-Allowlist
 
 Konfiguration:
@@ -55,6 +75,190 @@ allowlist = "198.51.100.42/32,2001:db8:42::/64"
 ```
 
 Die Adressen oben sind Dokumentationsnetze. Auf einem Beta-Host müssen reale Operator-Quellen eingetragen werden. Nach Konfigurationsänderung Core und Control Plane kontrolliert neu starten. Das Dashboard muss `Allowlist SYNC` melden, bevor Enforce freigegeben werden kann.
+
+## XDR-Prozess-Ausnahmen (`advanced.allow_processes`) — nur über die Settings-API
+
+Einträge in `advanced.allow_processes` nehmen exakt benannte Programme von der
+normalen XDR-Bewertung aus. Diese Liste gehört zur **laufenden, signierten
+Runtime-Konfiguration** und wird ausschließlich über die Settings-API geändert:
+
+```text
+PUT /api/v1/settings/xdr      JSON: {"expected_revision": <N>, "settings": { ...vollständiges XDR-Modul... }}
+```
+
+Im Dashboard ist das derselbe Vorgang unter **XDR → Allowed Executables**; der
+Browser spricht über das Gateway (`:9843`) mit derselben API.
+
+### Warum nicht `/etc/vgt/gedefense/gedefense.toml` direkt editieren
+
+Die TOML ist **Bootstrap/Default** und liefert nur den Startwert für die erste
+Runtime-Revision. Danach ist das verschlüsselte, HMAC-authentisierte
+Runtime-Settings-Dokument (Revision + Historie, `FabricVersion`) die Autorität.
+Ein direkter Live-Edit der TOML:
+
+- wird vom laufenden Dienst **nicht** übernommen und von der nächsten regulären
+  Settings-Aktualisierung überschrieben; auch ein Neustart adoptiert ihn bei
+  vorhandener Runtime-Revision nicht zuverlässig;
+- umgeht Rollen-/RBAC-Prüfung, Revisionskonflikt (`expected_revision`),
+  Preview-Diff, Revisionshistorie und Rollback;
+- erzeugt **keinen** auditierbaren `operator.mutation.intent`-Evidence-Satz und
+  kein `fabric.settings.updated`-Event (Änderung nicht attributierbar);
+- wird von der Drift-Überwachung als `CONFIG_DRIFT` gemeldet
+  (`GET /api/v1/settings/drift`) und ist damit ein Betriebsfehler, kein Fix;
+- kann bei parallelen Änderungen unbemerkt Werte überschreiben (kein
+  Optimistic-Locking).
+
+Deshalb: **keine Live-Edits an `/etc/vgt/gedefense/gedefense.toml`** für
+`allow_processes`. Den Settings-Store auch nicht löschen, um die TOML zu
+„erzwingen“ — das zerstört Revisionshistorie, Rollback-Pfad und die Bindung an die
+gespeicherten Schlüssel.
+
+### Sicherheitswirkung der Liste
+
+`advanced.allow_processes` erweitert bewusst einen Erkennungs-Blindfleck: die
+gelisteten Programme werden von der normalen XDR-Evaluierung ausgenommen.
+Deshalb gilt:
+
+- nur exakte, absolute Pfade eintragen (`filepath.Clean`-Vergleich; ein
+  `(deleted)`-Suffix des laufenden Prozesses wird ignoriert);
+- **keine** Globs/Muster, keine Verzeichnisse, keine relativen Pfade;
+- niemals generische Interpreter/Shells (`/bin/sh`, `/usr/bin/python3`,
+  `/usr/bin/bash`) freistellen — das würde die Ausnahme faktisch auf beliebige
+  Skripte ausdehnen;
+- die Liste ersetzt das **vollständige** Feld (kein Append): immer den aktuellen
+  Stand lesen, ändern, mit `expected_revision` zurückschreiben;
+- maximal 512 Einträge.
+
+### Live-Sync in das Exec-Inode-Gate (ab v6.4.0, FIND-NEW-02)
+
+Früher wirkte `advanced.allow_processes` nur in der Go-Bewertung; der
+privilegierte Core kannte die Liste nicht, sodass die dort genannten Programme
+trotzdem vom Ransomware-Sensor (`XDR.RANSOM_RENAME_STORM`/`RANSOM_ENTROPY_BURST`)
+beendet werden konnten. Seit v6.4.0 synchronisiert die Control Plane die Liste
+**live** in die Exec-Inode-Trust-Map des Cores:
+
+- **Start:** nach erfolgreichem Core-`PING` (Startup-Hook) sowie nach jedem
+  erfolgreichen Settings-Apply (`PUT /api/v1/settings/xdr`, vollständiges Modul)
+  und nach einem Settings-**Rollback** (die wiederhergestellte Revision wird
+  erneut synchronisiert).
+- **Identität:** Der Core löst `(s_dev, i_ino)` selbst auf; die Control Plane
+  merkt sich die zuletzt aufgelöste Identität, um geänderte Binaries korrekt zu
+  ersetzen (Delete der alten Identität, Add der neuen) und entfernte Einträge
+  gezielt zu löschen.
+- **Flags:** ausschließlich `EXEC_INODE_ALLOW_RANSOM_FULL` (Ransom-Ausnahme).
+  Es wird **niemals** `ALLOW_CRED_READ` gesetzt: die Ausnahme kann keine
+  PAM-/Credential-Reads freigeben.
+- **Validierung (fail-closed pro Eintrag):** absolute, kanonische Pfade,
+  ≤ PATH_MAX, keine `..`/NUL, `Lstat` (kein Symlink), reguläre Datei,
+  uid 0, **nicht** group-/world-writable, ausführbar, `(dev,ino) != 0`.
+  Ungültige Einträge werden gezählt und mit einem Grundcode verworfen; die
+  übrigen Einträge werden weiter synchronisiert. Ein insgesamt fehlschlagender
+  Core-Aufruf wird **maximal 3×** wiederholt und dann als `retry-exhausted`
+  gemeldet; die Control Plane gerät dabei nicht in Panik und gibt keine Pfade
+  in Events/Logs aus.
+- **Status:** Das Journal/Event-Log zeigt
+  `allow_processes.synchronized`, `allow_processes.sync_partial` (mindestens ein
+  Fehler/Skip) bzw. `allow_processes.sync_deferred` (Core offline) mit den
+  Zählern `synced/deleted/unchanged/failed/skipped/retries` und
+  `Revision`. Interne Momentaufnahme: `XDREngine.AllowSyncSnapshot()` (für
+  Support/Tests; eine eigene Dashboard-Kachel ist noch nicht Teil dieses
+  Stands).
+
+**Dovecot/mail_crypt:** Die system-eigenen Mail-Binaries
+(`/usr/sbin/dovecot`, `/usr/lib/dovecot/{imap,lmtp,pop3,anvil,config}`) sind
+bereits als FULL-Ransom-Ausnahme im Inode-Gate hinterlegt und über spezifische
+Comm-Fallbacks abgesichert; Dovecot-Worker werden als Pool-Worker isoliert (der
+Master-Baum bleibt geschützt). Sie müssen **nicht** zusätzlich in
+`allow_processes` eingetragen werden. Auf Hosts mit `mail_crypt` sollte
+`dovecot.service` nach dem Update einmal kontrolliert neu gestartet und
+`journalctl -u dovecot` auf `RANSOM_*`/`FALLBACK_COMM` geprüft werden.
+
+**aaPanel (`BT-Task`):** Beispiel für einen legitimen Panel-Daemon: Enthält
+`advanced.allow_processes` den exakten root-eigenen, unveränderlichen
+Interpreter-Pfad der Panel-Umgebung (z. B.
+`/www/server/panel/pyenv/bin/python3.10`), wird dieser live als Ransom-FULL
+freigegeben. **Nicht** `/usr/bin/python3` oder `/bin/sh` freistellen — das würde
+die Ausnahme auf beliebige Skripte ausdehnen. Pfad mit `ls -l`/`namei -l`
+prüfen: root-owned, keine Gruppen-/Welt-Schreibrechte, kein Symlink.
+
+> **Sicherheitshinweis:** `allow_processes` ist eine starke
+> Vertrauensentscheidung und erweitert bewusst einen Erkennungs-Blindfleck.
+> Nur root-eigene, unveränderliche, exakt benannte Binaries aufnehmen. Auf
+> Kerneln ohne verfügbares Inode-Gate (kein BTF/keine Offsets) greift die
+> schwächere Comm-Allowlist; die Ausnahme ist dann weniger präzise (Comm-Spoofing
+> möglich) und wird als `FALLBACK_COMM`-Evidence gemeldet. Kernel-/Netzwerk-
+> durchsetzung, Titan-Exec-Gate, FIM und Evidence bleiben unabhängig aktiv.
+
+Kernel-/Netzwerkdurchsetzung wird davon **nicht** abgeschaltet: XDP-/Blocklisten,
+Titan-Exec-Gate (eigene Allowlist unter `titan_exec`, eigenes Modul) und
+FIM-/Evidence-Pfade bleiben unabhängig aktiv. Die Ausnahme ist kein
+Rechtegewinn und keine Freigabe für aktive Reaktionen.
+
+### Vorgehen (CLI, Headless)
+
+Der Control-Backend-Port lauscht per Default nur auf `127.0.0.1:9844`; das
+Gateway terminiert TLS auf `:9843`. Das Operator-Token liegt in der im
+`[dashboard] token_file` konfigurierten Datei (Paket-Default
+`/var/lib/vgt/gedefense-access/dashboard.token`, nur für root/`gedefense`
+lesbar).
+
+```bash
+TOKEN="$(sudo cat /var/lib/vgt/gedefense-access/dashboard.token)"
+BASE="http://127.0.0.1:9844"
+
+# 1) Aktuelles, vollständiges XDR-Modul inkl. revision lesen
+curl -sS -H "Authorization: Bearer $TOKEN" "$BASE/api/v1/settings/xdr" -o /tmp/xdr-module.json
+
+# 2) Änderung als vollständiges Modul-Dokument bauen
+python3 - <<'PY'
+import json
+with open('/tmp/xdr-module.json') as f:
+    module = json.load(f)
+settings = module['settings']
+allow = settings['advanced']['allow_processes']
+path = '/usr/sbin/php-fpm'          # Beispiel: exakt, absolut, keine Glob-Muster
+if path not in allow:
+    allow.append(path)
+json.dump({'expected_revision': module['revision'], 'settings': settings},
+          open('/tmp/xdr-put.json', 'w'))
+PY
+
+# 3) Vorschau: Diff, Risiko, Restart-Bedarf prüfen (ändert nichts)
+curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "X-VGT-Request-ID: $(cat /proc/sys/kernel/random/uuid)" \
+  --data @/tmp/xdr-put.json "$BASE/api/v1/settings/xdr/preview"
+
+# 4) Anwenden
+curl -sS -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "X-VGT-Request-ID: $(cat /proc/sys/kernel/random/uuid)" \
+  --data @/tmp/xdr-put.json "$BASE/api/v1/settings/xdr"
+```
+
+Regeln und Verhalten:
+
+- **RBAC:** ein mutierendes Kommando braucht den Operator-Bearer (Dashboard-Token;
+  im Plan/UI als Owner-/Admin-Zugang bezeichnet). Der optionale Observer-Token
+  (Berechtigungsdatei `<token_file>.observer`) darf nur lesen. Ein Step-Up ist für
+  Settings-Mutationen **nicht** erforderlich; er gilt nur für die als kritisch
+  klassifizierten, destruktiven Routen (`GET /api/v1/auth/roles` listet sie auf).
+  Der Browser-Weg über das Gateway erfordert den Operator-Passwort-Login; das
+  Gateway forwards eine MAC-gesicherte Rollen-/Step-Up-Claim und entfernt
+  clientseitig gesetzte Claim-Header.
+- Jede mutierende Anfrage (`POST`/`PUT`) benötigt einen **eindeutigen**
+  `X-VGT-Request-ID`; ein Replay wird mit `409` verweigert.
+- `expected_revision` muss der aktuellen Revision entsprechen, sonst `409`
+  (kein stilles Überschreiben paralleler Änderungen).
+- Das Modul-Dokument wird strikt validiert (unbekannte Felder werden abgelehnt);
+  `advanced.allow_processes` ist Apply-Klasse **RELOAD**: **kein Neustart
+  erforderlich**, die neue Bewertung gilt für nachfolgende XDR-Evaluierungen.
+- Bei einem Apply-Fehler wird die Revision automatisch zurückgerollt und die API
+  antwortet `503`; danach `GET /api/v1/settings/drift` und das Journal prüfen.
+- Erfolgsnachweis: `GET /api/v1/settings/xdr` zeigt den neuen Eintrag,
+  `GET /api/v1/settings/history` die neue Revision, im Event-Stream erscheint
+  `fabric.settings.updated` (high); die Änderung ist als
+  `operator.mutation.intent` in der Evidence-Kette erfasst.
+- Rücknahme: `POST /api/v1/settings/rollback` mit
+  `{"revision": <vorherige Revision>}` (ebenfalls mit `X-VGT-Request-ID`).
 
 ## Promotion
 

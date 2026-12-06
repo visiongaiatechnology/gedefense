@@ -10,7 +10,7 @@ Activation is refused and rolled back unless all of the following succeed:
 2. target-host eBPF build;
 3. target-kernel verifier acceptance and XDP attachment;
 4. permission-restricted core IPC socket;
-5. authenticated VGT3 ping from the Go control plane;
+5. authenticated VGT4 ping from the Go control plane;
 6. control-plane preflight and liveness;
 7. API reports `core_connected=true` and native or generic XDP mode;
 8. gateway backend-authentication preflight;

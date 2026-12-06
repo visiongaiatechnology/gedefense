@@ -14,7 +14,7 @@ import (
 // state (BPF id iterator vs get-fd-by-id, NETLINK_SOCK_DIAG vs /proc/net, /proc
 // listing vs stat, /proc/modules vs /sys/module, package DB vs /proc/maps, bpffs
 // pins, tap ring, BPF object names). This file only frames and validates the
-// VGT3 records; XDR semantics live in xdr_crossview.go.
+// VGT4 records; XDR semantics live in xdr_crossview.go.
 //
 // It is a strict transport: every answer is parsed all-or-nothing with bounded
 // counters and payloads and a closed domain/kind/severity vocabulary, and a core

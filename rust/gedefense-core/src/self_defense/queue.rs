@@ -32,12 +32,15 @@ impl SelfDefenseCore {
         } else {
             "unavailable".to_owned()
         };
+        // Current manifest health, not a lifetime transition sum: a healed pin
+        // must make `missing=0` again. The event queue keeps the history.
+        let (missing, replaced) = self.current_pin_counts();
         format!(
             "enabled={}:pins={}:missing={}:replaced={}:canary={}:canary_runs={}:canary_failures={}:events={}:dropped={}",
             u8::from(self.enabled),
             pins,
-            self.pins_missing,
-            self.pins_replaced,
+            missing,
+            replaced,
             self.canary_state.token(),
             self.canary_runs,
             self.canary_failures,

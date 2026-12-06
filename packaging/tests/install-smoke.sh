@@ -82,7 +82,12 @@ readonly REQUIRED_FILES=(
   packaging/systemd/gedefense-control.service
   packaging/systemd/gedefense-cell-helper.service
   packaging/systemd/gedefense-provision.service
+  packaging/systemd/gedefense-updater.service
+  packaging/systemd/gedefense-updater.path
   packaging/scripts/gedefense-provision
+  packaging/scripts/gedefense-aide-canary-exclusion
+  control/cmd/gedefense-updater/main.go
+  scripts/build-offline-update-bundle.sh
   packaging/templates/parser-profiles.conf
   packaging/tmpfiles/vgt-gedefense.conf
   packaging/sysusers/vgt-gedefense.conf
@@ -182,6 +187,7 @@ for needle in \
   'ReadWritePaths=-/sys/bus/usb -/sys/bus/thunderbolt/devices -/sys/devices' \
   'ReadWritePaths=-/proc/sys/kernel/kexec_load_disabled -/proc/sys/kernel/sysrq -/proc/sys/kernel/modules_disabled' \
   'ReadWritePaths=/var/lib/vgt/gedefense' \
+  'LimitNOFILE=65536' \
   'CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_PERFMON CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_KILL' \
   'AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_PERFMON CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_KILL' \
   'RestrictAddressFamilies=AF_UNIX AF_NETLINK' \
@@ -189,8 +195,9 @@ for needle in \
   assert_contains "$core_unit" "$needle" "core unit missing POINT 5 lockdown contract: $needle"
 done
 # The complete writable sysfs set must stay exactly reviewed: the pre-existing
-# bpffs mount plus the three lockdown nodes.
-expected_sys_grants='/sys/bus/thunderbolt/devices /sys/bus/usb /sys/devices /sys/fs/bpf'
+# bpffs mount, the GeDefense bpffs pin directory (self-defense pins since 6.3.0)
+# plus the three lockdown nodes.
+expected_sys_grants='/sys/bus/thunderbolt/devices /sys/bus/usb /sys/devices /sys/fs/bpf /sys/fs/bpf/gedefense'
 actual_sys_grants=$(grep -E '^[[:space:]]*ReadWritePaths=' "$core_unit" |
   sed 's/^[^=]*=//' | tr ' ' '\n' | sed 's/^-//' |
   grep -E '^/sys(/|$)' | sort -u | tr '\n' ' ' | sed 's/ $//')
@@ -287,6 +294,19 @@ for needle in \
   'ensure_parser_profile'; do
   assert_contains "$provision_script" "$needle" "provisioning script missing POINT 2 helper provisioning: $needle"
 done
+# AP 2: the provisioner must manage the scoped AIDE canary exclusion through the
+# shipped helper; otherwise dailyaidecheck reads the Nemesis canaries and is
+# frozen by CANARY_SUSPICIOUS_SYSTEM_ACCESS. The provision unit runs under
+# ProtectSystem=strict, so the AIDE include directory needs the explicit grant.
+for needle in \
+  'ensure_aide_canary_exclusion' \
+  'gedefense-aide-canary-exclusion' \
+  'GEDEFENSE_AIDE_ROOT="$ROOT" bash "$helper" --apply'; do
+  assert_contains "$provision_script" "$needle" "provisioning script missing AP 2 AIDE canary exclusion: $needle"
+done
+assert_contains "$provision_unit" \
+  'ReadWritePaths=/etc/vgt /var/lib/vgt /run/gedefense-scan -/etc/aide/aide.conf.d' \
+  "provision unit must allow writing the scoped AIDE canary exclusion (ProtectSystem=strict)"
 parser_template="${SOURCE_ROOT}/packaging/templates/parser-profiles.conf"
 if grep -Eq '^\[profile ' "$parser_template"; then
   fail "packaged parser profile default must not invent an active parser profile"
@@ -312,6 +332,10 @@ fi
 pkgbuild="${SOURCE_ROOT}/packaging/arch/PKGBUILD"
 for needle in \
   'usr/libexec/gedefense/gedefense-provision' \
+  'packaging/scripts/gedefense-aide-canary-exclusion' \
+  'usr/libexec/gedefense/gedefense-aide-canary-exclusion' \
+  'pre_remove' \
+  'gedefense-aide-canary-exclusion --remove' \
   'gedefense-provision.service' \
   'gedefense-provision.hook' \
   'tmpfiles/vgt-gedefense.conf' \
@@ -331,9 +355,77 @@ assert_contains "$hook" 'systemctl enable gedefense-provision.service' "pacman h
 assert_contains "$hook" 'gedefense-capture-helper.service' "pacman hook must enable the isolated capture helper unit"
 assert_contains "$hook" 'gedefense-cell-helper.service' "pacman hook must enable the parser-cell helper unit"
 assert_contains "$hook" 'When=PostTransaction' "pacman hook must run after the package transaction"
+# AP 2: upgrades on already-provisioned hosts must apply the scoped AIDE canary
+# exclusion immediately (no reboot), through the standalone provisioner path.
+assert_contains "$hook" 'Exec=/usr/libexec/gedefense/gedefense-provision --aide-exclusion' \
+  "pacman hook must apply the AIDE canary exclusion after install/upgrade"
+assert_contains "$provision_script" '--aide-exclusion' \
+  "provisioning script must expose the standalone --aide-exclusion hook path"
 
 astraeaos_profile="${SOURCE_ROOT}/integration/astraeaos/astraeaos-profile.toml"
 assert_contains "$astraeaos_profile" 'listen = "127.0.0.1:9844"' "AstraeaOS profile must keep the internal backend port 9844"
+
+# --- AP 6 B2: native A/B offline updater contract ---------------------------
+updater_unit="${SOURCE_ROOT}/packaging/systemd/gedefense-updater.service"
+updater_path_unit="${SOURCE_ROOT}/packaging/systemd/gedefense-updater.path"
+for needle in \
+  'Type=oneshot' \
+  'ExecStart=/usr/libexec/gedefense/gedefense-updater --apply' \
+  'User=root' \
+  'NoNewPrivileges=true' \
+  'ProtectSystem=strict' \
+  'ProtectHome=true' \
+  'PrivateTmp=true' \
+  'ReadWritePaths=/opt/vgt/gedefense /var/lib/vgt/gedefense /run/vgt-gedefense' \
+  'IPAddressDeny=any' \
+  'IPAddressAllow=127.0.0.0/8' \
+  'IPAddressAllow=::1/128' \
+  'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6' \
+  'SystemCallFilter=@system-service bpf perf_event_open' \
+  'CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_SETUID CAP_SETGID CAP_SYS_ADMIN CAP_BPF CAP_PERFMON' \
+  'MemoryMax=768M' \
+  'TimeoutStartSec=420s'; do
+  assert_contains "$updater_unit" "$needle" "updater unit missing hardening needle: $needle"
+done
+if grep -Eq '^[[:space:]]*PrivateNetwork=true' "$updater_unit"; then
+  fail "updater unit must not use PrivateNetwork (the loopback health poll must reach the host network namespace)"
+else
+  pass "updater unit keeps loopback reachability without PrivateNetwork"
+fi
+assert_contains "$updater_path_unit" 'PathExistsGlob=/var/lib/vgt/gedefense/updates/staged/*.vgtupdate' "updater path unit must watch the staged update queue"
+assert_contains "$updater_path_unit" 'Unit=gedefense-updater.service' "updater path unit must trigger the updater service"
+assert_contains "$updater_path_unit" 'WantedBy=paths.target' "updater path unit must be enabled via paths.target"
+for needle in \
+  'dist/gedefense-updater' \
+  '/usr/libexec/gedefense/gedefense-updater' \
+  'gedefense-updater.service' \
+  'gedefense-updater.path' \
+  'var/lib/vgt/gedefense/updates/staged' \
+  'systemctl enable gedefense-updater.path' \
+  'systemctl stop gedefense-updater.path'; do
+  assert_contains "$pkgbuild" "$needle" "PKGBUILD missing updater integration: $needle"
+done
+if grep -Eq 'rm -rf .*/opt/vgt/gedefense/(releases|current|previous)' "$pkgbuild"; then
+  fail "PKGBUILD must never delete release slots or current/previous symlinks"
+else
+  pass "PKGBUILD never removes release slot data or slot symlinks"
+fi
+# AP 6.4: the control plane runs as User=gedefense and must be able to write
+# the watched queue; the worker runs as root. Both queues are root:gedefense 0770.
+assert_contains "$pkgbuild" 'install -d -m 0750 -o root -g gedefense "${pkgdir}/var/lib/vgt/gedefense/updates"' \
+  "PKGBUILD must create the updates parent directory root:gedefense 0750"
+assert_contains "$pkgbuild" 'install -d -m 0770 -o root -g gedefense' \
+  "PKGBUILD must create the staged/rejected queues root:gedefense 0770"
+provision_script="${SOURCE_ROOT}/packaging/scripts/gedefense-provision"
+for needle in \
+  '/var/lib/vgt/gedefense/updates:0750:root:${CONTROL_GROUP}' \
+  '/var/lib/vgt/gedefense/updates/staged:0770:root:${CONTROL_GROUP}' \
+  '/var/lib/vgt/gedefense/updates/rejected:0770:root:${CONTROL_GROUP}'; do
+  assert_contains "$provision_script" "$needle" "provisioner missing AP 6.4 update queue contract: $needle"
+done
+pass "AP 6.4 update queue ownership contract (PKGBUILD + provisioner) asserted"
+assert_contains "${SOURCE_ROOT}/Makefile" 'gedefense-updater' "Makefile must build the updater worker"
+assert_contains "${SOURCE_ROOT}/scripts/build-offline-update-bundle.sh" 'bundletool build' "bundle builder must invoke the deterministic bundletool"
 
 # Unit syntax is verified in Phase 2 against a staged root where every
 # ExecStart path resolves to an existing file (systemd-analyze treats missing
@@ -351,6 +443,14 @@ mkdir -p "${stage}/opt/vgt/gedefense/current/bin" \
   "${stage}/opt/vgt/gedefense/current/lib/gedefense" \
   "${stage}/etc/vgt/gedefense" "${stage}/usr/lib/systemd/system" \
   "${stage}/usr/share/gedefense" "${stage}/usr/libexec/gedefense"
+# AP 2: simulate a distribution that ships the AIDE include directory. The
+# provisioner must then create exactly the managed canary exclusion rule. The
+# staged root is a throwaway test tree; ownership assertions are skipped for
+# unprivileged runs (see the helper's GEDEFENSE_AIDE_ROOT contract).
+aide_conf_dir="${stage}/etc/aide/aide.conf.d"
+aide_rule="${aide_conf_dir}/99-vgt-gedefense-canaries"
+mkdir -p "$aide_conf_dir"
+chmod 0755 "$aide_conf_dir"
 
 access_bin="${SOURCE_ROOT}/dist/gedefense-access"
 control_bin="${SOURCE_ROOT}/dist/gedefense-control"
@@ -395,6 +495,47 @@ install -Dm644 "${SOURCE_ROOT}/packaging/templates/parser-profiles.conf" \
 # placed in the same directory so cross-unit references resolve.
 install -Dm755 "${SOURCE_ROOT}/packaging/scripts/gedefense-provision" \
   "${stage}/usr/libexec/gedefense/gedefense-provision"
+# AP 2: the provisioner resolves the AIDE helper next to itself after packaging.
+install -Dm755 "${SOURCE_ROOT}/packaging/scripts/gedefense-aide-canary-exclusion" \
+  "${stage}/usr/libexec/gedefense/gedefense-aide-canary-exclusion"
+# AP 6 B2: stage the updater worker and its units. The real worker binary is
+# used for the --status smoke when built; otherwise the access binary is only a
+# resolvable ExecStart placeholder and the runtime check is NOT_TESTED.
+updater_bin="${SOURCE_ROOT}/dist/gedefense-updater"
+updater_staged=0
+if [[ -x $updater_bin ]]; then
+  cp "$updater_bin" "${stage}/usr/libexec/gedefense/gedefense-updater"
+  chmod 0755 "${stage}/usr/libexec/gedefense/gedefense-updater"
+  updater_staged=1
+else
+  cp "$access_bin" "${stage}/usr/libexec/gedefense/gedefense-updater"
+  chmod 0755 "${stage}/usr/libexec/gedefense/gedefense-updater"
+  not_tested "dist/gedefense-updater missing; unit/status smoke used a placeholder (run make updater)"
+fi
+mkdir -p "${stage}/var/lib/vgt/gedefense/updates/staged" \
+  "${stage}/var/lib/vgt/gedefense/updates/rejected" "${stage}/run/vgt-gedefense"
+# AP 6.4: the staged test tree models the packaged root:gedefense 0770 queues so
+# the worker --status smoke runs against the expected layout. Ownership is not
+# asserted (the test runs unprivileged); the package contract is asserted above.
+chmod 0750 "${stage}/var/lib/vgt/gedefense/updates"
+chmod 0770 "${stage}/var/lib/vgt/gedefense/updates/staged" "${stage}/var/lib/vgt/gedefense/updates/rejected"
+if [[ $(stat -c '%a' "${stage}/var/lib/vgt/gedefense/updates/staged") == 770 && \
+  $(stat -c '%a' "${stage}/var/lib/vgt/gedefense/updates/rejected") == 770 ]]; then
+  pass "staged update queues use the group-writable 0770 layout"
+else
+  fail "staged update queues do not use the 0770 layout"
+fi
+sed \
+  -e "s#/usr/libexec/gedefense/gedefense-updater#${stage}/usr/libexec/gedefense/gedefense-updater#g" \
+  -e "s#/opt/vgt/gedefense#${stage}/opt/vgt/gedefense#g" \
+  -e "s#/var/lib/vgt/gedefense#${stage}/var/lib/vgt/gedefense#g" \
+  -e "s#/run/vgt-gedefense#${stage}/run/vgt-gedefense#g" \
+  "${SOURCE_ROOT}/packaging/systemd/gedefense-updater.service" \
+  > "${stage}/usr/lib/systemd/system/gedefense-updater.service"
+sed \
+  -e "s#/var/lib/vgt/gedefense#${stage}/var/lib/vgt/gedefense#g" \
+  "${SOURCE_ROOT}/packaging/systemd/gedefense-updater.path" \
+  > "${stage}/usr/lib/systemd/system/gedefense-updater.path"
 sed \
   -e "s#/opt/vgt/gedefense/current#${stage}/opt/vgt/gedefense/current#g" \
   "${SOURCE_ROOT}/packaging/systemd/gedefense-core.service" \
@@ -429,9 +570,31 @@ else
   pass "parser-cell helper unit renders the @RELEASE@ placeholder"
 fi
 for unit in gedefense-bpffs.service gedefense-core.service gedefense-capture-helper.service gedefense-control.service \
-  gedefense-provision.service gedefense-access.service gedefense-cell-helper.service; do
+  gedefense-provision.service gedefense-access.service gedefense-cell-helper.service gedefense-updater.service; do
   assert_unit_syntax "${stage}/usr/lib/systemd/system/${unit}"
 done
+assert_unit_syntax "${stage}/usr/lib/systemd/system/gedefense-updater.path"
+if (( updater_staged == 1 )); then
+  status_root="${WORK}/updater-status-root"
+  rm -rf -- "$status_root"
+  mkdir -p "$status_root"
+  if "${stage}/usr/libexec/gedefense/gedefense-updater" --status \
+    --root "$status_root" \
+    --staged-dir "${status_root}/updates/staged" \
+    --rejected-dir "${status_root}/updates/rejected" \
+    --run-dir "${status_root}/run" >"${WORK}/updater-status.log" 2>&1; then
+    if grep -Fq '"schema":"vgt.gedefense.updater.status.v1"' "${WORK}/updater-status.log"; then
+      pass "gedefense-updater --status reports the staged slot layout"
+    else
+      fail "gedefense-updater --status output is missing the status schema"
+    fi
+  else
+    cat "${WORK}/updater-status.log" >&2
+    fail "gedefense-updater --status failed against the staged root"
+  fi
+else
+  not_tested "gedefense-updater --status runtime smoke (worker binary missing)"
+fi
 
 # Staged configuration mirrors PKGBUILD package() exactly (CRLF-safe).
 sed -e 's/\r$//' -e 's#^listen = "127.0.0.1:9843"#listen = "127.0.0.1:9844"#' \
@@ -552,6 +715,33 @@ check_file "${stage}/etc/vgt/gedefense/gedefense.toml" 0640 "control configurati
 check_file "${stage}/etc/vgt/gedefense/secrets/cell-helper.key" 0640 "parser-cell helper VGTGC2 key"
 check_file "${stage}/var/lib/vgt/gedefense/parser-burn-ledger.jsonl" 0640 "parser burn ledger"
 check_file "${stage}/etc/vgt/gedefense/parser-profiles.conf" 0640 "parser profile default"
+# AP 2: the provisioner must have created the scoped AIDE canary exclusion in
+# the simulated AIDE include directory - exactly one reviewed rule, no extras.
+check_file "$aide_rule" 0644 "AIDE canary exclusion rule"
+if [[ $(tr -d '\r\n' < "$aide_rule") == '!/var/lib/vgt/gedefense/canaries' ]]; then
+  pass "AIDE canary exclusion contains exactly the reviewed canary rule"
+else
+  fail "AIDE canary exclusion contains unexpected content"
+fi
+if [[ $(find "$aide_conf_dir" -maxdepth 1 -type f | wc -l) -eq 1 ]]; then
+  pass "AIDE include directory stays untouched apart from the managed rule"
+else
+  fail "AIDE include directory contains unexpected extra files"
+fi
+# AP 2: the standalone post-transaction hook path must work without the access
+# binary and must be idempotent/checkable on its own.
+if run_provision --aide-exclusion >"${WORK}/provision-aide-hook.log" 2>&1; then
+  pass "provisioning --aide-exclusion (package hook path) succeeds"
+else
+  cat "${WORK}/provision-aide-hook.log" >&2
+  fail "provisioning --aide-exclusion (package hook path) failed"
+fi
+if run_provision --aide-exclusion --check >"${WORK}/provision-aide-hook-check.log" 2>&1; then
+  pass "provisioning --aide-exclusion --check validates the managed rule"
+else
+  cat "${WORK}/provision-aide-hook-check.log" >&2
+  fail "provisioning --aide-exclusion --check rejected a valid managed rule"
+fi
 
 for key in \
   "etc/vgt/gedefense/secrets/core-ipc.key" \
@@ -674,6 +864,48 @@ else
   pass "provisioning --check rejects a 0700 secrets directory"
 fi
 chmod 0750 "$secrets_dir"
+
+# AP 2: AIDE canary exclusion negative and uninstall semantics.
+# A foreign rule at the managed path must never be overwritten; the provisioning
+# run still succeeds with a logged skip (the rest of the stack stays healthy).
+printf '# foreign AIDE rule\n' >"$aide_rule"
+chmod 0644 "$aide_rule"
+if run_provision >"${WORK}/provision-aide-foreign.log" 2>&1; then
+  if [[ $(cat -- "$aide_rule") == '# foreign AIDE rule' ]]; then
+    pass "provisioning never overwrites a foreign AIDE rule"
+  else
+    fail "provisioning overwrote a foreign AIDE rule"
+  fi
+  grep -q 'AIDE canary exclusion skipped' "${WORK}/provision-aide-foreign.log" ||
+    fail "provisioning did not log the skipped AIDE canary exclusion"
+else
+  cat "${WORK}/provision-aide-foreign.log" >&2
+  fail "provisioning failed on a foreign AIDE rule (must skip with a warning)"
+fi
+rm -f -- "$aide_rule"
+if run_provision --check >"${WORK}/provision-aide-check.log" 2>&1; then
+  fail "provisioning --check accepted a missing AIDE canary exclusion"
+else
+  pass "provisioning --check reports a missing AIDE canary exclusion"
+fi
+if run_provision >"${WORK}/provision-aide-restore.log" 2>&1 && [[ -f $aide_rule ]]; then
+  pass "provisioning restored the managed AIDE canary exclusion"
+else
+  cat "${WORK}/provision-aide-restore.log" >&2
+  fail "provisioning could not restore the managed AIDE canary exclusion"
+fi
+# Uninstall contract: the helper removes only the managed rule, never the AIDE
+# include directory and never foreign files.
+if GEDEFENSE_AIDE_ROOT="$stage" bash "${SOURCE_ROOT}/packaging/scripts/gedefense-aide-canary-exclusion" --remove >"${WORK}/aide-remove.log" 2>&1; then
+  if [[ ! -e $aide_rule && -d $aide_conf_dir ]]; then
+    pass "AIDE helper --remove deletes only the managed rule and keeps the AIDE directory"
+  else
+    fail "AIDE helper --remove changed the AIDE directory or left the managed rule"
+  fi
+else
+  cat "${WORK}/aide-remove.log" >&2
+  fail "AIDE helper --remove failed"
+fi
 
 # PKGBUILD must normalize CRLF and must not ship the two-profile example as a
 # live baseline (the provisioned baseline has three hash-bound profiles).

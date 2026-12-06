@@ -24,6 +24,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"github.com/visiongaiatechnology/gedefense/control/pqc"
 )
 
 const (
@@ -135,19 +137,20 @@ type geoV6Entry struct {
 }
 
 type GeoResolver struct {
-	updateKeys  []ed25519.PublicKey
-	mu          sync.RWMutex
-	meta        []GeoRecord
-	v4          [33][]geoV4Entry
-	v6          [129][]geoV6Entry
-	v4Lens      []int
-	v6Lens      []int
-	status      GeoStatus
-	cacheMu     sync.RWMutex
-	cache       map[netip.Addr]geoCacheEntry
-	cacheKeys   [geoCacheCapacity]netip.Addr
-	cacheCursor int
-	generation  atomic.Uint64
+	updateKeys      []ed25519.PublicKey
+	pqcUpdateSigned bool
+	mu              sync.RWMutex
+	meta            []GeoRecord
+	v4              [33][]geoV4Entry
+	v6              [129][]geoV6Entry
+	v4Lens          []int
+	v6Lens          []int
+	status          GeoStatus
+	cacheMu         sync.RWMutex
+	cache           map[netip.Addr]geoCacheEntry
+	cacheKeys       [geoCacheCapacity]netip.Addr
+	cacheCursor     int
+	generation      atomic.Uint64
 }
 
 func NewGeoResolver(path string) *GeoResolver {
@@ -341,7 +344,7 @@ func (r *GeoResolver) Load(path string) error {
 	r.mu.Lock()
 	r.meta, r.v4, r.v6, r.v4Lens, r.v6Lens = compactMeta, v4, v6, v4Lens, v6Lens
 	r.status = GeoStatus{Loaded: true, Path: path, Entries: count, LoadedAt: &now, SourceModifiedAt: &modified, CacheCapacity: geoCacheCapacity,
-		SidecarVerified: true, UpdateSigned: len(r.updateKeys) > 0}
+		SidecarVerified: true, UpdateSigned: len(r.updateKeys) > 0 || r.pqcUpdateSigned}
 	r.generation.Add(1)
 	r.mu.Unlock()
 	r.cacheMu.Lock()
@@ -386,6 +389,29 @@ func (r *GeoResolver) verifyGeoIPCIntegrity(file *os.File, path string, datasetS
 		return errors.New("geoip SHA-256 sidecar mismatch: dataset rejected")
 	}
 
+	// AP 5 / B2b: optional hybrid ML-DSA-87 + SLH-DSA signature over the exact
+	// sidecar bytes. It is an additional root-of-trust layer for GeoIP updates and
+	// becomes mandatory as soon as the legacy Ed25519 dual-verify window closes.
+	pqcSignaturePath := path + ".sig.pqc"
+	pqcInfo, pqcErr := os.Lstat(pqcSignaturePath)
+	pqcPresent := pqcErr == nil
+	if pqcErr != nil && !errors.Is(pqcErr, os.ErrNotExist) {
+		return fmt.Errorf("geoip hybrid update signature: %w", pqcErr)
+	}
+	if pqcPresent {
+		if !pqcInfo.Mode().IsRegular() || pqcInfo.Mode()&os.ModeSymlink != 0 || pqcInfo.Size() <= 0 || pqcInfo.Size() > rootMaxEnvelopeJSONBytes {
+			return errors.New("geoip hybrid update signature must be a small regular non-symlink file")
+		}
+		rawSignature, readErr := os.ReadFile(pqcSignaturePath)
+		if readErr != nil {
+			return fmt.Errorf("geoip hybrid update signature: %w", readErr)
+		}
+		if verifyErr := verifyRootHybridEnvelopeJSON(pqc.DomainGeoIP, sidecar, rawSignature); verifyErr != nil {
+			return fmt.Errorf("geoip hybrid update signature: %w", verifyErr)
+		}
+		r.pqcUpdateSigned = true
+	}
+
 	signaturePath := path + ".sig"
 	signatureInfo, signatureErr := os.Lstat(signaturePath)
 	signaturePresent := signatureErr == nil
@@ -393,6 +419,14 @@ func (r *GeoResolver) verifyGeoIPCIntegrity(file *os.File, path string, datasetS
 		return fmt.Errorf("geoip update signature: %w", signatureErr)
 	}
 	if signaturePresent {
+		if !rootLegacyVerifyEnabled() {
+			// A hybrid-signed update stays valid after the window closes; a legacy
+			// signature is then optional metadata, not an authorization path.
+			if pqcPresent {
+				return nil
+			}
+			return fmt.Errorf("%w: geoip update signature", ErrRootLegacyDisabled)
+		}
 		if !signatureInfo.Mode().IsRegular() || signatureInfo.Mode()&os.ModeSymlink != 0 || signatureInfo.Size() <= 0 || signatureInfo.Size() > maxGeoIPSignatureBytes {
 			return errors.New("geoip update signature must be a small regular non-symlink file")
 		}
@@ -415,7 +449,21 @@ func (r *GeoResolver) verifyGeoIPCIntegrity(file *os.File, path string, datasetS
 				return nil
 			}
 		}
+		if pqcPresent {
+			// The hybrid signature already authenticated the sidecar; a broken
+			// optional legacy signature must not invalidate a valid hybrid update.
+			return nil
+		}
 		return errors.New("geoip update signature verification failed")
+	}
+	if pqcPresent {
+		return nil
+	}
+	if !rootLegacyVerifyEnabled() {
+		if len(r.updateKeys) > 0 {
+			return fmt.Errorf("%w: geoip update requires a hybrid signature after the dual-verify window closed", ErrRootLegacyDisabled)
+		}
+		return nil
 	}
 	if len(r.updateKeys) > 0 {
 		return errors.New("geoip pinned update keys are configured but geoip.csv.sig is missing")

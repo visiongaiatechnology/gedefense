@@ -1,7 +1,6 @@
 # GeDefense Linux V6.3.0 — Structural Refactoring Log
 
-Living log for the post-release structural refactoring waves defined in
-`C:\Users\Masterboard\Desktop\Dev_Bunker\GeDefense\GeDefense_Linux_Refactoring_Plan.md`.
+Living log for the post-release structural refactoring waves (V6.3.0 structural refactoring plan).
 Rules: structure-only (no logic/API/ABI/error-string/security changes), the
 security-audit anchors and the full gate matrix must stay green, and each wave
 ( or documented sub-wave) ends with a local commit — no push unless explicitly

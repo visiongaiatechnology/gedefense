@@ -49,13 +49,15 @@ type PermitBroker struct {
 	permits map[string]*PermitV1
 
 	// store binding and persistence state.
-	loaded         bool
-	corrupt        bool
-	storeDir       string
-	storePath      string
-	cipher         *StorageCipher
-	verifyKey      []byte
-	signKey        []byte
+	loaded    bool
+	corrupt   bool
+	storeDir  string
+	storePath string
+	cipher    *StorageCipher
+	verifyKey []byte
+	signKey   []byte
+	// pqcSigner signs and verifies V2 permits with ML-DSA-87 (V6.4.0 AP 5).
+	pqcSigner      *runtimePQCSigner
 	hmacKey        []byte
 	sequence       uint64
 	dropped        map[string]uint64
@@ -212,6 +214,12 @@ func (e *XDREngine) permitBrokerBinding() permitBrokerBinding {
 		binding.VerifyKey = loadPermitBrokerPublicKey(e.cfg.Policy.PublicKeyFile)
 	}
 	binding.SignKey = loadPermitBrokerSigningKey(e.cfg.Policy.SigningKeyFile, binding.Cipher)
+	// V6.4.0 AP 5: derive the V2 permit signer from the policy key material. An
+	// absent/unusable key leaves the broker on the legacy Ed25519 path (V1 permits
+	// only); a V2 permit is never accepted without this signer.
+	if signer, err := newPermitPQCSigner(e.cfg.Policy.SigningKeyFile, e.cfg.Policy.PublicKeyFile, binding.Cipher); err == nil {
+		binding.PQCSigner = signer
+	}
 	if len(binding.VerifyKey) == 0 {
 		binding.SignKey = nil
 	}

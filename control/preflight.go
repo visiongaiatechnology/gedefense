@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -78,13 +80,38 @@ func runPreflight(cfg Config, configPath string, requireEmergencyClear bool) Pre
 		}
 		add("artifact:"+filepath.Base(path), ok, true, detail)
 	}
+	// Optional baseline digest projection. It is intentionally informational (required=false):
+	// a candidate/A-B preflight compares freshly staged binaries against the still-installed
+	// baseline, which must not block the update. The runtime upgrade path performs the
+	// authoritative check after the baseline has been replaced atomically with the binaries.
+	if baselinePath := strings.TrimSpace(cfg.XDR.BaselineFile); baselinePath != "" {
+		if _, statErr := os.Stat(baselinePath); statErr == nil {
+			baseline, loadErr := LoadXDRBaseline(baselinePath)
+			if loadErr != nil {
+				add("xdr-baseline-artifacts", false, false, "baseline unreadable: "+loadErr.Error())
+			} else if baseline != nil {
+				mismatches := baselineArtifactMismatches(baseline)
+				detail := fmt.Sprintf("%d of %d artifact(s) differ from the approved baseline",
+					len(mismatches), len(productArtifactPaths()))
+				for index, check := range mismatches {
+					if index >= 3 {
+						break
+					}
+					detail += fmt.Sprintf("; %s approved=%s observed=%s",
+						check.Path, shortBaselineDigest(check.Expected), shortBaselineDigest(check.Observed))
+				}
+				add("xdr-baseline-artifacts", len(mismatches) == 0, false, detail)
+			}
+		}
+	}
 	keyInfo, keyErr := os.Lstat(cfg.Core.AuthKeyFile)
 	keyOK := false
 	keyDetail := cfg.Core.AuthKeyFile
 	if keyErr == nil {
 		if stat, ok := keyInfo.Sys().(*syscall.Stat_t); ok {
 			mode := keyInfo.Mode().Perm()
-			productionProfile := keyInfo.Mode().IsRegular() && keyInfo.Mode()&os.ModeSymlink == 0 && stat.Uid == 0 && stat.Gid == uint32(os.Getegid()) && mode == 0o640
+			gidMatch := stat.Gid == uint32(os.Getegid()) || (os.Geteuid() == 0 && isNamedGroupID(stat.Gid, "gedefense"))
+			productionProfile := keyInfo.Mode().IsRegular() && keyInfo.Mode()&os.ModeSymlink == 0 && stat.Uid == 0 && gidMatch && mode == 0o640
 			localProfile := keyInfo.Mode().IsRegular() && keyInfo.Mode()&os.ModeSymlink == 0 && stat.Uid == uint32(os.Geteuid()) && mode == 0o600
 			keyOK = productionProfile || localProfile
 			keyDetail += fmt.Sprintf(" uid=%d gid=%d mode=%#o", stat.Uid, stat.Gid, mode)
@@ -163,6 +190,15 @@ func probeLoopback(endpoint, expectedPath, label string, timeout time.Duration) 
 
 func probeReady(endpoint string, timeout time.Duration) error {
 	return probeLoopback(endpoint, "/readyz", "readiness", timeout)
+}
+
+func isNamedGroupID(gid uint32, groupName string) bool {
+	group, err := user.LookupGroup(groupName)
+	if err != nil {
+		return false
+	}
+	parsed, err := strconv.ParseUint(group.Gid, 10, 32)
+	return err == nil && gid == uint32(parsed)
 }
 
 func probeLive(endpoint string, timeout time.Duration) error {

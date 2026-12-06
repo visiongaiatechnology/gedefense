@@ -168,11 +168,20 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	// The quarantine applier is constructed once and passed on, so the Fabric module
 	// publishes its path policy to the same instance that enforces it.
 	quarantine := NewQuarantineTransactionApplier(core)
+	sysctlApplier := NewSysctlTransactionApplier(core)
+	// The administrable sysctl profile catalogue is the persisted Fabric revision,
+	// not the compiled-in default. The applier resolves the current revision lazily,
+	// so a custom profile added through the settings API is immediately usable for a
+	// hardening transaction and every apply/preview uses the same catalogue the
+	// reconciliation compared against (AP 4 persistent-profile alignment).
+	sysctlApplier.SetSettingsSource(func() HardeningSysctlSettings {
+		return effectiveHardeningSettings(settings.Get()).Sysctl
+	})
 	transactions, err := NewTransactionEngine(
 		filepath.Join(evidenceDir, "transactions.enc"),
 		fimStorage,
 		state.RecordEvidence,
-		NewSysctlTransactionApplier(core),
+		sysctlApplier,
 		quarantine,
 		NewCellTransactionApplier(cells),
 	)
@@ -182,6 +191,11 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	if err := state.AttachTransactions(transactions); err != nil {
 		log.Fatalf("transaction state attachment: %v", err)
 	}
+	// The verification gate is the privileged core IPC channel. A core that does not
+	// answer must not look like transaction drift: the engine then leaves every
+	// record untouched and reports the comparison as deferred instead of forcing a
+	// recovery that has no cause (AP 4 startup_reconcile contract).
+	transactions.SetVerificationGate(coreTransactionVerificationGate(core))
 	// Titan observes the explicitly protected XDR paths by default. The FIM
 	// engine may widen its own attack-visibility roots to directories the
 	// unprivileged control user cannot read; inheriting those would make the
@@ -220,17 +234,10 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	cellCtx, cancelCells := context.WithCancel(context.Background())
 	cellGuard := NewCellGuard(state, cfg.Cells)
 	go cellGuard.Run(cellCtx)
-	transactionReconcileErr := transactions.ReconcileApplied()
 	if fim.Status().Health == "QUARANTINED" {
 		state.AddEvent(Event{
 			Severity: "critical", Kind: "fim.baseline_quarantined", Source: "integrity",
 			Message: "Encrypted FIM baseline failed authentication and was quarantined",
-		})
-	}
-	if transactionStatus := transactions.Status(1); transactionReconcileErr != nil || !transactionStatus.Healthy {
-		state.AddEvent(Event{
-			Severity: "critical", Kind: "transaction.recovery_required", Source: "transaction-engine",
-			Message: "Security transactions are fail-closed pending integrity recovery",
 		})
 	}
 	if caseStatus := cases.Status(1); !caseStatus.Healthy {
@@ -274,6 +281,26 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 		state.SetAllowlistReady(false)
 		state.AddEvent(Event{Severity: "warning", Kind: "core.offline", Source: "kernel", Message: "Rust XDP core is offline; dashboard remains in safe control-only mode"})
 	}
+	// AP 4 startup_reconcile ordering contract: the applied security transactions are
+	// compared with the live host only after (a) the privileged core IPC channel
+	// answered its probe and (b) every applier's view of the persisted profile is
+	// aligned. Running the comparison first was what turned a clean core+control
+	// restart into a false recovery_required: the sysctl verification failed on the
+	// not-yet-initialised IPC channel, the engine tried to re-apply, failed again and
+	// quarantined a transaction that was applied and unchanged.
+	//
+	// Fail-closed stays intact: a genuine inconsistency is still detected and
+	// quarantined, and nothing is reported "applied" without the comparison. When the
+	// core is still offline the comparison is deferred (status field
+	// reconcile_deferred) and retried by the transaction verification loop instead of
+	// guessing in either direction.
+	// Forensics budgets and the quarantine path policy are projected before that
+	// comparison, so the reconcile evaluates plans against the persisted revision
+	// instead of the compiled-in defaults.
+	if err := applyForensicsPolicies(effectiveForensicsSettings(settings.Get()), cases, quarantine); err != nil {
+		log.Fatalf("forensics settings: %v", err)
+	}
+	reconcileStartupTransactions(state, transactions)
 
 	if policyErr == nil && len(policyEnvelope.Blocks) > 0 {
 		// The blocks are imported here and applied by the release controller, which is the
@@ -469,6 +496,17 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	if err := xdr.ApplyRuntimeSettings(settings.Get()); err != nil {
 		log.Fatalf("host security settings: %v", err)
 	}
+	// AP 1.2 (FIND-NEW-02): after a successful core PING, project the persisted
+	// advanced.allow_processes list into the core exec-inode trust map. This runs
+	// after XDR construction/apply so the engine state and the settings revision
+	// are the same ones the API serves.
+	if coreOnline {
+		startupStatus := xdr.SyncAllowProcesses(settings.Get().XDRFabric.AllowProcesses, settings.Get().Revision, core)
+		if startupStatus.Failed > 0 || startupStatus.Skipped > 0 {
+			log.Printf("allow_processes startup sync: synced=%d deleted=%d unchanged=%d failed=%d skipped=%d",
+				startupStatus.Synced, startupStatus.Deleted, startupStatus.Unchanged, startupStatus.Failed, startupStatus.Skipped)
+		}
+	}
 	release.SetEnforceSettingsHook(func(updated RuntimeSettings) {
 		if err := xdr.ApplyRuntimeSettings(updated); err != nil {
 			log.Printf("v6 auto-arm runtime settings apply: %v", err)
@@ -479,12 +517,6 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	// collector is constructed.
 	if err := policy.ApplyPolicy(effectivePolicyTrustSettings(settings.Get())); err != nil {
 		log.Fatalf("policy trust settings: %v", err)
-	}
-	// Forensics budgets and the quarantine path policy are projected at start, so
-	// the first incident and the first quarantine decision already honour the
-	// persisted revision instead of the compiled-in defaults.
-	if err := applyForensicsPolicies(effectiveForensicsSettings(settings.Get()), cases, quarantine); err != nil {
-		log.Fatalf("forensics settings: %v", err)
 	}
 	// The rate limiter is owned by the API server, so that part of the System
 	// namespace is applied where the server is constructed. The event cache and the

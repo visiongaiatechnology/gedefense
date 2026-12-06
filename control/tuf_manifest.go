@@ -63,6 +63,9 @@ import (
 const (
 	// tufEnvelopeSchema is the canonical envelope schema token.
 	tufEnvelopeSchema = "vgt-gedefense-tuf-manifest-v1"
+	// tufEnvelopeSchemaV2 is the hybrid-signed envelope schema. A V2 envelope
+	// always carries the hybrid ML-DSA-87 + SLH-DSA root signature (field pqc).
+	tufEnvelopeSchemaV2 = "vgt-gedefense-tuf-manifest-v2"
 	// tufRoleSchema is the schema token of every role document inside the envelope.
 	tufRoleSchema = "vgt-gedefense-tuf-role-v1"
 	// tufManifestFilename is the envelope file name next to feeds.manifest_path.
@@ -112,6 +115,9 @@ const (
 	TUFReasonSystemPathInject      = "tuf.system_path_inject"
 	TUFReasonShadowParse           = "tuf.shadow_parse"
 	TUFReasonEntryBudget           = "tuf.entry_budget"
+	// TUFReasonPQCRequired is returned for an envelope without the hybrid root
+	// signature after the Ed25519 dual-verify window closed.
+	TUFReasonPQCRequired = "tuf.pqc_required"
 )
 
 // TUFError is the typed rejection returned by every S09 guard. The Reason field
@@ -216,10 +222,21 @@ type TUFEnvelopeSignature struct {
 	Signature string `json:"signature"`
 }
 
+// TUFHybridRootSignature is the optional ML-DSA-87 + SLH-DSA dual signature
+// over the canonical signed section (pqc.DomainTUFRoot). It is an additional
+// root-of-trust layer; the 2-of-3 Ed25519 role threshold is unchanged.
+type TUFHybridRootSignature struct {
+	Schema         string `json:"schema"`
+	EnvelopeBase64 string `json:"envelope_base64"`
+}
+
 // TUFManifestEnvelope is the on-disk threshold-signed manifest envelope.
 type TUFManifestEnvelope struct {
 	Signed     TUFSignedManifest      `json:"signed"`
 	Signatures []TUFEnvelopeSignature `json:"signatures"`
+	// PQC is present on hybrid-signed (V2) envelopes. Its absence is a legacy
+	// envelope, accepted only while the Ed25519 dual-verify window is open.
+	PQC *TUFHybridRootSignature `json:"pqc,omitempty"`
 }
 
 // TUFTrustSet is the role -> trusted key mapping derived from

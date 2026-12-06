@@ -184,6 +184,14 @@ pub(crate) fn signal_process_tree(
     if proc_start_ticks(root_pid)? != expected_start {
         return Err("PID identity mismatch before tree collection".into());
     }
+    // v6.3.2 AP 1 (defense in depth): the core never tree-kills a verified root
+    // system-maintenance chain. The Go control plane already releases such a
+    // freeze instead of escalating; this hard boundary keeps the invariant even
+    // if a caller side-steps that gate. The message carries the pre-existing
+    // "protected" contract so the control plane releases the freeze.
+    if crate::process_tree::maintenance_chain_verified(root_pid).unwrap_or(false) {
+        return Err("kill tree root is protected: verified system maintenance chain".into());
+    }
     if !crate::process_control::objective_kill_evidence_for_root(root_pid, rule) {
         return Err("kill rejected: objective evidence missing".into());
     }

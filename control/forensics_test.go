@@ -28,7 +28,8 @@ func TestSignedForensicsExportDetectsTampering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	publicKey, err := os.ReadFile(filepath.Join(dir, "policy.pub"))
+	// V2 exports are verified against the ML-DSA-87 anchor, not the legacy Ed25519 key.
+	publicKey, err := os.ReadFile(filepath.Join(dir, "policy.pub.forensics.mldsa87"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func TestForensicsRequiresTrustedSigner(t *testing.T) {
 		t.Fatal(err)
 	}
 	encoded, _ := json.Marshal(document)
-	wrongKey, _ := os.ReadFile(filepath.Join(dir, "b.pub"))
+	wrongKey, _ := os.ReadFile(filepath.Join(dir, "b.pub.forensics.mldsa87"))
 	if _, err := VerifyForensicsBytes(encoded, wrongKey); err == nil {
 		t.Fatal("export signed by an untrusted key was accepted")
 	}

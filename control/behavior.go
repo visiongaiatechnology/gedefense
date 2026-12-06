@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -74,6 +72,10 @@ type behaviorPayload struct {
 type behaviorDocument struct {
 	Payload behaviorPayload `json:"payload"`
 	MAC     string          `json:"mac"`
+	// MACVersion/MACAlgorithm are additive V2 fields (omitempty keeps V1
+	// documents byte-identical). 0/1 = legacy HMAC-SHA-256, 2 = HMAC-SHA-512.
+	MACVersion   int    `json:"mac_version,omitempty"`
+	MACAlgorithm string `json:"mac_algorithm,omitempty"`
 }
 
 type BehaviorModel struct {
@@ -309,10 +311,14 @@ func (m *BehaviorModel) persistLocked() error {
 	if err != nil {
 		return err
 	}
-	mac := hmac.New(sha256.New, m.key)
-	_, _ = mac.Write([]byte("VGT-GEDEFENSE-BEHAVIOR-V1\x00"))
-	_, _ = mac.Write(canonical)
-	doc := behaviorDocument{Payload: payload, MAC: base64.RawURLEncoding.EncodeToString(mac.Sum(nil))}
+	// New documents are always MACed with HMAC-SHA-512 (v2). The legacy
+	// HMAC-SHA-256 verifier only exists for read-only migration.
+	doc := behaviorDocument{
+		Payload:      payload,
+		MAC:          base64.RawURLEncoding.EncodeToString(behaviorMACV2(m.key, canonical)),
+		MACVersion:   behaviorMACVersionV2,
+		MACAlgorithm: behaviorMACAlgorithmV2,
+	}
 	encoded, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err
@@ -402,15 +408,8 @@ func (m *BehaviorModel) load() error {
 	if err != nil {
 		return err
 	}
-	got, err := base64.RawURLEncoding.DecodeString(doc.MAC)
-	if err != nil {
-		return errors.New("behavior profile MAC is malformed")
-	}
-	mac := hmac.New(sha256.New, m.key)
-	_, _ = mac.Write([]byte("VGT-GEDEFENSE-BEHAVIOR-V1\x00"))
-	_, _ = mac.Write(canonical)
-	if !hmac.Equal(got, mac.Sum(nil)) {
-		return errors.New("behavior profile authentication failed")
+	if err := verifyBehaviorMAC(doc, canonical, m.key); err != nil {
+		return err
 	}
 	if len(doc.Payload.Profiles) > m.maxProfiles {
 		return errors.New("behavior profile count exceeds configured capacity")

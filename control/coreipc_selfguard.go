@@ -6,7 +6,7 @@ package main
 //
 // The privileged Rust core owns the eBPF pin manifest, the synthetic canary
 // self-test and a bounded self-tamper evidence queue. This file only frames and
-// strictly validates the VGT3 records; the XDR semantics live in
+// strictly validates the VGT4 records; the XDR semantics live in
 // xdr_selfguard.go.
 //
 // Wire contracts (exact, all-or-nothing):
@@ -107,7 +107,7 @@ func (c *CoreClient) selfGuardCommand(parts ...string) (string, error) {
 	return response, nil
 }
 
-// mapSelfGuardCommandError narrows a rejected VGT3 command to the capability
+// mapSelfGuardCommandError narrows a rejected VGT4 command to the capability
 // sentinel. Any other transport or authentication error is returned unchanged.
 func mapSelfGuardCommandError(err error) error {
 	if err == nil {

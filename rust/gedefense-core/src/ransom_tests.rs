@@ -96,12 +96,33 @@ fn trusted_comm_list_respects_the_task_name_abi() {
         );
         assert!(seen.insert(*name), "duplicate trusted comm: {name}");
     }
-    // The package-manager/compiler/build FP guard must be present.
+    // The compiler/build/backup FP guard must be present in the full-trust tier.
     for required in [
-        "apt", "apt-get", "dpkg", "pacman", "dnf", "rpm", "zypper", "go", "tar", "cargo", "rustc",
+        "pacman", "dnf", "rpm", "zypper", "go", "tar", "cargo", "rustc",
         "ld", "make", "gcc", "g++", "cmake", "ninja", "git",
     ] {
         assert!(TRUSTED_COMMS.contains(&required), "missing exemption {required}");
+    }
+    // v6.3.2 AP 1: standard maintenance programs are rename-storm exempt only;
+    // they must be in the dedicated maintenance tier, never in the full-trust
+    // tier (a full-trust entry would silence the entropy signal as well).
+    for required in [
+        "apt", "apt-get", "apt-helper", "dpkg", "dpkg-trigger", "logrotate", "ldconfig",
+        "update-alternat", "mandb", "mkinitramfs",
+    ] {
+        assert!(
+            MAINTENANCE_RENAME_COMMS.contains(&required),
+            "missing maintenance exemption {required}"
+        );
+        assert!(
+            !TRUSTED_COMMS.contains(&required),
+            "{required} must not carry the full ransom exemption"
+        );
+    }
+    for name in MAINTENANCE_RENAME_COMMS {
+        assert!(!name.is_empty(), "empty maintenance comm");
+        assert!(name.len() < 16, "maintenance comm too long: {name}");
+        assert!(seen.insert(*name), "duplicate maintenance comm: {name}");
     }
     for name in POOL_SERVICE_COMMS {
         assert!(!name.is_empty(), "empty pool service comm");
@@ -109,7 +130,7 @@ fn trusted_comm_list_respects_the_task_name_abi() {
         assert!(seen.insert(*name), "duplicate pool service comm: {name}");
     }
     assert!(
-        TRUSTED_COMMS.len() + POOL_SERVICE_COMMS.len()
+        TRUSTED_COMMS.len() + MAINTENANCE_RENAME_COMMS.len() + POOL_SERVICE_COMMS.len()
             <= gedefense_common::RANSOM_TRUSTED_COMM_ENTRIES as usize,
         "comm exemption tiers exceed kernel map capacity"
     );

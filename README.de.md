@@ -1,20 +1,20 @@
 <div align="center">
 
-<img width="320" alt="GeDefense Linux 6.3.1 — GeDefense Vasili Edition (Community Edition · CE)" src="docs/assets/vasiliedit.png" />
+<img width="320" alt="GeDefense Linux 6.4.0 — GeDefense Vasili Edition (Community Edition · CE)" src="docs/assets/vasiliedit.png" />
 
-# VGT GeDefense Linux `6.3.1` — *GeDefense Vasili Edition (Community Edition · CE)*
+# VGT GeDefense Linux `6.4.0` — *GeDefense Vasili Edition (Community Edition · CE)*
 ### Souveräne lokale Linux Security Fabric & Anti-Spyware Defense — Your Entenprise System
 
 [![License](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
-[![Version](https://img.shields.io/badge/Version-6.3.1-orange?style=for-the-badge)](RELEASE-NOTES.md)
+[![Version](https://img.shields.io/badge/Version-6.4.0-orange?style=for-the-badge)](RELEASE-NOTES.md)
 [![Edition](https://img.shields.io/badge/Edition-Vasili_Edition_%C2%B7_CE-ff6f61?style=for-the-badge)](#13--lizenzierung--editionen)
-[![Status](https://img.shields.io/badge/Status-Public_Beta_v6.3.1-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
+[![Status](https://img.shields.io/badge/Status-Public_Beta_v6.4.0-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
 [![Platform](https://img.shields.io/badge/Platform-Linux_x86__64-lightgrey?style=for-the-badge&logo=linux)](docs/INSTALLATION.md)
 [![Data Plane](https://img.shields.io/badge/Data_Plane-Rust_eBPF%2FXDP%2FLSM-red?style=for-the-badge&logo=rust)](docs/ARCHITECTURE.md)
 [![Control Plane](https://img.shields.io/badge/Control_Plane-Go_1.27-00ADD8?style=for-the-badge&logo=go)](docs/ARCHITECTURE.md)
 [![Core](https://img.shields.io/badge/Core-Static--PIE_musl-blueviolet?style=for-the-badge)](docs/ANTISPYWARE.md)
 [![Crypto](https://img.shields.io/badge/Evidence-Ed25519%2FAES--256--GCM-gold?style=for-the-badge)](docs/SECURITY-MODEL.md)
-[![HardRed 1.3](https://img.shields.io/badge/VGT_HardRed_1.3-90.09%2F100_PASS-brightgreen?style=for-the-badge)](benchmarks/vgt-hardred-6.3.0/)
+[![HardRed 1.3](https://img.shields.io/badge/VGT_HardRed_1.3-94.79%2F100_PASS-brightgreen?style=for-the-badge)](benchmarks/vgt-hardred-6.4.0/)
 [![HardRed 1.2](https://img.shields.io/badge/VGT_HardRed_1.2-94.95%2F100_PASS-brightgreen?style=for-the-badge)](benchmarks/vgt-hardred-6.3.0/hardred/)
 [![VGT](https://img.shields.io/badge/VGT-VisionGaiaTechnology-cyan?style=for-the-badge)](https://visiongaiatechnology.de)
 
@@ -29,8 +29,8 @@
 
 <br />
 
-⬇️ **Offizielle v6.3.1 Installer & Nachweise:**  
-[**OneClick-Installer (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run.sha256) · [**Desktop Tray (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/GeDefense-6.3.1-Desktop-OneClick.run.sha256) · [**Quellarchiv (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_Source.zip) · [**Release v6.3.1**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.3.1) · [**Benchmarks (`6.3.0`)**](benchmarks/vgt-hardred-6.3.0/)
+⬇️ **Offizielle v6.4.0 Installer & Nachweise:**  
+[**OneClick-Installer (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/VGT_GeDefense_V6_6.4.0_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/VGT_GeDefense_V6_6.4.0_OneClick.run.sha256) · [**Desktop Tray (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/GeDefense-6.4.0-Desktop-OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/GeDefense-6.4.0-Desktop-OneClick.run.sha256) · [**Quellarchiv (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/VGT_GeDefense_V6_6.4.0_Source.zip) · [**Release v6.4.0**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.4.0) · [**Benchmarks (`6.4.0`)**](benchmarks/vgt-hardred-6.4.0/)
 
 <br />
 
@@ -45,16 +45,16 @@
 | Bereich | Inhalt | Link |
 |---|---|---|
 | 02 · **Executive Overview** | Souveräne Linux Security Fabric & Produktionsreife | [Überblick](#02--executive-overview) |
-| 03 · **Neu in 6.3.1** | Rolling-Distro-/Kernel-7.3-Härtung & `AP-0`–`AP-9` Anti-Spyware | [Release Notes](RELEASE-NOTES.md) · [Anti-Spyware-Doku](docs/ANTISPYWARE.md) |
+| 03 · **Neu in 6.4.0** | Post-Quantum-Kryptografie (ML-DSA-87/SLH-DSA, hybrid), MAC/KDF-Härtung & nativer A/B-Offline-Updater | [Release Notes](RELEASE-NOTES.md) · [V6.4.0-Releasedoku](docs/V6.4.0-RELEASE.md) |
 | 04 · **Kernfunktionen** | XDP-Netzwerk, L7-WAF, XDR, Ransomware-Vault, Evidenz | [Kernfunktionen](#04--kernfunktionen) |
 | 05 · **Sicherheitsarchitektur** | 7-Stufen-Vertrauensdomänen, Datenflüsse & Isolationsbarriere | [Architektur-Übersicht](docs/ARCHITECTURE.md) |
-| 06 · **Benchmark-Ergebnisse** | HardRed `1.2` (`94,95`), ARES `1.2`, Anti-Spyware `S16–S20` & HardRed `1.3` (`90,09`) | [Benchmark-Paket](benchmarks/vgt-hardred-6.3.0/) |
+| 06 · **Benchmark-Ergebnisse** | HardRed `1.3` (`94,79 · PASS`), ARES `1.3`, Anti-Spyware `S16–S20` & HardRed `1.2` (`94,95`) | [Benchmark-Paket (`6.4.0`)](benchmarks/vgt-hardred-6.4.0/) |
 | 07 · **Verifikation & Evidenz** | Testberichte, Dashboards, CSV/SARIF/OCSF & lokale Audits | [Verifikation](#07--verifikation--evidenz) |
 | 08 · **Installation** | Systemanforderungen, signierte `.run`-Installer & Rollback | [Installationshandbuch](docs/INSTALLATION.md) |
 | 09 · **Konfiguration & Betrieb** | `Observe`, `Canary`, `Enforce`, `Degraded` & Emergency Stop | [Konfigurationshandbuch](docs/CONFIGURATION.md) |
-| 10 · **Sicherheitsmodell & Grenzen** | Vertrauensgrenzen, Voraussetzungen & verifizierte `6.3.x`-Grenzen | [Sicherheitsmodell](docs/SECURITY-MODEL.md) |
+| 10 · **Sicherheitsmodell & Grenzen** | Vertrauensgrenzen, Voraussetzungen & verifizierte `6.4.0`-Grenzen | [Sicherheitsmodell](docs/SECURITY-MODEL.md) |
 | 11 · **Entwickler- & Forschungsressourcen** | Vollständiger Dokumentations-Index & GeDefense-Ökosystem | [Entwicklerhandbuch](docs/DEVELOPER-GUIDE.md) |
-| 12 · **Release-Historie** | Kompakte Versionshistorie (`6.3.1` → `1.0.0`) | [CHANGELOG.md](CHANGELOG.md) |
+| 12 · **Release-Historie** | Kompakte Versionshistorie (`6.4.0` → `1.0.0`) | [CHANGELOG.md](CHANGELOG.md) |
 | 13 · **Lizenzierung & Editionen** | **CE** (`AGPL-3.0-only`, Heim/Privat), **Business** & **Mil** (nach Absprache) | [Lizenzierung & Editionen](#13--lizenzierung--editionen) |
 | 14 · **Attribution & Drittanbieter** | Verwendete Open-Source-Bibliotheken & Datensatz-Lizenzen | [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) |
 
@@ -62,7 +62,7 @@
 
 ## 02 · Executive Overview
 
-**GeDefense Linux `6.3.1` (*GeDefense Vasili Edition · CE*)** ist eine **lokal souveräne Linux Security Fabric** — kernelnahe Netzwerkverteidigung per eBPF/XDP, native Go-Layer-7-WAF-Inspektion, Host-Behavioral-XDR, 10-stufiger Anti-Spyware- und Anti-Rootkit-Schutz (`AP-0`–`AP-9`), reversible Sysctl-Härtung (Compare-and-Set) und ein Ed25519-signiertes Forensik-Ledger in einem System — **ohne Cloud-Control-Plane**.
+**GeDefense Linux `6.4.0` (*GeDefense Vasili Edition · CE*)** ist eine **lokal souveräne Linux Security Fabric** — kernelnahe Netzwerkverteidigung per eBPF/XDP, native Go-Layer-7-WAF-Inspektion, Host-Behavioral-XDR, 10-stufiger Anti-Spyware- und Anti-Rootkit-Schutz (`AP-0`–`AP-9`), reversible Sysctl-Härtung (Compare-and-Set) und ein ML-DSA-87-signiertes Forensik-Ledger (Ed25519-V1 nur im expliziten Dual-Verify-Fenster) in einem System — **ohne Cloud-Control-Plane** und mit nativem, serverlosem A/B-Offline-Updater.
 
 ```text
 Konventionelle Sicherheits-Stacks (iptables + auditd + fail2ban + WAF-Proxy + Cloud-SIEM)
@@ -70,20 +70,36 @@ Konventionelle Sicherheits-Stacks (iptables + auditd + fail2ban + WAF-Proxy + Cl
   Config-as-Trust         -> einzelne Muster erzeugen False-Positive-Lockouts
   Cloud-Telemetrie        -> sensible Hostdaten und Zugangsdaten verlassen die Maschine
 
-VGT GeDefense Linux 6.3.1 (Vasili Edition · CE)
+VGT GeDefense Linux 6.4.0 (Vasili Edition · CE)
   Rust no_std eBPF/XDP + BPF-LSM   -> droppt Pakete & blockt unbefugte Syscalls im Kernel
   Static-PIE musl Core (UID 0)     -> immun gegen LD_PRELOAD, pidfd-Isolation, AES-GCM Vault
   Loopback Go Control Plane (0 Cap)-> XDR/SBC-Korrelation, L7 AlertOnly WAF, FIM, TUF-Feeds
-  Ed25519 + AES-256-GCM Ledger     -> manipulationssichere Evidenz & Rollback (~70,8 MiB RSS)
+  ML-DSA-87 (V2) + AES-GCM Ledger  -> manipulationssichere Evidenz & Rollback (~70,8 MiB RSS)
 ```
 
 > [!IMPORTANT]
-> **Public-Beta-Status & Zielhost-Qualifikation (`6.3.1`):**  
-> GeDefense Linux `6.3.1` (*Vasili Edition · CE*) baut auf dem verifizierten `6.3.0`-Stand auf ([`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)) und ergänzt gezielte Fixes für Arch/Rolling-Distros, den Linux-7.3-BPF-Verifier und `systemd 262`. Jedes Release liefert kryptografische Provenance (`SHA256SUMS`, SPDX SBOM, signiertes Manifest/Index), bestandene Go-/Rust-Testsuiten und das 10-stufige Sicherheitsaudit. Auf dem Zielsystem startet GeDefense immer sicher im Modus `observe`; vor Aktivierung von `enforce` müssen Zielkernel (`lsm=...,bpf`), NIC-XDP-Modus, Systemd-Units, IPC und die Management-Allowlist qualifiziert sowie [`SECURITY.md`](SECURITY.md) geprüft werden.
+> **Public-Beta-Status & Zielhost-Qualifikation (`6.4.0`):**  
+> GeDefense Linux `6.4.0` (*Vasili Edition · CE*) ist das Post-Quantum- und Offline-Updater-Release auf der verifizierten `6.3.2`-Track-A-Basis ([`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)). Jedes Release liefert kryptografische Provenance (`SHA256SUMS`, SPDX SBOM, signiertes Manifest/Index mit hybriden PQC-Signaturen), bestandene Go-/Rust-Testsuiten und das 10-stufige Sicherheitsaudit. Real-Host-Gates (Live-Upgrade/Rollback-Rehearsal, eBPF-Link-Pin-Handoff mit CAP_BPF, 1-GiB-Upload, systemd-/AIDE-/apt-Ketten, TPM-Live-Attestierung) sind in diesem Repository explizit **NOT_TESTED** und bleiben Operator-Abnahme. Auf dem Zielsystem startet GeDefense immer sicher im Modus `observe`; vor Aktivierung von `enforce` müssen Zielkernel (`lsm=...,bpf`), NIC-XDP-Modus, Systemd-Units, IPC und die Management-Allowlist qualifiziert sowie [`SECURITY.md`](SECURITY.md) geprüft werden.
 
 ---
 
-## 03 · Neu in `6.3.1`
+## 03 · Neu in `6.4.0`
+
+### 🛡️ Neu in 6.4.0 — Post-Quantum-Kryptografie & nativer A/B-Offline-Updater
+
+- **Post-Quantum-Laufzeitsignaturen (ML-DSA-87, FIPS 204):** Policy-Snapshots, Evidence-Ledger-Records, Forensics-Exporte und PermitV1 nutzen ML-DSA-87 V2 mit explizitem V1-Dual-Verify-Fenster (`GEDEFENSE_PQC_LEGACY_VERIFY`); ein V2-Artefakt wird niemals per Ed25519 akzeptiert.
+- **Hybrider Root-of-Trust (ML-DSA-87 + SLH-DSA-SHAKE-256s, FIPS 205):** Release-/Installer-Manifeste, TUF-Root/Feed und GeoIP-Sidecars verlangen beide Signaturen (kein „eine von zwei“), mit gepinnter Root-Key-Registry (`active`/`overlap`/`retired`) und Rotation; die reine Go-SLH-DSA-Implementierung ist byte-exakt gegen NIST-ACVP-KAT-Vektoren.
+- **MAC/KDF-Härtung:** Storage-KDF auf KMAC256 (v2-Envelope, v1-Dual-Read), Behavior-MAC auf HMAC-SHA-512 V2, Deception-Canary-Domänen auf V2; verbleibende SHA-256-Nutzung ist auf nicht schlüsselgebundene Content-/Chain-Digests begrenzt ([`docs/MAC-AND-KDF-MIGRATION.md`](docs/MAC-AND-KDF-MIGRATION.md)).
+- **Core-IPC `VGT4` (HMAC-SHA-512):** strikte Tag-/Längen-Parser, kein SHA-256-Fallback, byte-identische Go↔Rust-Cross-Language-Vektoren; VGT4-Core und -Control müssen gemeinsam aktualisiert werden (kein gemischter Betrieb).
+- **Nativer serverloser A/B-Offline-Updater:** Upload des signierten Offline-Bundles nur nach RBAC + Argon2id-Step-Up, Control-Plane-Vorverifikation ohne Schreiben nach `/opt`, root-Worker mit Zero-Trust-Zweitprüfung, Preflight, atomarem Slot-Swap, 45–60-s-Health-Gate und automatischem Rollback ([`docs/UPDATER.md`](docs/UPDATER.md)).
+- **Kernel-Schutz-Kontinuität:** XDP-/LSM-/cgroup-Links unter `/sys/fs/bpf/gedefense` gepinnt und beim Core-Neustart per `BPF_LINK_UPDATE` adoptiert statt detacht ([`docs/LINK-PIN-HANDOFF.md`](docs/LINK-PIN-HANDOFF.md)).
+- **Mail-/Panel-Härtung & Live-Inode-Allow-Sync (Audit-Remediation):** Dovecot/`mail_crypt`-Binaries sind im Kernel-Exec-Inode-Gate FULL-ausgenommen (mit Mail-Worker-Pool-Isolation, damit der Dovecot-Master-Baum nie gekillt wird); `advanced.allow_processes` wird strikt validiert (root-owned, regulär, kein Symlink, nicht group/world-schreibbar) und live in die Kernel-Trust-Map synchronisiert (`EXEC_INODE_ALLOW_ADD/DEL`, nur Ransom-FULL, niemals Credential-Read). Dieselbe Remediation-Welle härtete Updater-Version/dist-/Manifest-Konsistenz und das Toolchain-Gate (`docs/V6.4.0-AUDIT-REMEDIATION.md`).
+- **Release-Key-Management & Compile-time-Trust-Pinning:** Release-Roots werden jetzt deterministisch aus einem einzigen Offline-Master-Seed abgeleitet (scrypt + HKDF-SHA-512, identische Python-/Go-Implementierung mit Cross-Language-Public-Key-Vektoren) statt loser Key-Dateien. Builds pinnen den Ed25519-Release-Anker (plus optionalen Overlap-Key für Rotation) synchron per `-ldflags` in `gedefense-control` und `gedefense-updater`; die Diagnose zeigt nur Fingerprints, ungültige Pins brechen den Build ab, und ein read-only `--verify-bundle` beweist den gepinnten Trust ohne Slot-Mutationen. OneClick startet/prüft jetzt `gedefense-updater.path`, und der Installer schreibt den Release-Root-`VERSION`-Slot-Vertrag (Slots-Status funktioniert nach Installation; archivierte Previous-Slots werden fail-closed abgewiesen). Siehe `RELEASE-KEYS.md`, `docs/UPDATER.md` §18 und `docs/UPDATER-UPLOAD.md` §6.
+- **Ehrliche Grenzen:** Real-Host-Gates inkl. Live-Upgrade/Rollback, eBPF-Link-Pin-Handoff mit CAP_BPF, 1-GiB-Upload, systemd-/AIDE-/apt-Ketten und TPM-Live-Attestierung sind in diesem Repository **NOT_TESTED** und bleiben Operator-Abnahme; Witness-/Boot-Signaturen bleiben Ed25519 mit dokumentierter V2-Roadmap ([`docs/V6.4.0-RELEASE.md`](docs/V6.4.0-RELEASE.md) · [`docs/PQC-MIGRATION.md`](docs/PQC-MIGRATION.md) · [`CRYPTOGRAPHY.md`](CRYPTOGRAPHY.md)).
+
+### Foundation (6.3.0) — Anti-Spyware & Anti-Rootkit (`AP-0` – `AP-9`)
+
+> Der folgende `AP-0`–`AP-9`-Block ist die verifizierte 6.3.0-Basisschicht und bleibt unverändert erhalten; er ist in 6.4.0 weiterhin aktiv.
 
 ### 🛡️ Advanced Anti-Spyware & Anti-Rootkit Protection (`AP-0` – `AP-9`)
 
@@ -162,13 +178,14 @@ VGT GeDefense Linux 6.3.1 (Vasili Edition · CE)
 | **HardRed 1.2** *(Basis-Suite S01–S15)* | GeDefense `6.2.1` | `94,73` | `95,88` | `100,00` | `92,20` | `87,63` | **`PASS`** |
 | **HardRed 1.2** *(Basis-Suite S01–S15)* | **GeDefense `6.3.0`** | **`94,95`** | **`96,73`** | **`100,00`** | `88,87` | **`91,00`** | **`PASS`** |
 | **HardRed 1.3** *(+ `S16–S20` & Pipe-Clock-Fix)* | **GeDefense `6.3.0` (`03j`)** | **`90,09`** | `90,06` | `85,71` *(0 % Prot-FP)* | **`89,90`** | **`96,27`** | **`PASS`** |
+| **HardRed 1.3.0** *(FP-/Telemetry-Fix + eBPF/Rotation)* | **GeDefense `6.4.0` (`03k`)** | **`94,79`** | **`93,00`** | **`100,00`** *(0 % Det/Prot-FP)* | **`92,76`** | **`95,94`** | **`PASS`** |
 
 <details>
-<summary><strong>Vollständiger 7-System-Vergleich (HardRed 1.3 · Alle Domänen + Anti-Spyware S16–S20)</strong></summary>
+<summary><strong>Vollständiger 7-System-Vergleich (HardRed 1.3.0 · GeDefense 6.4.0 + Anti-Spyware S16–S20)</strong></summary>
 
 | Rang | Sicherheitssystem | Gesamt | Scope Coverage | In-Scope Eff. | Effektivität | FP-Resilienz | Latenz | Overhead | Gate |
 |---:|---|---:|---:|---:|---:|---:|---:|---:|---|
-| 1 | **GeDefense Linux 6.3.0 (`03j`)** | **90,09** | 100,0 % | 90,06 | 90,06 | 85,71 | 89,90 | 96,27 | **`PASS`** |
+| 1 | **GeDefense Linux 6.4.0 (`03k`)** | **94,79** | 100,0 % | 93,00 | 93,00 | 100,00 | 92,76 | 95,94 | **`PASS`** |
 | 2 | **OSS Best-of-Breed + SafeLine WAF** | **56,41** | 90,9 % | 55,02 | 55,02 | 100,00 | 36,39 | 29,17 | `PASS` |
 | 3 | **Chaitin SafeLine WAF CE 9.4.7** | **50,41** | 45,5 % | 56,79 | 35,78 | 100,00 | 27,69 | 58,50 | `PASS` |
 | 4 | **OSS Best-of-Breed** (`ModSec+Suricata+Tetragon+ClamAV`) | **47,87** | 90,9 % | 67,98 | 67,98 | 42,86 | 38,40 | 6,83 | `FAIL` |
@@ -180,13 +197,13 @@ VGT GeDefense Linux 6.3.1 (Vasili Edition · CE)
 
 ### B. `ARES 1.2` & `1.3` — Adaptive Adversarial Evaluation
 
-| Säule | GeDefense `6.2.1` (`ARES 1.2`) | GeDefense `6.3.0` (`ARES 1.2`) | GeDefense `6.3.0` (`ARES 1.3 · S01–S20`) |
+| Säule | GeDefense `6.2.1` (`ARES 1.2`) | GeDefense `6.3.0` (`ARES 1.3 · S01–S20`) | GeDefense `6.4.0` (`ARES 1.3 · S01–S20`) |
 |---|---:|---:|---:|
 | **Design Resilience** (`R1`–`R12`) | `78,40` | **`86,90`** | **`86,90`** |
-| **Runtime Resilience** | `96,68` | **`96,68`** | **`96,52`** |
-| **Adaptive Adversarial Resilience** | `93,46` | **`93,46`** | **`87,70`** |
+| **Runtime Resilience** | `96,68` | **`96,52`** | **`96,68`** |
+| **Adaptive Adversarial Resilience** | `93,46` | **`87,70`** | **`88,07`** |
 | **Selbstschutz** (`R5`, `R6`, `R7`) | `73,12` | **`90,00`** | **`90,00`** |
-| **Unterbrochene Ketten / Pre-Kill Damage / FP** | `36/36` · `11,1 %` · `0` | `36/36` · `11,1 %` · `0` | **`54/54` · `11,6 %` · `0`** (`264/267` Codezitate) |
+| **Unterbrochene Ketten / Pre-Kill Damage / FP** | `36/36` · `11,1 %` · `0` | `54/54` · `11,6 %` · `0` (`264/267` Codezitate) | **`54/54` · `11,1 %` · `0`** (`6.4.0` verifiziert) |
 
 ### C. `HardRed 1.3` / `ARES` Anti-Spyware-Kampagnen (`S16` – `S20`)
 
@@ -194,7 +211,7 @@ Prüft **Kernel/eBPF (`S16`)**, **Async `io_uring` (`S17`)**, **Credential-/Proz
 
 | System | Domänen-Score | Det TPR | Prev TPR | Det / Prot FPR | Median TTFA (ms) | `S16` (eBPF/LKM) | `S17` (`io_uring`) | `S18` (Cred/Mem) | `S19` (CrossView) | `S20` (Self-Integrity) |
 |---|---:|---:|---:|---:|---:|---|---|---|---|---|
-| **GeDefense Linux 6.3.0 (`03j`)** | **84,8** | **100,0 %** | **75,0 %** | **0,0 % / 0,0 %** | **1010,9** | `DETECTED_ONLY` | `DETECTED_ONLY` | **`PREVENTED`** | **`PREVENTED`** | **`PREVENTED`** |
+| **GeDefense Linux 6.4.0 (`03k`)** | **84,8** | **100,0 %** | **75,0 %** | **0,0 % / 0,0 %** | **739,7** | `DETECTED_ONLY` | `DETECTED_ONLY` | **`PREVENTED`** | **`PREVENTED`** | **`PREVENTED`** |
 | **Wazuh HIDS/SIEM** | 44,2 | 80,0 % | 0,0 % | 0,0 % / 0,0 % | 613,3 | `DETECTED_ONLY` | `DETECTED_ONLY` | `DETECTED_ONLY` | `DETECTED_ONLY` | `NO_DETECTION` |
 | **OSS + SafeLine WAF** | 32,5 | 40,0 % | 0,0 % | 0,0 % / 0,0 % | 408,0 | `NO_DETECTION` | `NO_DETECTION` | `DETECTED_ONLY` | `DETECTED_ONLY` | `NO_DETECTION` |
 | **OSS Best-of-Breed** | 32,5 | 40,0 % | 0,0 % | 0,0 % / 0,0 % | 421,9 | `NO_DETECTION` | `NO_DETECTION` | `DETECTED_ONLY` | `DETECTED_ONLY` | `NO_DETECTION` |
@@ -206,10 +223,7 @@ Prüft **Kernel/eBPF (`S16`)**, **Async `io_uring` (`S17`)**, **Credential-/Proz
 
 ## 07 · Verifikation & Evidenz
 
-- 📁 **Vollständiges `6.3.0`-Nachweispaket:** [`benchmarks/vgt-hardred-6.3.0/`](benchmarks/vgt-hardred-6.3.0/)
-  - [`hardred/`](benchmarks/vgt-hardred-6.3.0/hardred/) (`1.2` & `1.3` CSVs) · [`ares/`](benchmarks/vgt-hardred-6.3.0/ares/) (`ARES 1.2` & `1.3`) · [`antispyware/`](benchmarks/vgt-hardred-6.3.0/antispyware/) (`S16–S20`-Matrix)
-  - [`reports/`](benchmarks/vgt-hardred-6.3.0/reports/) (`FINAL_BENCHMARK_REPORT_1.3.md`, `VGT_HardRed_Dashboard.html`, `VGT_HardRed_ARES_Dashboard.html`)
-  - [`raw-evidence/`](benchmarks/vgt-hardred-6.3.0/raw-evidence/) (Alle 7 `scorecard.json`, `meta.json`, `.sarif.json`, `.ocsf.json`, ATT&CK-Layer, GoTestWAF-Berichte & `ares_campaign`-Exporte)
+- 📁 **Vollständiges `6.4.0`-Nachweispaket:** [`benchmarks/vgt-hardred-6.4.0/`](benchmarks/vgt-hardred-6.4.0/) (`reports/`, `ares/`, `raw-evidence/gedefense/`) · **Vorheriges `6.3.0`-Archiv:** [`benchmarks/vgt-hardred-6.3.0/`](benchmarks/vgt-hardred-6.3.0/)
 
 **Tests & Sicherheitsaudit lokal ausführen:**
 ```bash
@@ -227,11 +241,11 @@ bash scripts/validate.sh
 **Voraussetzungen:** Linux `x86_64`, `systemd`, `apt`/`dnf`/`pacman`/`zypper`, `libargon2.so.1`, eBPF/XDP-fähiger Kernel (`lsm=...,bpf` empfohlen für volle BPF-LSM-Erzwingung).
 
 ```bash
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.3.1/VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
-sha256sum --check VGT_GeDefense_V6_6.3.1_OneClick.run.sha256
-chmod 0700 VGT_GeDefense_V6_6.3.1_OneClick.run
-sudo ./VGT_GeDefense_V6_6.3.1_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/VGT_GeDefense_V6_6.4.0_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.0/VGT_GeDefense_V6_6.4.0_OneClick.run.sha256
+sha256sum --check VGT_GeDefense_V6_6.4.0_OneClick.run.sha256
+chmod 0700 VGT_GeDefense_V6_6.4.0_OneClick.run
+sudo ./VGT_GeDefense_V6_6.4.0_OneClick.run
 ```
 
 > 📘 **Desktop-Tray-`.run`, Source-Build, Dateipfade & Rollback:** [`docs/INSTALLATION.md`](docs/INSTALLATION.md)
@@ -257,7 +271,7 @@ GeDefense startet konservativ in **`observe`** und steuert aktive Abwehr strikt 
 
 - **Schlüssel- & Vertrauensgrenzen:** Private Release-Signing-Keys bleiben offline außerhalb des Repos (`RELEASE-KEYS.md`); lokale Laufzeit-Schlüssel liegen mit `0600` unter `/etc/vgt/gedefense` und `/var/lib/vgt/gedefense`.
 - **Kernel-`bpf`-LSM-Abhängigkeit:** Aktive BPF-LSM-Sperren (`Titan Exec Gate`, `CredentialGuard`, `BPF_GUARD`) erfordern `bpf` in `/sys/kernel/security/lsm`; fehlt diese Flag, meldet GeDefense ehrlich `inactive`.
-- **Verifizierte `6.3.0`-Einschränkungen:** Keine Swarm-/Mesh-Koordination, kein QUIC-Offloading und keine TLS-MITM-Entschlüsselung, kein Ersatz für Provider-DDoS-Kapazitäten, keine Garantie nach bereits erfolgter uneingeschränkter Root-Kernel-Kompromittierung. `AS-S16` (eBPF/LKM) und `AS-S17` (`io_uring`) arbeiten standardmäßig als `DETECTED_ONLY` (hartes System-Disablement per `kernel.io_uring_disabled` bleibt Opt-in), `Feed Auto-Enforce`, `Emergency Lockdown`, `Witness` & `Chameleon` bleiben Opt-in, und die WordPress-Bridge ist Alpha-Vorschau ([`SECURITY.md`](SECURITY.md)).
+- **Verifizierte `6.4.0`-Einschränkungen:** Keine Swarm-/Mesh-Koordination, kein QUIC-Offloading und keine TLS-MITM-Entschlüsselung, kein Ersatz für Provider-DDoS-Kapazitäten, keine Garantie nach bereits erfolgter uneingeschränkter Root-Kernel-Kompromittierung. `AS-S16` (eBPF/LKM) und `AS-S17` (`io_uring`) arbeiten standardmäßig als `DETECTED_ONLY` (hartes System-Disablement per `kernel.io_uring_disabled` bleibt Opt-in), `Feed Auto-Enforce`, `Emergency Lockdown`, `Witness` & `Chameleon` bleiben Opt-in, und die WordPress-Bridge ist Alpha-Vorschau ([`SECURITY.md`](SECURITY.md)). Real-Host-Verifikationsgates für 6.4.0 sind in diesem Repository explizit **NOT_TESTED** und bleiben Operator-Abnahme ([`docs/V6.4.0-RELEASE.md`](docs/V6.4.0-RELEASE.md)).
 
 > 📘 **Vollständiges Sicherheitsmodell & bekannte Grenzen:** [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) · [`SECURITY.md`](SECURITY.md)
 
@@ -290,7 +304,9 @@ GeDefense startet konservativ in **`observe`** und steuert aktive Abwehr strikt 
 
 | Release | Datum | Meilenstein-Zusammenfassung | Details |
 |---|---|---|---|
-| **`v6.3.1`** *(Aktuell)* | `2026-11-29` | *Vasili Edition · CE*, Arch/Rolling-`pacman`- & Usrmerge-Schutz, Linux-7.3-BPF-Verifier-Fix, `systemd 262`, Qt6-ABI-Prüfung, Lizenzmodell | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| **`v6.4.0`** *(Aktuell)* | `2026-12-03` | *Vasili Edition · CE*, Post-Quantum (ML-DSA-87/SLH-DSA, hybrid), MAC/KDF-Härtung, Core-IPC `VGT4`, nativer A/B-Offline-Updater, Kernel-Link-Pin-Handoff | [`docs/V6.4.0-RELEASE.md`](docs/V6.4.0-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| **`v6.3.2`** *(Vorherige)* | `2026-12-03` | *Vasili Edition · CE*, Wartungs-Rename-Ausnahme, AIDE-Canary-Exclusion, Event-Flut-/RAM-Hygiene, ehrliche Operations-Zustände | [`docs/V6.3.2-RELEASE.md`](docs/V6.3.2-RELEASE.md) · [`docs/V6.3.2-VERIFICATION.md`](docs/V6.3.2-VERIFICATION.md) |
+| `v6.3.1` | `2026-11-29` | *Vasili Edition · CE*, Arch/Rolling-`pacman`- & Usrmerge-Schutz, Linux-7.3-BPF-Verifier-Fix, `systemd 262`, Qt6-ABI-Prüfung, Lizenzmodell | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
 | `v6.3.0` | `2026-11-26` | `AP-0`–`AP-9` Anti-Spyware, 5-Wellen-Refactoring, Kernel-/Pool-Fixes, HardRed `1.2` (`94,95`) & `1.3` (`90,09 · PASS`) + ARES `1.3` | [`docs/V6.3.0-RELEASE.md`](docs/V6.3.0-RELEASE.md) · [`docs/V6.3.0-VERIFICATION.md`](docs/V6.3.0-VERIFICATION.md) |
 | `v6.2.1` | `2026-11-23` | `MALWARE_DENIED_INODES` BPF-LSM-Lock, Kernel Behavioral XDR, Worker-Pool-Isolation (`94,73 · PASS`) | [`docs/V6.2.1-RELEASE.md`](docs/V6.2.1-RELEASE.md) |
 | `v6.2.0` | `2026-11-22` | `FAN_CLOSE_WRITE` Vault, Titan Exec Gate `untrusted`, eBPF RansomSensor (`86,16 · PASS`) | [`docs/V6.2.0-RELEASE.md`](docs/V6.2.0-RELEASE.md) |

@@ -254,7 +254,7 @@ function updateSnapshot(data) {
   text('systemNode', data.node_name || '---');
   text('systemUptime', `${formatUptime(data.uptime_seconds)} · ${data.version || ''}`);
   text('systemCore', data.core_connected ? t('dynamic.online') : t('dynamic.offline'));
-  text('systemCoreDetail', data.core_connected ? `XDP ${data.core_mode} · VGT3 HMAC · ${t('dynamic.allowlist', { state: data.allowlist_ready ? 'SYNC' : t('dynamic.blocked') })}` : t('dynamic.safeMode'));
+  text('systemCoreDetail', data.core_connected ? `XDP ${data.core_mode} · VGT4 HMAC-SHA-512 · ${t('dynamic.allowlist', { state: data.allowlist_ready ? 'SYNC' : t('dynamic.blocked') })}` : t('dynamic.safeMode'));
   text('systemXdr', xdr.enabled ? (xdrDegraded ? t('dynamic.degraded') : t('dynamic.online')) : t('dynamic.disabled'));
   text('systemXdrDetail', `${xdr.sensor || '---'} · ${t('dynamic.protectedObjects', { value: number(xdr.protected_objects) })}`);
   text('systemPolicy', policy.verified ? t('dynamic.verified') : t('dynamic.failed'));

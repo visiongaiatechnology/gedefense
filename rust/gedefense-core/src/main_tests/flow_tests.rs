@@ -400,9 +400,14 @@ fn styx_flow_batch_is_bounded_and_reports_drops() {
     assert_eq!(styx_flow::MAX_STYX_FLOW_EVENTS_PER_RESPONSE, 64);
     assert_eq!(styx_flow::MAX_STYX_FLOW_PAYLOAD_BYTES, 16 * 1024);
     assert_eq!(MAX_RESPONSE_BYTES, 24 * 1024);
-    // base64url(16 KiB) plus the "VGT3R <nonce> <status> <payload> <mac>"
-    // line must fit the control-plane reader after the Go-side update.
-    assert!(styx_flow::MAX_STYX_FLOW_PAYLOAD_BYTES.div_ceil(3) * 4 + 128 < MAX_RESPONSE_BYTES);
+    // base64url(16 KiB) plus the "VGT4R <nonce> <status> <payload> <mac>"
+    // line must fit the control-plane reader. VGT4 carries a 128-hex
+    // HMAC-SHA-512 tag, so the line overhead grew by 64 characters versus VGT3;
+    // 2*MAC_BYTES + 64 is an upper bound for tag, nonce, status and separators.
+    assert!(
+        styx_flow::MAX_STYX_FLOW_PAYLOAD_BYTES.div_ceil(3) * 4 + 2 * MAC_BYTES + 64
+            < MAX_RESPONSE_BYTES
+    );
     assert_eq!(styx_flow_batch_response(&[], 0), "empty");
     assert_eq!(styx_flow_batch_response(&[], 7), "7|");
     assert_eq!(

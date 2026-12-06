@@ -305,5 +305,159 @@ server_installer_hardening_gate(){
 }
 
 server_installer_hardening_gate
+
+# --- AP 2: scoped AIDE canary exclusion wiring ------------------------------
+# The one-click installer must install and apply the shipped AIDE helper, and
+# both payload builders (signed prebuilt payload and source bootstrap) must ship
+# it. Static wiring only; the helper's own behavior is regression-tested by
+# packaging/tests/aide-canary-exclusion-test.sh.
+installer_aide_canary_gate(){
+  local failures=0
+  check_file(){
+    local path=$1 needle=$2 label=$3
+    if [[ ! -f $path ]]; then
+      echo "FAIL: $label (missing file: $path)" >&2
+      failures=$((failures + 1))
+      return
+    fi
+    grep -Fq -- "$needle" "$path" || {
+      echo "FAIL: $label (missing: $needle)" >&2
+      failures=$((failures + 1))
+    }
+  }
+  local installer="$ROOT/scripts/oneclick-installer-header.sh"
+  check_file "$installer" 'readonly AIDE_CANARY_HELPER="/usr/libexec/gedefense/gedefense-aide-canary-exclusion"' \
+    "server installer must install the AIDE canary exclusion helper at a stable path"
+  check_file "$installer" 'ensure_aide_canary_exclusion' \
+    "server installer must run the AIDE canary exclusion step"
+  check_file "$installer" '"$AIDE_CANARY_HELPER" --apply' \
+    "server installer must apply the AIDE canary exclusion"
+  check_file "$installer" 'CANARY_SUSPICIOUS_SYSTEM_ACCESS bleibt aktiv' \
+    "server installer must keep the canary access protection explicitly documented"
+  check_file "$ROOT/scripts/oneclick-source-bootstrap-header.sh" \
+    '"$SOURCE_ROOT/packaging/scripts/gedefense-aide-canary-exclusion"' \
+    "source bootstrap must ship the AIDE canary exclusion helper in its signed payload"
+  check_file "$ROOT/scripts/package-artifacts.sh" \
+    '"$ROOT/packaging/scripts/gedefense-aide-canary-exclusion"' \
+    "prebuilt payload builder must ship the AIDE canary exclusion helper"
+  if (( failures > 0 )); then
+    echo "FAIL: installer AIDE canary exclusion gate ($failures finding(s))" >&2
+    return 1
+  fi
+  echo "PASS: installer AIDE canary exclusion gate (helper shipped, applied and canary protection claim intact)"
+}
+installer_aide_canary_gate
+
+# FIND-NEW-03: the privileged updater worker is part of the signed release
+# contract (manifest/SBOM/provenance/assets), not only of the payload bytes.
+release_artifact_gate(){
+  local failures=0
+  check_gate(){
+    local file=$1 needle=$2 label=$3
+    if ! grep -Fq -- "$needle" "$file"; then
+      echo "FAIL: $label (missing: $needle in ${file#"$ROOT"/})" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  local builder="$ROOT/scripts/package-artifacts.sh"
+  check_gate "$builder" 'install -m 0755 "$ROOT/dist/gedefense-updater" "$RELEASE_STAGE/gedefense-updater"' \
+    "signed release stage must contain gedefense-updater"
+  check_gate "$builder" '--artifact "gedefense-updater=$RELEASE_STAGE/gedefense-updater"' \
+    "SBOM/provenance artifact lists must include gedefense-updater"
+  check_gate "$builder" 'cp "$RELEASE_STAGE/gedefense-updater" "$ASSETS/gedefense-updater"' \
+    "release assets must include gedefense-updater"
+  check_gate "$builder" 'gedefense-access gedefense-updater gedefense-core' \
+    "published asset list must include gedefense-updater"
+  check_gate "$builder" 'bash "$ROOT/scripts/verify-dist-consistency.sh"' \
+    "release pipeline must gate dist coherence before packaging"
+  if (( failures > 0 )); then
+    echo "FAIL: updater release-contract gate ($failures finding(s))" >&2
+    return 1
+  fi
+  echo "PASS: updater release-contract gate (manifest/SBOM/provenance/assets/dist gate wired)"
+}
+release_artifact_gate
+
+# Track B 6.4.0 FIND A/B: the one-click installer must start and verify the
+# update-watcher path unit after enabling it (enable alone leaves it inactive
+# until reboot), and the release layout must publish the slot version in the
+# release root for the updater contract while keeping the legacy share/VERSION.
+updater_activation_gate(){
+  local failures=0
+  local header="$ROOT/scripts/oneclick-installer-header.sh"
+  updater_gate_needle(){
+    local needle=$1 label=$2
+    if ! grep -Fq -- "$needle" "$header"; then
+      echo "FAIL: $label (missing: $needle in scripts/oneclick-installer-header.sh)" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  updater_gate_needle 'systemctl start gedefense-updater.path' \
+    "installer must explicitly start gedefense-updater.path"
+  updater_gate_needle 'systemctl is-active --quiet gedefense-updater.path' \
+    "installer must verify gedefense-updater.path is active (bounded, non-fatal warn)"
+  updater_gate_needle 'release_slot_path_is_linkable' \
+    "installer must never point previous at an archived/non-version release tree"
+  updater_gate_needle '> "$staging/VERSION"' \
+    "installer must publish the release-root VERSION for the updater slot contract"
+  updater_gate_needle '> "$staging/share/VERSION"' \
+    "installer must keep the legacy share/VERSION for resolve_installed_version"
+  if (( failures > 0 )); then
+    echo "FAIL: updater path-unit/slot-layout gate ($failures finding(s))" >&2
+    return 1
+  fi
+  echo "PASS: updater path-unit activation + release-root VERSION slot layout gate"
+}
+updater_activation_gate
+
+# AP-1: titan_exec link pins survive a core stop and deny direct execution from
+# /tmp, /var/tmp and /dev/shm. Both installers must stage downloaded toolchains,
+# build outputs and Go test binaries outside those roots.
+titan_exec_staging_gate(){
+  local failures=0
+  local header="$ROOT/scripts/oneclick-installer-header.sh"
+  local bootstrap="$ROOT/scripts/oneclick-source-bootstrap-header.sh"
+  staging_needle(){
+    local file=$1 needle=$2 label=$3
+    if ! grep -Fq -- "$needle" "$file"; then
+      echo "FAIL: $label (missing: $needle in ${file#"$ROOT"/})" >&2
+      failures=$((failures + 1))
+    fi
+  }
+  staging_needle "$header" 'WORK=$(mktemp -d /opt/vgt/.install-work.XXXXXX)' \
+    "transactional installer must stage its work dir outside the exec drop roots"
+  staging_needle "$header" 'titan_exec pins stay attached' \
+    "transactional installer must document the titan_exec staging constraint"
+  staging_needle "$bootstrap" 'WORK=$(mktemp -d /opt/vgt/.install-work.XXXXXX)' \
+    "source bootstrap must stage its downloaded Go toolchain outside the exec drop roots"
+  staging_needle "$bootstrap" 'TMPDIR="$gotmp" GOTMPDIR="$gotmp"' \
+    "source bootstrap Go test/build temp must use a safe TMPDIR/GOTMPDIR"
+  if (( failures > 0 )); then
+    echo "FAIL: titan_exec staging gate ($failures finding(s))" >&2
+    return 1
+  fi
+  echo "PASS: both installers stage downloads/builds outside titan_exec exec drop roots"
+}
+titan_exec_staging_gate
+
+# Track B 6.4.0 POINT 3: the packaged core unit must raise the per-process fd
+# limit for the on-write/Fanotify sensors. The live host hit the default soft
+# limit of 1024 FDs (~350 FDs in use) and lost sensor events with
+# `Too many open files (os error 24)`; 65536 is a plain rlimit increase and must
+# not silently regress to a weak/unbounded value.
+core_service_gate(){
+  local unit="$ROOT/packaging/systemd/gedefense-core.service"
+  [[ -f $unit ]] || { echo "FAIL: missing packaging/systemd/gedefense-core.service" >&2; return 1; }
+  if ! grep -qx 'LimitNOFILE=65536' "$unit"; then
+    echo "FAIL: core unit must pin LimitNOFILE=65536 (on-write fd budget)" >&2
+    return 1
+  fi
+  if grep -Eq '^[[:space:]]*LimitNOFILE=(infinity|unlimited|0|[0-9]{1,4})$' "$unit"; then
+    echo "FAIL: core unit weakens or unpins LimitNOFILE" >&2
+    return 1
+  fi
+  echo "PASS: core unit pins LimitNOFILE=65536 and does not weaken it"
+}
+core_service_gate
 echo "ALL INSTALLER TEMPLATE AND HARDENING GATES PASS"
 

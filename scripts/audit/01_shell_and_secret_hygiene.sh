@@ -114,9 +114,92 @@ if "let volatileToken = ''" not in api:
 PY
 pass 'manual operator bearer remains volatile and is never persisted by the browser UI'
 
-if grep -RInE --include='*.go' --exclude='*_test.go' '(^|[[:space:]\"])(os/exec|exec\.Command|syscall\.Exec)([[:space:]\"]|$)' control gateway; then
-  fail 'runtime command execution primitive found in network-facing Go services'
+# AP 6 release gate: the network-facing Go control plane and gateway keep the
+# blanket exec ban. The only documented exception is the local root oneshot worker
+# control/cmd/gedefense-updater (it starts the verified staged candidate binary and
+# optionally bpftool). A second strict static check below enforces that exception;
+# any exec primitive outside this one directory fails the gate, and widening the
+# allowlist requires changing this stage plus docs/SECURITY-AUDIT-EXEC-ALLOWLIST.md.
+if ! python3 - "$ROOT" <<'PYGOEXEC'
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1])
+allowlisted = 'control/cmd/gedefense-updater/'
+primitive = re.compile(
+    r'"os/exec"|exec\.Command|exec\.LookPath|syscall\.Exec'
+    r'|os\.StartProcess|syscall\.ForkExec'
+)
+violations = []
+for base in ('control', 'gateway'):
+    for path in sorted((root / base).rglob('*.go')):
+        if path.name.endswith('_test.go'):
+            continue
+        relative = path.relative_to(root).as_posix()
+        match = primitive.search(path.read_text(encoding='utf-8', errors='replace'))
+        if match and not relative.startswith(allowlisted):
+            violations.append(f'{relative}: {match.group(0)}')
+if violations:
+    print('\n'.join(violations))
+    raise SystemExit(1)
+PYGOEXEC
+then
+  fail 'runtime command execution primitive found outside the allowlisted updater worker'
 fi
+pass 'no runtime command execution primitive outside control/cmd/gedefense-updater (Go control/gateway)'
+
+# Strict second check for the single allowlisted directory: exact file list, one
+# hardened exec.CommandContext, no shell/PATH lookup/StartProcess, fixed env,
+# bounded timeout/output and validated absolute paths. Any additional assertion
+# failure is a gate failure; the allowlist grows only together with this check and
+# docs/SECURITY-AUDIT-EXEC-ALLOWLIST.md.
+if ! python3 - "$ROOT" <<'PYEXECALLOW'
+from pathlib import Path
+import re
+import sys
+
+root = Path(sys.argv[1])
+worker = root / 'control' / 'cmd' / 'gedefense-updater'
+if not worker.is_dir():
+    raise SystemExit('allowlisted updater worker directory is missing')
+files = sorted(p for p in worker.rglob('*.go') if not p.name.endswith('_test.go'))
+exec_files = sorted(p.name for p in files if '"os/exec"' in p.read_text(encoding='utf-8', errors='replace'))
+if exec_files != ['preflight.go']:
+    raise SystemExit('exec allowlist: expected exactly one os/exec file preflight.go, got: ' + ', '.join(exec_files or ['<none>']))
+source = (worker / 'preflight.go').read_text(encoding='utf-8', errors='replace')
+once = lambda pattern: len(re.findall(pattern, source)) == 1
+none = lambda pattern: len(re.findall(pattern, source)) == 0
+candidates = ('/usr/sbin/bpftool', '/usr/bin/bpftool', '/sbin/bpftool', '/bin/bpftool')
+checks = [
+    ('single os/exec import', once(r'"os/exec"')),
+    ('exactly one exec.CommandContext', once(r'exec\.CommandContext\(')),
+    ('exact hardened invocation', once(r'command := exec\.CommandContext\(ctx, name, args\.\.\.\)')),
+    ('no direct exec.Command', none(r'exec\.Command\(')),
+    ('no exec.LookPath/PATH lookup', none(r'exec\.LookPath\(')),
+    ('no os.StartProcess', none(r'os\.StartProcess\(')),
+    ('no syscall.Exec', none(r'syscall\.Exec\(')),
+    ('no syscall.ForkExec', none(r'syscall\.ForkExec\(')),
+    ('no shell -c invocation', none(r'\b(?:sh|bash)\s+-c\b')),
+    ('no shell entrypoint string', none(r'"/bin/(?:ba)?sh"')),
+    ('no SysProcAttr override', none(r'SysProcAttr')),
+    ('fixed minimal environment', once(r'command\.Env = \[\]string\{')),
+    ('fixed PATH value', '"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"' in source),
+    ('fixed LC_ALL value', '"LC_ALL=C"' in source),
+    ('bounded timeout', once(r'context\.WithTimeout\(') and 'boundedPreflightTimeout(' in source),
+    ('bounded output', 'preflightOutputLimit' in source and 'limitedBuffer' in source),
+    ('candidate path validation', 'func validateCandidateExecutable(' in source and len(re.findall(r'os\.Lstat', source)) >= 2 and 'filepath.IsAbs(' in source),
+    ('fixed absolute bpftool candidates', all(candidate in source for candidate in candidates)),
+    ('bpftool ownership/mode check', 'syscall.Stat_t' in source and 'rootOwnedNotWritable(' in source),
+]
+failed = [name for name, ok in checks if not ok]
+if failed:
+    raise SystemExit('exec allowlist violation(s): ' + ', '.join(failed))
+PYEXECALLOW
+then
+  fail 'updater worker exec usage does not match the audited allowlist contract'
+fi
+pass 'updater worker: bounded exec allowlisted (preflight.go only; fixed absolute binaries, minimal env, bounded timeout/output)'
 # Shell/command sinks are forbidden in the shipped Rust daemons and eBPF code. Test-only
 # helpers legitimately spawn child processes to prove non-root behaviour; therefore
 # #[cfg(test)] items are stripped before scanning so a test fixture can never mask a
@@ -191,7 +274,7 @@ PYRUSTEXEC
 then
   fail 'runtime command/shell execution primitive found in Rust core or eBPF source'
 fi
-pass 'no shell/command execution primitives in Go control/gateway or Rust core/eBPF'
+pass 'no shell/command execution primitives in Rust core/eBPF or Go control plane outside the allowlisted updater worker'
 
 python3 - "$ROOT" <<'PYL7'
 from pathlib import Path

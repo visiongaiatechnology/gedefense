@@ -92,6 +92,7 @@ struct CanaryRecord {
     canary_type: String,
     mode: u32,
     sha256: [u8; 32],
+    recovered_from_manifest: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

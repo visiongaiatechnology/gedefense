@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -29,11 +28,29 @@ type ForensicsEnvelope struct {
 	Blocks          []BlockEntry  `json:"blocks"`
 }
 
+// SignedForensicsDocument is one exported forensics document.
+//
+// V1 (legacy, read-only) carries the Ed25519 signature and the embedded Ed25519
+// public key. V6.4.0 AP 5 adds the V2 signature envelope (ML-DSA-87, FIPS 204);
+// every V2 field is omitempty so a V1 document re-encodes unchanged and an old
+// (strict) reader refuses a V2 document instead of ignoring the algorithm.
 type SignedForensicsDocument struct {
 	Envelope  ForensicsEnvelope `json:"envelope"`
 	Signer    string            `json:"signer"`
-	PublicKey string            `json:"public_key"`
+	PublicKey string            `json:"public_key,omitempty"`
 	Signature string            `json:"signature"`
+
+	// Schema is the signature schema: 0/1 = legacy Ed25519, 2 = ML-DSA-87.
+	Schema int `json:"schema,omitempty"`
+	// Algorithm is the V2 wire algorithm token ("ml-dsa-87").
+	Algorithm string `json:"algorithm,omitempty"`
+	// KeyID pins the ML-DSA-87 key used for the signature.
+	KeyID string `json:"key_id,omitempty"`
+	// CreatedAt records when the V2 signature was produced.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+	// PQCPublicKey is the embedded ML-DSA-87 public key (base64url, 2592 B) so
+	// the export can be verified offline against a pinned anchor.
+	PQCPublicKey string `json:"pqc_public_key,omitempty"`
 }
 
 func forensicsPayload(envelope ForensicsEnvelope) ([]byte, error) {
@@ -53,9 +70,6 @@ func (p *PolicyStore) SignForensics(snapshot Snapshot) (SignedForensicsDocument,
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if len(p.privateKey) != ed25519.PrivateKeySize || len(p.publicKey) != ed25519.PublicKeySize {
-		return SignedForensicsDocument{}, errors.New("forensics signer unavailable")
-	}
 	envelope := ForensicsEnvelope{
 		Version: forensicsDocumentVersion, ExportedAt: time.Now().UTC(), SoftwareVersion: snapshot.Version,
 		NodeName: snapshot.NodeName, NodeMode: snapshot.NodeMode, Enforcement: snapshot.Enforcement,
@@ -65,17 +79,37 @@ func (p *PolicyStore) SignForensics(snapshot Snapshot) (SignedForensicsDocument,
 	if err != nil {
 		return SignedForensicsDocument{}, err
 	}
+	// New exports are always ML-DSA-87 signed. There is no code path that writes
+	// an Ed25519 forensics document any more; the legacy verifier only exists for
+	// documents exported before the migration.
+	signer, err := newForensicsPQCSigner(p)
+	if err != nil {
+		return SignedForensicsDocument{}, err
+	}
+	signature, createdAt, err := signer.sign(payload)
+	if err != nil {
+		return SignedForensicsDocument{}, err
+	}
 	return SignedForensicsDocument{
-		Envelope: envelope, Signer: p.status.Signer,
-		PublicKey: base64.RawURLEncoding.EncodeToString(p.publicKey),
-		Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(p.privateKey, payload)),
+		Envelope:     envelope,
+		Signer:       signer.Label(),
+		Signature:    base64.RawURLEncoding.EncodeToString(signature),
+		Schema:       forensicsSchemaV2,
+		Algorithm:    pqcAlgorithmMLDSA87,
+		KeyID:        signer.KeyID(),
+		CreatedAt:    &createdAt,
+		PQCPublicKey: base64.RawURLEncoding.EncodeToString(signer.PublicKeyBytes()),
 	}, nil
 }
 
+// VerifyForensicsBytes verifies one export against a pinned public-key anchor.
+//
+// trustedPublicKey is either the legacy 32-byte Ed25519 key (V1 documents, only
+// while the dual-verify window is open) or the 2592-byte ML-DSA-87 key (V2
+// documents). The document schema selects the verifier; a V2 document can never
+// be accepted through the Ed25519 path and a wrong-size anchor produces a clear
+// error instead of a silent downgrade.
 func VerifyForensicsBytes(data []byte, trustedPublicKey []byte) (SignedForensicsDocument, error) {
-	if len(trustedPublicKey) != ed25519.PublicKeySize {
-		return SignedForensicsDocument{}, errors.New("trusted Ed25519 public key has invalid length")
-	}
 	var document SignedForensicsDocument
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -86,23 +120,16 @@ func VerifyForensicsBytes(data []byte, trustedPublicKey []byte) (SignedForensics
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		return SignedForensicsDocument{}, errors.New("forensics document contains trailing JSON")
 	}
-	embedded, err := base64.RawURLEncoding.DecodeString(document.PublicKey)
-	if err != nil || len(embedded) != ed25519.PublicKeySize {
-		return SignedForensicsDocument{}, errors.New("embedded forensics public key is malformed")
-	}
-	if !bytes.Equal(embedded, trustedPublicKey) {
-		return SignedForensicsDocument{}, errors.New("forensics signer does not match the trusted public key")
-	}
-	signature, err := base64.RawURLEncoding.DecodeString(document.Signature)
-	if err != nil || len(signature) != ed25519.SignatureSize {
-		return SignedForensicsDocument{}, errors.New("forensics signature is malformed")
-	}
-	payload, err := forensicsPayload(document.Envelope)
+	schema, err := splitForensicsScheme(document)
 	if err != nil {
 		return SignedForensicsDocument{}, err
 	}
-	if !ed25519.Verify(ed25519.PublicKey(trustedPublicKey), payload, signature) {
-		return SignedForensicsDocument{}, errors.New("forensics signature verification failed")
+	if schema == forensicsSchemaV2 {
+		if err := verifyForensicsV2(document, trustedPublicKey); err != nil {
+			return SignedForensicsDocument{}, err
+		}
+	} else if err := verifyForensicsV1(document, trustedPublicKey); err != nil {
+		return SignedForensicsDocument{}, err
 	}
 	return document, nil
 }

@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -207,7 +208,7 @@ func TestStyxPolicySyncerResolvesPathIdentities(t *testing.T) {
 	if status.State != StyxSyncStateApplied {
 		t.Fatalf("path-backed sync did not apply: %+v (%s)", status, status.DegradedReason)
 	}
-	if status.Cells != 1 || status.AllowRules != 1 || status.PathsResolved != 2 || status.PathsUnresolved != 0 {
+	if status.Cells != 1 || status.AllowRules != 1 || status.PathsResolved != 2 || status.PathsUnresolved != 0 || status.PathsInactive != 0 {
 		t.Fatalf("identity counters are wrong: %+v", status)
 	}
 	calls := core.callSequence()
@@ -290,16 +291,23 @@ func TestStyxPolicySyncerHandlesCgroupIDDriftAfterRestart(t *testing.T) {
 	}
 }
 
+// TestStyxPolicySyncerDegradesInsteadOfWritingStaleCgroupID pins the fail-closed
+// half of the AP 4 identity contract: a configured path that exists but cannot be
+// inspected (a real defect of a running/configured cell) still degrades the
+// identity layer and is never replaced by a stale persisted numeric id.
 func TestStyxPolicySyncerDegradesInsteadOfWritingStaleCgroupID(t *testing.T) {
 	settings := styxPathBackedSettings(t)
 	resolver := newStyxFakeCgroupResolver(map[string]uint64{})
+	// A stopped unit is only "inactive"; this fixture injects a genuine
+	// inspection defect (e.g. a permission failure), which must stay fail-closed.
+	resolver.set(styxTestUnitPath, 0, errors.New("cgroup path cannot be inspected: permission denied"))
 	core, syncer, state := styxFakeSyncerWithResolver(t, settings, resolver)
 
 	status := syncer.Sync(context.Background())
 	if status.State != StyxSyncStateDegraded {
-		t.Fatalf("unresolvable cgroup path did not degrade: %+v", status)
+		t.Fatalf("an uninspectable cgroup path did not degrade: %+v", status)
 	}
-	if !status.Degraded || status.PathsUnresolved != 2 || status.PathsResolved != 0 {
+	if !status.Degraded || status.PathsUnresolved != 2 || status.PathsResolved != 0 || status.PathsInactive != 0 {
 		t.Fatalf("degraded identity counters are wrong: %+v", status)
 	}
 	if !strings.Contains(status.DegradedReason, "cgroup_path") {
@@ -330,6 +338,72 @@ func TestStyxPolicySyncerDegradesInsteadOfWritingStaleCgroupID(t *testing.T) {
 	}
 	if !hasStyxEventOfKind(state.Snapshot().Events, "styx.cgroup_identity_recovered") {
 		t.Fatal("the identity recovery was not reported")
+	}
+}
+
+// TestStyxPolicySyncerStoppedOptionalCellIsInactiveNotDegraded pins the AP 4
+// tolerance contract: a configured per_cell unit that is stopped (its cgroup path
+// is absent from the unified hierarchy) is reported per identity as inactive and
+// the global sync state stays applied - one dormant optional service must not
+// declare the whole StyX subsystem degraded.
+func TestStyxPolicySyncerStoppedOptionalCellIsInactiveNotDegraded(t *testing.T) {
+	settings := styxPathBackedSettings(t)
+	// An empty resolver map answers every path with errStyxCgroupPathMissing, the
+	// same error a stopped systemd unit produces.
+	resolver := newStyxFakeCgroupResolver(map[string]uint64{})
+	core, syncer, state := styxFakeSyncerWithResolver(t, settings, resolver)
+
+	status := syncer.Sync(context.Background())
+	if status.State != StyxSyncStateApplied || status.Degraded {
+		t.Fatalf("a stopped optional cell degraded the global StyX state: %+v (%s)", status, status.DegradedReason)
+	}
+	if status.PathsUnresolved != 0 || status.PathsResolved != 0 || status.PathsInactive != 2 {
+		t.Fatalf("inactive identity counters are wrong: %+v", status)
+	}
+	if status.Cells != 0 || status.AllowRules != 0 {
+		t.Fatalf("an inactive cell was written to the kernel plan: %+v", status)
+	}
+	// The cell is named per path: the operator can tell "not applied because the
+	// unit is stopped" from a real identity defect.
+	if len(status.Identities) != 1 || status.Identities[0].Path != styxTestUnitPath ||
+		status.Identities[0].State != styxIdentityInactive || status.Identities[0].CgroupID != 0 {
+		t.Fatalf("the inactive cell is not reported per identity: %+v", status.Identities)
+	}
+	if hasStyxEventOfKind(state.Snapshot().Events, "styx.cgroup_identity_degraded") {
+		t.Fatal("an inactive optional cell raised a global degradation event")
+	}
+	calls := core.callSequence()
+	for _, call := range calls {
+		if strings.HasPrefix(call, "mode:set") || strings.HasPrefix(call, "allow:add") || strings.Contains(call, "999999") {
+			t.Fatalf("inactive sync wrote a cell identity anyway: %v", calls)
+		}
+	}
+	if callIndex(calls, "global:0:0") < 0 || callIndex(calls, "global:1:1") < 0 {
+		t.Fatalf("the resolvable global policy was not applied: %v", calls)
+	}
+
+	// A steady-state poll keeps the honest applied/inactive picture and does not
+	// rewrite the kernel.
+	core.clearCalls()
+	again := syncer.Sync(context.Background())
+	if again.State != StyxSyncStateApplied || again.Degraded || again.PathsInactive != 2 {
+		t.Fatalf("steady state lost the inactive-cell contract: %+v", again)
+	}
+	for _, call := range core.callSequence() {
+		if call != "version" && call != "epoch" {
+			t.Fatalf("steady state rewrote the kernel: %v", core.callSequence())
+		}
+	}
+
+	// The moment the optional unit starts, the cell becomes a real kernel entry and
+	// the inactive report disappears.
+	resolver.set(styxTestUnitPath, 3149, nil)
+	running := syncer.Sync(context.Background())
+	if running.State != StyxSyncStateApplied || running.PathsInactive != 0 || running.Cells != 1 {
+		t.Fatalf("a started cell was not installed: %+v", running)
+	}
+	if callIndex(core.callSequence(), "mode:set:3149:2:96") < 0 {
+		t.Fatalf("started cell was not applied: %v", core.callSequence())
 	}
 }
 

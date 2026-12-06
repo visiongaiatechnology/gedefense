@@ -3,7 +3,7 @@ use super::*;
 impl SelfDefenseCore {
     /// Pins the critical kernel maps under `pin_root` (best-effort; a host
     /// without bpffs degrades honestly instead of failing the core) and records
-    /// the expected pin manifest.
+    /// the expected pin manifest plus a retained handle per installed pin.
     pub(crate) fn load(ebpf: &mut Ebpf, pin_root: &str) -> Self {
         let root = validate_pin_root(pin_root);
         let mut core = Self::empty();
@@ -16,12 +16,14 @@ impl SelfDefenseCore {
             );
             return core;
         };
+        core.pin_root = Some(root.clone());
         match prepare_pin_root(&root) {
             Ok(()) => {
-                let (pinned, failed) = core.install_pins(ebpf, &root);
+                let (pinned, failed) = core.install_pins(ebpf, &root, true);
                 if pinned == 0 {
                     // The bpffs is usable but no critical map could be pinned:
                     // the manifest cannot guard anything, so do not claim it can.
+                    core.map_pin_state = MapPinState::Unavailable;
                     core.push_event(
                         unix_millis(),
                         KIND_BPFFS_UNAVAILABLE,
@@ -29,7 +31,9 @@ impl SelfDefenseCore {
                         b"pin-none",
                     );
                 } else {
-                    core.pins_usable = true;
+                    // Partial restarts stay unusable until the heal path has
+                    // either restored every missing pin or proven it cannot.
+                    core.pins_usable = failed == 0;
                     if failed > 0 {
                         core.push_event(
                             unix_millis(),
@@ -41,6 +45,15 @@ impl SelfDefenseCore {
                 }
             }
             Err(code) => {
+                // Boot-mount race: the path is valid but not (yet) a usable bpffs.
+                // Register every available critical map with an independent
+                // retained handle and an honest Missing entry (no identity), so
+                // poll() can heal as soon as the root is mounted/usable. No pin
+                // is attempted while the root is unusable.
+                let (_pinned, failed) = core.install_pins(ebpf, &root, false);
+                core.pins_usable = false;
+                core.map_pin_state = MapPinState::Unavailable;
+                core.map_pin_adopt_fail = failed as u64;
                 core.push_event(unix_millis(), KIND_BPFFS_UNAVAILABLE, code, b"bpffs");
             }
         }
@@ -49,10 +62,8 @@ impl SelfDefenseCore {
 }
 
 impl SelfDefenseCore {
-    /// Runs the pin-manifest verification and the canary self-test when due.
-    /// Bounded, allocation-light and never blocking on the IPC path: the canary
-    /// cycle runs on a worker thread and the pin check is a bounded set of
-    /// `statx`/`symlink_metadata` calls.
+    /// Runs the pin-manifest verification, the rate-limited pin self-healing and
+    /// the canary self-test when due. Bounded and never blocking on the IPC path.
     pub(crate) fn poll(&mut self, now_ms: u64) {
         if !self.enabled {
             return;
@@ -66,6 +77,122 @@ impl SelfDefenseCore {
                 self.verify_pins(now_ms);
             }
             self.pin_verify_due_ms = now_ms.saturating_add(PIN_VERIFY_INTERVAL_MS);
+        }
+        self.heal_due(now_ms);
+    }
+
+    /// Production heal trigger: builds the real aya/`/proc` I/O adapter and
+    /// applies the same cooldown/state machine the unit tests exercise with a
+    /// fake [`HealIo`].
+    fn heal_due(&mut self, now_ms: u64) {
+        if !self.heal_needed() || now_ms < self.heal_due_ms {
+            return;
+        }
+        let Some(root) = self.pin_root.clone() else {
+            return;
+        };
+        let SelfDefenseCore {
+            retained, manifest, ..
+        } = self;
+        let mut io = RealHealIo { retained };
+        let report = heal_missing_pins(manifest, &root, &mut io);
+        drop(io);
+        self.apply_heal_report(now_ms, report);
+    }
+
+    /// Test seam: the same decision/heal state machine with an injected I/O
+    /// adapter, so no unit test needs a real bpffs or a privileged kernel.
+    #[cfg(test)]
+    pub(super) fn heal_with_io(&mut self, now_ms: u64, io: &mut dyn HealIo) {
+        if !self.heal_needed() || now_ms < self.heal_due_ms {
+            return;
+        }
+        let Some(root) = self.pin_root.clone() else {
+            return;
+        };
+        let report = heal_missing_pins(&mut self.manifest, &root, io);
+        self.apply_heal_report(now_ms, report);
+    }
+
+    /// Current (not historical) manifest health counts used by
+    /// `SELF_GUARD_STATUS`: after healing, missing/replaced must be 0 again
+    /// while the bounded event history remains intact.
+    pub(super) fn current_pin_counts(&self) -> (usize, usize) {
+        let missing = self
+            .manifest
+            .iter()
+            .filter(|entry| entry.state == PinState::Missing)
+            .count();
+        let replaced = self
+            .manifest
+            .iter()
+            .filter(|entry| entry.state == PinState::Replaced)
+            .count();
+        (missing, replaced)
+    }
+
+    /// Additive PING suffix for the AP 6.4 map-pin restart outcome, computed
+    /// from the current state on every call. The frozen `SELF_GUARD_STATUS`
+    /// nine-field format is left untouched so an older control plane with its
+    /// strict parser keeps working against a newer core.
+    pub(crate) fn map_pin_ping_suffix(&self) -> String {
+        format!(
+            "+map-pins:map_pins={},map_pin_fresh={},map_pin_adopt_ok={},map_pin_adopt_fail={}",
+            self.map_pin_state.token(),
+            self.map_pin_fresh,
+            self.map_pin_adopt_ok,
+            self.map_pin_adopt_fail
+        )
+    }
+
+    /// Test seam: run one verify+heal cycle exactly as `poll` does.
+    #[cfg(test)]
+    pub(super) fn poll_pins_with_io(&mut self, now_ms: u64, io: &mut dyn HealIo) {
+        if now_ms >= self.pin_verify_due_ms {
+            if self.pins_usable {
+                self.verify_pins(now_ms);
+            }
+            self.pin_verify_due_ms = now_ms.saturating_add(PIN_VERIFY_INTERVAL_MS);
+        }
+        self.heal_with_io(now_ms, io);
+    }
+
+    fn heal_needed(&self) -> bool {
+        !self.pins_usable
+            || self
+                .manifest
+                .iter()
+                .any(|entry| entry.state == PinState::Missing)
+    }
+
+    /// Applies one heal report: evidence first for blocked nodes, then the
+    /// restored identities and the aggregate usability/counters.
+    fn apply_heal_report(&mut self, now_ms: u64, report: HealReport) {
+        self.heal_due_ms = now_ms.saturating_add(PIN_HEAL_COOLDOWN_MS);
+        self.heal_attempts = self.heal_attempts.saturating_add(1);
+        if report.root_failed {
+            return;
+        }
+        for (name, code) in report.replaced {
+            self.push_event(now_ms, KIND_PIN_REPLACED, code, name.as_bytes());
+        }
+        for restored in report
+            .restored
+            .into_iter()
+            .chain(report.adopted.into_iter())
+        {
+            self.map_pin_adopt_ok = self.map_pin_adopt_ok.saturating_add(1);
+            self.push_event(now_ms, KIND_PIN_RESTORED, 0, restored.name.as_bytes());
+            let _ = (restored.dev, restored.ino);
+        }
+        let all_healthy = !self.manifest.is_empty()
+            && self
+                .manifest
+                .iter()
+                .all(|entry| entry.state == PinState::Healthy);
+        if all_healthy {
+            self.pins_usable = true;
+            self.map_pin_state = MapPinState::Adopted;
         }
     }
 }
@@ -97,8 +224,6 @@ impl SelfDefenseCore {
             enabled: false,
             pins_usable: false,
             manifest: Vec::with_capacity(CRITICAL_MAPS.len()),
-            pins_missing: 0,
-            pins_replaced: 0,
             pin_verify_due_ms: 0,
             canary: None,
             canary_state: CanaryState::Unknown,
@@ -111,6 +236,14 @@ impl SelfDefenseCore {
             events_total: 0,
             dropped_total: 0,
             dropped_pending: 0,
+            map_pin_state: MapPinState::Unavailable,
+            map_pin_fresh: 0,
+            map_pin_adopt_ok: 0,
+            map_pin_adopt_fail: 0,
+            pin_root: None,
+            retained: Vec::new(),
+            heal_due_ms: 0,
+            heal_attempts: 0,
         }
     }
 }

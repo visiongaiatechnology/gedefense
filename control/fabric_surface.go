@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -25,11 +26,13 @@ import (
 // tokens, and a test asserts that property rather than trusting it.
 
 const (
-	settingsBundleSchema   = "gedefense.fabric-settings-bundle.v1"
-	settingsBundleDomain   = "VGT-GEDEFENSE-SETTINGS-BUNDLE-V1\x00"
-	settingsSearchLimit    = 60
-	settingsSearchMinChars = 2
-	settingsImportMaxBytes = 4 << 20
+	settingsBundleSchema = "gedefense.fabric-settings-bundle.v1"
+	// settingsImportNonceV2Prefix marks a versioned V2 preview token.
+	settingsImportNonceV2Prefix = "v2:"
+	settingsBundleDomain        = "VGT-GEDEFENSE-SETTINGS-BUNDLE-V1\x00"
+	settingsSearchLimit         = 60
+	settingsSearchMinChars      = 2
+	settingsImportMaxBytes      = 4 << 20
 )
 
 // ---------------------------------------------------------------- search
@@ -342,13 +345,20 @@ func fabricRevisionDiff(current, candidate RuntimeSettings) ([]FabricSettingDiff
 // importNonce binds a preview to the exact bytes and revision it was computed
 // against, so an apply can neither be replayed onto a changed revision nor
 // applied to a different bundle than the one that was reviewed.
+//
+// V6.4.0 AP 5 (B2c follow-up): the preview token is derived with HMAC-SHA-512
+// under the versioned domain "VGT-GEDEFENSE-SETTINGS-IMPORT-NONCE-V2\x00" and
+// carries a "v2:" version prefix. The token lives only in the in-memory
+// importPreviewStore: there are no persisted V1 tokens and nothing on disk to
+// replay after a restart, so a legacy dual-verify path does not exist (an old
+// token is simply unknown and the apply has to preview again).
 func importNonce(secret []byte, raw []byte, revision uint64, expires time.Time) string {
-	mac := hmac.New(sha256.New, secret)
-	mac.Write([]byte("fabric-import\x00"))
+	mac := hmac.New(sha512.New, secret)
+	mac.Write([]byte("VGT-GEDEFENSE-SETTINGS-IMPORT-NONCE-V2\x00"))
 	mac.Write(raw)
 	mac.Write([]byte(fmt.Sprintf("\x00%d\x00", revision)))
 	mac.Write([]byte(expires.UTC().Format(time.RFC3339Nano)))
-	return hex.EncodeToString(mac.Sum(nil))
+	return settingsImportNonceV2Prefix + hex.EncodeToString(mac.Sum(nil))
 }
 
 // ---------------------------------------------------------------- drift

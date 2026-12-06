@@ -124,7 +124,7 @@ func TestParseCoreStyxFlowHealth(t *testing.T) {
 	}
 }
 
-// startStyxFakeCore answers exactly one authenticated VGT3 request. respond
+// startStyxFakeCore answers exactly one authenticated VGT4 request. respond
 // receives the full request field slice (including the leading command) and
 // returns the status/payload pair the fake core wants to send.
 func startStyxFakeCore(t *testing.T, client *CoreClient, socketPath string, respond func(fields []string) (string, string)) chan error {
@@ -152,14 +152,14 @@ func startStyxFakeCore(t *testing.T, client *CoreClient, socketPath string, resp
 			done <- fmt.Errorf("malformed request")
 			return
 		}
-		if fields[len(fields)-1] != coreMAC(client.key, fields[:len(fields)-1]...) {
+		if fields[len(fields)-1] != coreIPCMAC(client.key, fields[:len(fields)-1]...) {
 			done <- fmt.Errorf("bad client MAC")
 			return
 		}
 		status, payload := respond(fields)
 		tag := coreProtocol + "R"
 		encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
-		mac := coreMAC(client.key, tag, fields[2], status, encoded)
+		mac := coreIPCMAC(client.key, tag, fields[2], status, encoded)
 		_, writeErr := connection.Write([]byte(strings.Join([]string{tag, fields[2], status, encoded, mac}, " ") + "\n"))
 		done <- writeErr
 	}()
@@ -291,7 +291,7 @@ func TestStyxValidArgumentsReachTheAuthenticatedCore(t *testing.T) {
 		if fields[3] != "STYX_ALLOW_ADD" || len(fields) != 12 {
 			return "ERR", "bad allow command shape"
 		}
-		// VGT3 ts nonce STYX_ALLOW_ADD family scope cgroup cidr portLo portHi protoMask mac
+		// VGT4 ts nonce STYX_ALLOW_ADD family scope cgroup cidr portLo portHi protoMask mac
 		if fields[4] != "4" || fields[5] != "cell" || fields[6] != "4242" ||
 			fields[7] != "10.0.0.0/8" || fields[8] != "0" || fields[9] != "65535" || fields[10] != "3" {
 			return "ERR", "bad allow arguments"

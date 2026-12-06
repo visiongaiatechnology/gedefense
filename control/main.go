@@ -14,9 +14,11 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/updater"
 )
 
-const version = "6.3.1"
+const version = "6.4.0"
 
 func detectInterface(requested string) (string, error) {
 	if requested != "" && requested != "auto" {
@@ -97,6 +99,7 @@ func main() {
 	preflight := flag.Bool("preflight", false, "run service-start preflight and exit")
 	activationPreflight := flag.Bool("preflight-activation", false, "run strict beta activation preflight and exit")
 	showVersion := flag.Bool("version", false, "print version")
+	releaseKeyFingerprint := flag.Bool("release-key-fingerprint", false, "print the compile-time release trust-pin fingerprints and exit")
 	verifyForensics := flag.String("verify-forensics", "", "verify a signed forensics export")
 	trustedPublicKey := flag.String("public-key", "", "trusted Ed25519 public key for offline verification")
 	scanFile := flag.String("scan-file", "", "scan one absolute file through the privileged malware core")
@@ -117,6 +120,15 @@ func main() {
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
+		return
+	}
+	if *releaseKeyFingerprint {
+		line, fingerprintErr := updater.PinnedReleaseKeyDiagnostics()
+		if fingerprintErr != nil {
+			fmt.Fprintln(os.Stderr, "gedefense-control: release-key pins:", fingerprintErr)
+			os.Exit(1)
+		}
+		fmt.Println(line)
 		return
 	}
 	if *captureHelper {
@@ -190,6 +202,13 @@ func main() {
 		fmt.Printf("forensics signature valid; signer=%s node=%s exported_at=%s incidents=%d\n", document.Signer, document.Envelope.NodeName, document.Envelope.ExportedAt.Format(time.RFC3339), len(document.Envelope.Incidents))
 		return
 	}
+	// V6.3.2 AP-3: give the control plane a heap ceiling the Go GC can plan
+	// around. The default is 512 MiB and an operator-provided GOMEMLIMIT is
+	// honored after clamping into the documented bounds; the packaged systemd
+	// unit mirrors the ceiling with MemoryHigh/MemoryMax. The limit is set once,
+	// before any long-lived component allocates its working set.
+	applyGoMemoryLimit(os.Getenv(goMemoryLimitEnv))
+
 	cfg, err := loadConfig(*configPath)
 	if err != nil {
 		log.Fatalf("configuration: %v", err)

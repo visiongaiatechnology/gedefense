@@ -95,16 +95,17 @@ func TestGIEFVersionAndJSONShape(t *testing.T) {
 func TestGIEFAttachmentIsMetadataOnly(t *testing.T) {
 	engine := newGIEFTestEngine(t, false, "", true)
 	now := time.Unix(1_700_000_000, 0).UTC()
+	executable := sbcTestExecutable(t, "gief-agent")
 	// Seed the entity so the second finding carries a fusion context as well.
 	engine.attachGIEFEnvelope(XDRIncident{
-		ID: "seed", Time: now, Severity: "critical", Executable: "/opt/vendor/agent",
+		ID: "seed", Time: now, Severity: "critical", Executable: executable,
 		RuleIDs: []string{"XDR.CREDENTIAL_READ_BLOCKED"}, Categories: []string{"credential"},
 		Decision: "alert", Action: "none",
 	})
 	incident := XDRIncident{
 		ID: "inc-immutable", Time: now.Add(time.Minute), Severity: "critical",
 		Score: 240, ResponseScore: 190, KillSignals: 3,
-		PID: 4242, UID: 0, Executable: "/opt/vendor/agent",
+		PID: 4242, UID: 0, Executable: executable,
 		RuleIDs: []string{"XDR.CREDENTIAL_READ_BLOCKED", "XDR.SELF_TAMPER"}, Categories: []string{"credential", "integrity"},
 		Summary: "representative decision-bearing incident", Decision: "kill", Action: "stop",
 		RecordHash: giefTestHash(t, "record"), EvidenceRoot: giefTestHash(t, "root"),

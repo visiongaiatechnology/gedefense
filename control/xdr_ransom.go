@@ -162,6 +162,23 @@ func (e *XDREngine) handleRansomEvents(events []CoreRansomEvent, now time.Time, 
 		}
 		summary := fmt.Sprintf("Kernel ransomware sensor froze process group %d (%s): %s, %d event(s) in the detection window",
 			event.PGID, event.Comm, event.Reason, event.Count)
+		// v6.3.2 AP 1: evaluate the operator allow-list / verified system
+		// maintenance chain before evidence and response. A kernel freeze of a
+		// benign maintenance window is released, never escalated to a tree kill.
+		// Repeated bursts inside the cooldown window are released without another
+		// evidence/incident record; the freeze itself was already reported once.
+		maintenanceReason := ""
+		maintenanceExempt := false
+		if escalationAllowed && e.ransomCore != nil {
+			maintenanceReason, maintenanceExempt = e.ransomMaintenanceExempt(event)
+		}
+		if maintenanceExempt && !e.claimRansomMaintenanceNotice(event, now) {
+			if resumeErr := e.ransomCore.ResumeGroup(event.PGID, ruleID); resumeErr == nil {
+				continue
+			}
+			// The release failed: fall through so the still-frozen group is
+			// reported as an operator condition instead of disappearing.
+		}
 		evidenceErr := e.state.RecordEvidence(EvidenceRecord{
 			Severity: "critical", Kind: "xdr.ransom_freeze", Source: "kernel",
 			Message: "Kernel ransomware freeze evidence recorded before any response: " + summary,
@@ -169,9 +186,17 @@ func (e *XDREngine) handleRansomEvents(events []CoreRansomEvent, now time.Time, 
 		})
 		action := "none"
 		outcome := ""
-		if evidenceErr != nil {
+		switch {
+		case evidenceErr != nil:
 			outcome = "freeze retained by the kernel; mandatory evidence commit failed, so no automatic response was issued: " + evidenceErr.Error()
-		} else if escalationAllowed && e.ransomCore != nil {
+		case maintenanceExempt:
+			if resumeErr := e.ransomCore.ResumeGroup(event.PGID, ruleID); resumeErr != nil {
+				outcome = "freeze retained; " + maintenanceReason + " requires release but resume failed: " + resumeErr.Error()
+			} else {
+				action = "resume"
+				outcome = "freeze released: " + maintenanceReason + "; no tree kill was issued for the verified maintenance window"
+			}
+		case escalationAllowed && e.ransomCore != nil:
 			startTicks, ticksErr := ransomStartTicksHook(event.TGID)
 			if ticksErr != nil {
 				outcome = "freeze retained; the control plane could not resolve the frozen TGID start-time identity, so no tree kill was attempted: " + ticksErr.Error()
@@ -194,14 +219,14 @@ func (e *XDREngine) handleRansomEvents(events []CoreRansomEvent, now time.Time, 
 					outcome = fmt.Sprintf("process tree terminated through the authenticated tree-kill broker (%d process(es))", killed)
 				}
 			}
-		} else if e.ransomCore != nil {
+		case e.ransomCore != nil:
 			if resumeErr := e.ransomCore.ResumeGroup(event.PGID, ruleID); resumeErr != nil {
 				outcome = "freeze retained; non-escalation resume failed, process group stays frozen for operator review: " + resumeErr.Error()
 			} else {
 				action = "resume"
 				outcome = "freeze released again: no enforce-mode escalation policy is active"
 			}
-		} else {
+		default:
 			outcome = "freeze retained; privileged core client unavailable, operator review required"
 		}
 		decision := "freeze"
@@ -245,13 +270,36 @@ func (e *XDREngine) claimRansomRecord(event CoreRansomEvent, now time.Time) bool
 		return false
 	}
 	e.ransomSeen[key] = now.Add(5 * time.Minute)
-	if len(e.ransomSeen) > 4096 {
-		for seenKey, until := range e.ransomSeen {
-			if !until.After(now) {
-				delete(e.ransomSeen, seenKey)
-			}
-		}
+	e.ransomSeen = compactSeenMap(e.ransomSeen, now, ransomSeenCompactThreshold)
+	return true
+}
+
+// ransomMaintenanceNoticeCooldown bounds the repeat reporting of one persistent
+// verified maintenance window. The kernel freeze itself is released on every
+// record; only the evidence/incident projection is throttled, so a long upgrade
+// cannot recreate the incident flood the freeze is supposed to prevent.
+const ransomMaintenanceNoticeCooldown = 15 * time.Minute
+
+// ransomSeenCompactThreshold bounds the shared ransom dedupe/notice map. Above
+// the threshold the map is rebuilt so Go can release expired hash buckets
+// (v6.3.2 AP 3, `compactSeenMap`); the claim/TTL semantics are unchanged.
+const ransomSeenCompactThreshold = 4096
+
+// claimRansomMaintenanceNotice reports whether a fresh maintenance-exempt freeze
+// may be projected as evidence/incident. It reuses the bounded `ransomSeen` map
+// (same mutex) so no additional unbounded state is introduced.
+func (e *XDREngine) claimRansomMaintenanceNotice(event CoreRansomEvent, now time.Time) bool {
+	key := fmt.Sprintf("maintenance|%d|%s", event.TGID, event.Reason)
+	e.ransomMu.Lock()
+	defer e.ransomMu.Unlock()
+	if e.ransomSeen == nil {
+		e.ransomSeen = make(map[string]time.Time)
 	}
+	if until, exists := e.ransomSeen[key]; exists && now.Before(until) {
+		return false
+	}
+	e.ransomSeen[key] = now.Add(ransomMaintenanceNoticeCooldown)
+	e.ransomSeen = compactSeenMap(e.ransomSeen, now, ransomSeenCompactThreshold)
 	return true
 }
 

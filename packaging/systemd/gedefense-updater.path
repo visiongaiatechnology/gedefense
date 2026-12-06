@@ -1,0 +1,12 @@
+# STATUS: DIAMANT VGT SUPREME
+# Watches the staged offline-update queue. One *.vgtupdate job file triggers one
+# serialized updater run; the worker moves/removes the job file so the path
+# activation cannot loop.
+[Unit]
+Description=Watch the GeDefense staged offline update queue
+Documentation=file:/usr/share/gedefense/UPDATER.md
+[Path]
+PathExistsGlob=/var/lib/vgt/gedefense/updates/staged/*.vgtupdate
+Unit=gedefense-updater.service
+[Install]
+WantedBy=paths.target

@@ -3,7 +3,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -25,6 +24,11 @@ const (
 	transactionMaxBytes   = int64(16 << 20)
 	transactionMaxRecords = 2048
 	transactionPreviewTTL = 15 * time.Minute
+	// Event kinds of the applied-transaction reconcile/verify contract. They are
+	// defined next to the engine and its status vocabulary; the reconciliation
+	// implementation itself lives in transactions_reconcile.go.
+	transactionReconcileIntentEvent = "transaction.reconcile.intent"
+	transactionDriftEvent           = "transaction.drift"
 )
 
 type TransactionApplier interface {
@@ -76,6 +80,13 @@ type TransactionStatus struct {
 	RecoveryRequired bool              `json:"recovery_required"`
 	Transactions     []TransactionView `json:"transactions"`
 	Error            string            `json:"error,omitempty"`
+	// ReconcileDeferred is set when the applied-transaction verification could not
+	// run because the privileged core channel did not answer. The records keep
+	// their recorded status (no false "recovery_required", no false "verified");
+	// the startup reconcile is retried automatically and this field disappears
+	// once the comparison actually happened against the live core.
+	ReconcileDeferred       bool   `json:"reconcile_deferred,omitempty"`
+	ReconcileDeferredReason string `json:"reconcile_deferred_reason,omitempty"`
 }
 
 type transactionStore struct {
@@ -94,6 +105,13 @@ type TransactionEngine struct {
 	integrity error
 	evidence  func(EvidenceRecord) error
 	now       func() time.Time
+	// verificationGate is the liveness probe of the dependency every applier needs
+	// to verify its state (the privileged core IPC channel). It is optional: a nil
+	// gate keeps the historical fail-closed behaviour of the unit tests.
+	verificationGate func() error
+	// reconcileDeferred records why the applied records have not been compared with
+	// the live dependency yet. It is cleared by the first comparison that runs.
+	reconcileDeferred string
 }
 
 // QuarantineApplier returns the registered quarantine applier so the Fabric module
@@ -522,128 +540,6 @@ func (e *TransactionEngine) Reverse(id, confirmation string) (TransactionView, e
 	return transactionView(record, false), nil
 }
 
-func (e *TransactionEngine) ReconcileApplied() error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.readyLocked(); err != nil {
-		return err
-	}
-	for index := range e.records {
-		record := e.records[index]
-		if record.Status != "applied" {
-			continue
-		}
-		applier, exists := e.appliers[record.Type]
-		if !exists {
-			return errors.New("active transaction applier is unavailable")
-		}
-		if err := applier.Verify(record.Plan, record.After); err == nil {
-			continue
-		}
-		if err := e.commitEvidenceLocked(
-			record, "transaction.reconcile.intent", "high",
-		); err != nil {
-			return err
-		}
-		record.Status = "applying"
-		record.FailureStage = "startup_reconcile"
-		e.records[index] = record
-		if err := e.persistLocked(); err != nil {
-			e.integrity = err
-			return err
-		}
-		after, err := applier.Apply(record.Plan, record.Before)
-		if err == nil {
-			err = applier.Verify(record.Plan, after)
-		}
-		if err != nil {
-			record.Status = "recovery_required"
-			record.FailureStage = "startup_reconcile"
-			record.After = append([]byte(nil), after...)
-			e.records[index] = record
-			if persistErr := e.persistLocked(); persistErr != nil {
-				e.integrity = persistErr
-				err = errors.Join(err, persistErr)
-			}
-			return err
-		}
-		record.Status = "applied"
-		record.FailureStage = ""
-		record.After = append([]byte(nil), after...)
-		e.records[index] = record
-		if err := e.persistLocked(); err != nil {
-			e.integrity = err
-			return err
-		}
-	}
-	return nil
-}
-
-func (e *TransactionEngine) VerifyApplied() error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if err := e.readyLocked(); err != nil {
-		return err
-	}
-	for index := range e.records {
-		record := e.records[index]
-		if record.Status != "applied" {
-			continue
-		}
-		applier, exists := e.appliers[record.Type]
-		if !exists {
-			return errors.New("active transaction applier is unavailable")
-		}
-		if err := applier.Verify(record.Plan, record.After); err != nil {
-			record.Status = "recovery_required"
-			record.FailureStage = "runtime_drift"
-			e.records[index] = record
-			evidenceErr := e.commitEvidenceLocked(
-				record, "transaction.drift", "critical",
-			)
-			persistErr := e.persistLocked()
-			if persistErr != nil {
-				e.integrity = persistErr
-			}
-			return errors.Join(err, evidenceErr, persistErr)
-		}
-	}
-	return nil
-}
-
-func runTransactionVerification(
-	ctx context.Context,
-	state *State,
-	engine *TransactionEngine,
-	interval time.Duration,
-) {
-	if interval < 30*time.Second {
-		interval = 30 * time.Second
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	reported := false
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			err := engine.VerifyApplied()
-			if err != nil && !reported {
-				reported = true
-				state.AddEvent(Event{
-					Severity: "critical", Kind: "transaction.runtime_drift",
-					Source:  "transaction-engine",
-					Message: "Applied security transaction drifted; new mutations are blocked",
-				})
-			}
-			if err == nil {
-				reported = false
-			}
-		}
-	}
-}
-
 func (e *TransactionEngine) commitEvidenceLocked(
 	record SecurityTransaction,
 	kind, severity string,
@@ -717,6 +613,7 @@ func (e *TransactionEngine) Status(limit int) TransactionStatus {
 	status := TransactionStatus{
 		Healthy: e.integrity == nil && !recovery, Revision: e.revision,
 		Count: len(e.records), RecoveryRequired: recovery, Transactions: views,
+		ReconcileDeferred: e.reconcileDeferred != "", ReconcileDeferredReason: e.reconcileDeferred,
 	}
 	if e.integrity != nil {
 		status.Error = "transaction history integrity unavailable"

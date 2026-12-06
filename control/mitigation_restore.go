@@ -7,6 +7,7 @@ package main
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -52,6 +53,9 @@ type persistedMitigation struct {
 	PreviousSource string    `json:"previous_source,omitempty"`
 	Reason         string    `json:"reason"`
 	AppliedAt      time.Time `json:"applied_at"`
+	// SignatureVersion selects the state MAC algorithm (additive, signed):
+	// 0/1 = legacy HMAC-SHA-256, 2 = HMAC-SHA-512 V2.
+	SignatureVersion int `json:"signature_version,omitempty"`
 	// Signature is the keyed MAC over the canonical payload with this field empty.
 	Signature string `json:"signature_ed25519,omitempty"`
 }
@@ -72,7 +76,7 @@ func (g *MitigationGuard) statePath() string {
 func (g *MitigationGuard) persist(key, desired, previous, previousSource, reason string) {
 	stored := persistedMitigation{
 		Key: key, Desired: desired, Previous: previous, PreviousSource: previousSource,
-		Reason: reason, AppliedAt: g.now(),
+		Reason: reason, AppliedAt: g.now(), SignatureVersion: 2,
 	}
 	payload, err := mitigationStatePayload(stored)
 	if err != nil {
@@ -109,16 +113,19 @@ func (g *MitigationGuard) clearPersisted() {
 	}
 }
 
-// AttachStateMACKey installs the HMAC-SHA256 subkey used to authenticate the persisted
+// AttachStateMACKey installs the HMAC subkeys used to authenticate the persisted
 // mitigation record. It is derived from the runtime settings key, so no second key has to
-// be provisioned for this file (F-19 / G-STATE-05).
+// be provisioned for this file (F-19 / G-STATE-05). The V1 key is kept for read-only
+// dual-verify of existing records; the V2 key is derived from it (HMAC-SHA-512,
+// versioned domain) and used for all new records.
 func (g *MitigationGuard) AttachStateMACKey(key []byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.stateMACKey = append([]byte(nil), key...)
 }
 
-func (g *MitigationGuard) mitigationMAC(payload []byte) ([]byte, error) {
+// mitigationMACV1 computes the legacy HMAC-SHA-256 state MAC (read-only window).
+func (g *MitigationGuard) mitigationMACV1(payload []byte) ([]byte, error) {
 	g.mu.Lock()
 	key := append([]byte(nil), g.stateMACKey...)
 	g.mu.Unlock()
@@ -131,8 +138,33 @@ func (g *MitigationGuard) mitigationMAC(payload []byte) ([]byte, error) {
 	return mac.Sum(nil), nil
 }
 
+// mitigationMACV2 computes the versioned HMAC-SHA-512 state MAC.
+func (g *MitigationGuard) mitigationMACV2(payload []byte) ([]byte, error) {
+	g.mu.Lock()
+	root := append([]byte(nil), g.stateMACKey...)
+	g.mu.Unlock()
+	if len(root) < 16 {
+		return nil, errors.New("mitigation state V2 HMAC key unavailable; refusing to trust an unauthenticated record")
+	}
+	// V2 state subkey: HMAC-SHA-512 over the runtime-derived state key with a
+	// versioned domain. Deriving it per call keeps the guard struct (outside this
+	// change's file scope) unchanged and costs nothing measurable on a rare path.
+	subkey := hmac.New(sha512.New, root)
+	subkey.Write([]byte("VGT-GEDEFENSE-MITIGATION-STATE-KEY-V2\x00"))
+	mac := hmac.New(sha512.New, subkey.Sum(nil))
+	mac.Write([]byte("VGT-GEDEFENSE-MITIGATION-STATE-V2\x00"))
+	mac.Write(payload)
+	return mac.Sum(nil), nil
+}
+
 func (g *MitigationGuard) signMitigationState(payload []byte) ([]byte, error) {
-	return g.mitigationMAC(payload)
+	return g.mitigationMACV2(payload)
+}
+
+// mitigationMAC is the V2 MAC helper kept for source compatibility with existing
+// fixtures; production code signs with signMitigationState (same V2 MAC).
+func (g *MitigationGuard) mitigationMAC(payload []byte) ([]byte, error) {
+	return g.mitigationMACV2(payload)
 }
 
 func (g *MitigationGuard) verifyMitigationState(stored persistedMitigation) error {
@@ -140,21 +172,45 @@ func (g *MitigationGuard) verifyMitigationState(stored persistedMitigation) erro
 		return errors.New("mitigation state is unsigned; refusing to restore it")
 	}
 	signature, err := hex.DecodeString(stored.Signature)
-	if err != nil || len(signature) != sha256.Size {
+	if err != nil {
 		return errors.New("mitigation state signature is malformed")
 	}
 	payload, err := mitigationStatePayload(stored)
 	if err != nil {
 		return err
 	}
-	expected, err := g.mitigationMAC(payload)
-	if err != nil {
-		return err
+	switch stored.SignatureVersion {
+	case 0, 1:
+		// Legacy record: read-only inside the MAC window.
+		if !macLegacyVerifyEnabled() {
+			return ErrMACLegacyVerifyDisabled
+		}
+		if len(signature) != sha256.Size {
+			return errors.New("mitigation state signature is malformed")
+		}
+		expected, macErr := g.mitigationMACV1(payload)
+		if macErr != nil {
+			return macErr
+		}
+		if !hmac.Equal(expected, signature) {
+			return errors.New("mitigation state signature is invalid")
+		}
+		return nil
+	case 2:
+		if len(signature) != sha512.Size {
+			return errors.New("mitigation state signature is malformed")
+		}
+		expected, macErr := g.mitigationMACV2(payload)
+		if macErr != nil {
+			return macErr
+		}
+		if !hmac.Equal(expected, signature) {
+			return errors.New("mitigation state signature is invalid")
+		}
+		return nil
+	default:
+		return errors.New("mitigation state signature version is not supported")
 	}
-	if !hmac.Equal(expected, signature) {
-		return errors.New("mitigation state signature is invalid")
-	}
-	return nil
 }
 
 // mitigationStateValuePattern bounds the value domain of a persisted mitigation. The

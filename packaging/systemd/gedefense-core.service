@@ -19,6 +19,12 @@ RestartSec=3s
 TimeoutStartSec=30s
 TimeoutStopSec=15s
 LimitMEMLOCK=infinity
+# AP 6.4 (POINT 3): the on-write/Fanotify sensors hold one descriptor per
+# watched drop file plus fd-anchored quarantine handles; the default soft limit
+# of 1024 FDs hit `Too many open files (os error 24)` under load (~350 FDs and
+# rising) and silently lost sensor events. 65536 is a plain per-process rlimit
+# increase: no capability, sandbox or address-family change.
+LimitNOFILE=65536
 NoNewPrivileges=true
 CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_PERFMON CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_KILL
 AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_PERFMON CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_KILL

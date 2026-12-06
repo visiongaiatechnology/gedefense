@@ -49,9 +49,10 @@ use aya_ebpf::{
 };
 use gedefense_common::{
     PersistenceEvent, PERSIST_ACTION_AUDIT, PERSIST_CLASS_LD_PRELOAD, PERSIST_CLASS_SHELL_PROFILE,
-    PERSIST_EVENT_RING_BYTES, PERSIST_EVENT_WIRE_BYTES, PERSIST_EXEC_MAP_ENTRIES,
-    PERSIST_KIND_INTEGRITY_WRITE, PERSIST_KIND_LIBRARY_MMAP, PERSIST_OFFSETS_TABLE_LEN,
-    PERSIST_PATH_MAP_ENTRIES, SEC_CRIT_ACTION_OBSERVE, SEC_CRIT_SOURCE_PERSISTENCE,
+    PERSIST_DETAIL_ACC_MASK, PERSIST_DETAIL_ACC_UNKNOWN, PERSIST_EVENT_RING_BYTES,
+    PERSIST_EVENT_WIRE_BYTES, PERSIST_EXEC_MAP_ENTRIES, PERSIST_KIND_INTEGRITY_WRITE,
+    PERSIST_KIND_LIBRARY_MMAP, PERSIST_OFFSETS_TABLE_LEN, PERSIST_PATH_MAP_ENTRIES,
+    SEC_CRIT_ACTION_OBSERVE, SEC_CRIT_SOURCE_PERSISTENCE,
 };
 use crate::exec_inode::current_comm;
 use crate::sec_crit::{sec_crit_emit, SEC_CRIT_KIND_PERSIST_CRIT};
@@ -137,8 +138,11 @@ fn emit_persistence_event(
     // telemetry and stay on the family ring only (they are not "critical" in the
     // S12 two-class contract). `detail_code` carries `class << 8 OR kind` and
     // `extra[0..4]` the original family detail code.
+    let integrity_write_intent =
+        detail_code == PERSIST_DETAIL_ACC_UNKNOWN || (detail_code & PERSIST_DETAIL_ACC_MASK) != 0;
     let critical = kind == PERSIST_KIND_LIBRARY_MMAP
         || (kind == PERSIST_KIND_INTEGRITY_WRITE
+            && integrity_write_intent
             && class >= PERSIST_CLASS_LD_PRELOAD
             && class <= PERSIST_CLASS_SHELL_PROFILE);
     if critical {

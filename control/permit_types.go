@@ -65,12 +65,14 @@ const (
 	permitDefaultTTLTolerated  = 30 * time.Minute
 	permitDefaultTTLAuthorized = 24 * time.Hour
 
-	permitStorePurpose     = "xdr-permit-broker"
-	permitStoreSchema      = "vgt-gedefense-permit-store-v1"
-	permitStoreHMACSchema  = "vgt-gedefense-permit-store-hmac-v1"
-	permitSignatureDomain  = "VGT-GEDEFENSE-PERMIT-V1\x00"
-	permitStoreFileName    = "permits.json"
-	permitStoreKeyFileName = "permits.key"
+	permitStorePurpose    = "xdr-permit-broker"
+	permitStoreSchema     = "vgt-gedefense-permit-store-v1"
+	permitStoreHMACSchema = "vgt-gedefense-permit-store-hmac-v2"
+	// permitStoreHMACSchemaV1 is the read-only legacy HMAC envelope schema.
+	permitStoreHMACSchemaV1 = "vgt-gedefense-permit-store-hmac-v1"
+	permitSignatureDomain   = "VGT-GEDEFENSE-PERMIT-V1\x00"
+	permitStoreFileName     = "permits.json"
+	permitStoreKeyFileName  = "permits.key"
 )
 
 // permitAutoInvalidateKinds is the closed set of events a stored permit may be
@@ -142,6 +144,9 @@ type PermitV1 struct {
 	AutoInvalidateOn []string    `json:"auto_invalidate_on,omitempty"`
 	Signer           string      `json:"signer,omitempty"`
 	Signature        string      `json:"signature"`
+	// SignatureScheme selects the permit signature algorithm (additive, signed):
+	// 0/1 = legacy Ed25519, 2 = ML-DSA-87. An absent field is a legacy permit.
+	SignatureScheme int `json:"signature_scheme,omitempty"`
 }
 
 // PermitReport is the bounded read-only projection of the broker store state.
@@ -183,6 +188,9 @@ type permitSigningDocument struct {
 	ValidUntilNanos  int64       `json:"valid_until_unix_nano"`
 	AutoInvalidateOn []string    `json:"auto_invalidate_on,omitempty"`
 	Signer           string      `json:"signer"`
+	// SignatureScheme is part of the signed bytes for V2 permits (omitempty keeps
+	// the legacy V1 canonical bytes byte-identical).
+	SignatureScheme int `json:"signature_scheme,omitempty"`
 }
 
 func permitIsHex(value string, wantBytes int) bool {
@@ -318,11 +326,26 @@ func validatePermitV1(p *PermitV1, now time.Time) error {
 		}
 		seenInvalidation[kind] = struct{}{}
 	}
-	if p.Signature != permitSignatureAbsent && !permitIsHex(p.Signature, ed25519.SignatureSize) {
-		return errors.New("permit signature is malformed")
-	}
-	if p.Signature != permitSignatureAbsent && !permitIsHex(p.Signer, ed25519.PublicKeySize) {
-		return errors.New("permit signer is malformed")
+	switch p.SignatureScheme {
+	case 0, permitSignatureSchemeLegacy:
+		if p.Signature != permitSignatureAbsent && !permitIsHex(p.Signature, ed25519.SignatureSize) {
+			return errors.New("permit signature is malformed")
+		}
+		if p.Signature != permitSignatureAbsent && !permitIsHex(p.Signer, ed25519.PublicKeySize) {
+			return errors.New("permit signer is malformed")
+		}
+	case permitSignatureSchemeMLDSA87:
+		if p.Signature == permitSignatureAbsent {
+			return errors.New("ML-DSA-87 permit requires a signature")
+		}
+		if !permitIsHex(p.Signature, permitPQCSignatureHexBytes/2) {
+			return errors.New("permit ML-DSA-87 signature is malformed")
+		}
+		if !permitIsHex(p.Signer, permitPQCPublicKeyHexBytes/2) {
+			return errors.New("permit ML-DSA-87 signer is malformed")
+		}
+	default:
+		return errors.New("permit signature scheme is not supported")
 	}
 	if p.Signature == permitSignatureAbsent && p.Signer != "" {
 		return errors.New("permit carries a signer without a signature")
@@ -386,6 +409,7 @@ func permitCanonicalBytes(p *PermitV1) ([]byte, error) {
 		ValidUntilNanos:  p.ValidUntil.UTC().UnixNano(),
 		AutoInvalidateOn: append([]string(nil), p.AutoInvalidateOn...),
 		Signer:           p.Signer,
+		SignatureScheme:  p.SignatureScheme,
 	}
 	return json.Marshal(document)
 }
@@ -414,10 +438,18 @@ func SignPermitObject(p *PermitV1, privateKey ed25519.PrivateKey) error {
 	return nil
 }
 
-// verifyPermitObject checks the Ed25519 signature over the canonical bytes.
+// verifyPermitObject checks the legacy Ed25519 signature over the canonical
+// bytes. It is read-only: the dual-verify window must be open and a V2 permit is
+// never accepted here.
 func verifyPermitObject(p *PermitV1, publicKey ed25519.PublicKey) error {
+	if !pqcLegacyVerifyEnabled() {
+		return ErrPQCLegacyVerifyDisabled
+	}
 	if p == nil || len(publicKey) != ed25519.PublicKeySize {
 		return errors.New("permit verification key is unavailable")
+	}
+	if p.SignatureScheme == permitSignatureSchemeMLDSA87 {
+		return errors.New("ML-DSA-87 permit cannot be verified with Ed25519")
 	}
 	if p.Signature == permitSignatureAbsent {
 		return errors.New("permit is unsigned")

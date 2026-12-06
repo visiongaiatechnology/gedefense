@@ -28,8 +28,11 @@ required={
         '["EGRESS_EVENTS"]', 'take_egress_events',
     ],
     'privileged GaiaCells LSM broker': [
+        # v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: the link-pin
+        # handoff moves the concrete load into link_handoff::attach_lsm; the
+        # program/hook binding and a real program.load stay separately pinned.
         'Btf::from_sys_fs()', 'attach_cell_socket_lsm',
-        'program.load("socket_create", btf)?',
+        'program.load(hook, btf)?', '("gedefense_cell_socket_create", "socket_create")',
         '["CELL_POLICY_EPOCH"]', '["CELL_POLICY_SET", cgroup_id, flags]',
         '["CELL_POLICY_DEL", cgroup_id]', '["CELL_LSM_EVENTS"]',
         'flag("require-bpf-lsm")',

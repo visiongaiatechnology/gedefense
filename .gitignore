@@ -6,10 +6,17 @@
 *.exe
 *.run
 *.zip
+*.7z
 /control/control
 /control/gedefense-control
+/control/gedefense-updater
+/control/vgt-release-sign
 /gateway/gateway
 /gateway/gedefense-access
+/gedefense-access
+/gedefense-control
+/gedefense-updater
+/vgt-release-sign
 
 # Language caches
 __pycache__/

@@ -47,6 +47,7 @@ import { initTitanExecModule } from './v61/v6-titan.js';
 import { initCellsModule } from './v61/v6-cells.js';
 import { initLockdownModule } from './v61/v6-lockdown.js';
 import { initWitnessModule } from './v61/v6-witness.js';
+import { initUpdatesModule } from './updates/updates-view.js';
 import {
   byID,
   renderProfiles,
@@ -409,6 +410,7 @@ function initialize() {
   try { initCellsModule(); } catch (_) {}
   try { initLockdownModule(); } catch (_) {}
   try { initWitnessModule(); } catch (_) {}
+  try { initUpdatesModule(); } catch (_) {}
   try { initOverviewConnections(); } catch (_) {}
   try { initSetupWizard(); } catch (_) {}
   try { initOperationFeedback(); } catch (_) {}

@@ -185,7 +185,15 @@ func newStartupModules(deps StartupDeps) []startupModule {
 				if !deps.State.Snapshot().Evidence.Enabled {
 					return nil
 				}
-				return ledger.Healthy()
+				if err := ledger.Healthy(); err != nil {
+					return err
+				}
+				status := ledger.Status()
+				if status.Full || (status.MaxBytes > 0 && status.StoredBytes > 0 &&
+					status.StoredBytes*100 >= status.MaxBytes*evidenceRotationThresholdPercent) {
+					return fmt.Errorf("evidence ledger reached retention threshold (%d/%d bytes)", status.StoredBytes, status.MaxBytes)
+				}
+				return nil
 			},
 			heal: func(ctx context.Context) error {
 				ledger := deps.State.EvidenceLedger()

@@ -1,0 +1,165 @@
+// STATUS: V6.4.0 AP-5
+package main
+
+// V6.4.0 AP 5 (B2b): dual-verify migration of the evidence ledger record
+// signatures from Ed25519 to ML-DSA-87 (FIPS 204, security category 5).
+//
+// Chain semantics are deliberately untouched: the record hash stays
+// SHA-256(evidenceDomain || canonical payload), prev_hash links records exactly as
+// before, and the authenticated .head checkpoint keeps its AEAD-only format (it
+// never carried a signature, so there is nothing to migrate there). What changes
+// is the record signature:
+//
+//	V1 (legacy): record.version = 1, signature = base64url Ed25519(digest, 64 B)
+//	V2 (new):    record.version = 2, signature = base64url ML-DSA-87(digest, 4627 B)
+//
+// Both versions sign the same 32-byte SHA-256 digest, so a mixed chain stays
+// linkable and every historical V1 record keeps verifying read-only during the
+// dual-verify window (GEDEFENSE_PQC_LEGACY_VERIFY). New records are always V2:
+// there is no configuration that writes an Ed25519 record any longer, and no
+// history is re-signed automatically. A segment written by an older binary stays
+// V1 until it is rotated; the next rotation starts a fresh V2 chain.
+//
+// Key handling uses the shared runtimePQCSigner facade. The ledger keeps both
+// public keys: the 32-byte Ed25519 key for V1 records and the 2592-byte
+// ML-DSA-87 anchor for V2 records. Because two internal helper signatures
+// (`verifyEvidenceRecord`, `recoverUnsealedEvidenceTail`) live in files outside
+// this change's write scope and take a single `ed25519.PublicKey`, the verifier
+// travels through them as one opaque value: legacy key || ML-DSA-87 key
+// (32 + 2592 bytes). ed25519.PublicKey is a []byte type, so the internal
+// signature stays unchanged while verification still dispatches by record
+// version. Callers outside this package never see this encoding.
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"errors"
+	"fmt"
+
+	"github.com/visiongaiatechnology/gedefense/control/pqc"
+)
+
+const (
+	// evidenceRecordVersionV2 is the version of an ML-DSA-87 signed record.
+	evidenceRecordVersionV2 = 2
+	// evidenceLegacyKeyBytes is the size of the legacy Ed25519 public key.
+	evidenceLegacyKeyBytes = ed25519.PublicKeySize
+	// evidencePQCPublicKeyBytes is the size of the ML-DSA-87 public key.
+	evidencePQCPublicKeyBytes = pqc.MLDSA87PublicKeySize
+	// evidenceVerifierBytes is the length of the dual verifier value:
+	// legacy Ed25519 key || ML-DSA-87 key.
+	evidenceVerifierBytes = evidenceLegacyKeyBytes + evidencePQCPublicKeyBytes
+)
+
+// newEvidencePQCSigner loads/creates the ML-DSA-87 key pair next to the legacy
+// Ed25519 evidence key (same directory, same StorageCipher protection).
+func newEvidencePQCSigner(keyPath string, storage *StorageCipher) (*runtimePQCSigner, error) {
+	return newRuntimePQCSigner(
+		storage,
+		keyPath+".mldsa87",
+		keyPath+".pub.mldsa87",
+		"evidence-pqc-signing-key",
+		pqc.DomainEvidenceLedger,
+	)
+}
+
+// dualEvidenceVerifier combines the legacy and the ML-DSA-87 public key into the
+// opaque verifier value described above.
+func dualEvidenceVerifier(legacy ed25519.PublicKey, pqcPublic []byte) ed25519.PublicKey {
+	if len(legacy) != evidenceLegacyKeyBytes || len(pqcPublic) != evidencePQCPublicKeyBytes {
+		return nil
+	}
+	combined := make([]byte, evidenceVerifierBytes)
+	copy(combined, legacy)
+	copy(combined[evidenceLegacyKeyBytes:], pqcPublic)
+	return ed25519.PublicKey(combined)
+}
+
+// splitEvidenceVerifier separates the dual verifier. A bare 32-byte value is the
+// legacy-only verifier (used by tests and by callers that only hold the V1 key);
+// every other length is rejected so a truncated anchor fails closed.
+func splitEvidenceVerifier(verifier ed25519.PublicKey) (legacy ed25519.PublicKey, pqcPublic []byte, err error) {
+	switch len(verifier) {
+	case evidenceLegacyKeyBytes:
+		return verifier, nil, nil
+	case evidenceVerifierBytes:
+		return verifier[:evidenceLegacyKeyBytes], verifier[evidenceLegacyKeyBytes:], nil
+	default:
+		return nil, nil, fmt.Errorf("%w: verifier is %d bytes, want %d or %d",
+			ErrPQCEnvelope, len(verifier), evidenceLegacyKeyBytes, evidenceVerifierBytes)
+	}
+}
+
+// evidenceVerifier returns the dual verifier of this ledger. A nil ledger yields
+// nil (the verification helpers fail closed on it).
+func (l *EvidenceLedger) evidenceVerifier() ed25519.PublicKey {
+	if l == nil {
+		return nil
+	}
+	if l.pqcSigner == nil {
+		return l.publicKey
+	}
+	return dualEvidenceVerifier(l.publicKey, l.pqcSigner.PublicKeyBytes())
+}
+
+// signEvidenceRecordV2 produces the ML-DSA-87 signature of one record digest.
+// New records are always V2; a missing signer is an error, never a silent
+// Ed25519 fallback.
+func (l *EvidenceLedger) signEvidenceRecordV2(digest []byte) (string, error) {
+	if l == nil || l.pqcSigner == nil {
+		return "", fmt.Errorf("%w: evidence ML-DSA-87 signer missing", ErrPQCSignerUnavailable)
+	}
+	signature, _, err := l.pqcSigner.sign(digest)
+	if err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(signature), nil
+}
+
+// verifyEvidenceRecordSignature verifies a record signature with the scheme
+// selected by the record version.
+//
+// Downgrade rules: a V2 record is verified only as ML-DSA-87 (an Ed25519
+// signature can never satisfy it), a V1 record is verified only as Ed25519 and
+// only while the legacy window is open. Anything else is an error.
+func verifyEvidenceRecordSignature(record EvidenceRecord, digest []byte, verifier ed25519.PublicKey) error {
+	legacyKey, pqcKey, err := splitEvidenceVerifier(verifier)
+	if err != nil {
+		return err
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(record.Signature)
+	if err != nil {
+		return errors.New("evidence signature is not canonical base64url")
+	}
+	switch record.Version {
+	case evidenceRecordVersion:
+		if !pqcLegacyVerifyEnabled() {
+			return ErrPQCLegacyVerifyDisabled
+		}
+		if len(legacyKey) != evidenceLegacyKeyBytes {
+			return errors.New("evidence legacy verifier key is unavailable")
+		}
+		if len(signature) != ed25519.SignatureSize || !ed25519.Verify(legacyKey, digest, signature) {
+			return errors.New("evidence signature verification failed")
+		}
+		return nil
+	case evidenceRecordVersionV2:
+		if len(pqcKey) != evidencePQCPublicKeyBytes {
+			return errors.New("evidence ML-DSA-87 verifier key is unavailable")
+		}
+		if len(signature) != pqc.MLDSA87SignatureSize {
+			return fmt.Errorf("%w: evidence signature is %d bytes, want %d",
+				ErrPQCEnvelope, len(signature), pqc.MLDSA87SignatureSize)
+		}
+		publicKey, decodeErr := pqc.DecodePublicKey(pqcKey)
+		if decodeErr != nil {
+			return fmt.Errorf("%w: %v", ErrPQCEnvelope, decodeErr)
+		}
+		if verifyErr := pqc.Verify(publicKey, pqc.DomainEvidenceLedger, digest, signature); verifyErr != nil {
+			return fmt.Errorf("%w: evidence signature verification failed", ErrPQCEnvelope)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported evidence record version %d", ErrPQCEnvelope, record.Version)
+	}
+}

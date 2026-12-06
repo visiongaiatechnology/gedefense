@@ -98,9 +98,20 @@ pub(crate) fn try_persistence_file_open(ctx: &LsmContext) -> Option<()> {
         kind = PERSIST_KIND_INTEGRITY_WRITE;
         // Access intent lets the control plane separate writes from harmless
         // reads; an unreadable f_flags offset is the conservative "unknown".
+        // Pure O_RDONLY opens on integrity paths (e.g. ld.so.cache, pam.d,
+        // ssl/certs) generate massive noise and ring/evidence overflow on busy
+        // hosts, so skip them in-kernel unless O_WRONLY/O_RDWR/O_CREAT/O_TRUNC
+        // is set. Secret and peripheral classes handled above still report all opens.
+        const KERNEL_O_CREAT: u32 = 0o100;
+        const KERNEL_O_TRUNC: u32 = 0o1000;
         detail_code = if field_fits(offsets.f_flags, 4, offsets.file_size) {
             match titan_probe::<u32>(file, offsets.f_flags) {
-                Some(flags) => flags & PERSIST_DETAIL_ACC_MASK,
+                Some(flags) => {
+                    if (flags & (PERSIST_DETAIL_ACC_MASK | KERNEL_O_CREAT | KERNEL_O_TRUNC)) == 0 {
+                        return None;
+                    }
+                    flags & PERSIST_DETAIL_ACC_MASK
+                }
                 None => PERSIST_DETAIL_ACC_UNKNOWN,
             }
         } else {

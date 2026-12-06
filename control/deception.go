@@ -174,6 +174,17 @@ func (d *DeceptionEngine) canaryHooks() (CanaryDeployer, CanaryRemover) {
 	return d.canaryDeployer, d.canaryRemover
 }
 
+// V6.4.0 AP 5 (B2c): versioned canary MAC domains. The deception master key is
+// now derived with the KMAC256 storage KDF (v2) in control/xdr.go; the canary
+// content/token domains move to V2 with it. Canary tokens live only in memory and
+// decoy content is derived deterministically per deployment revision, so there is
+// no persisted MAC that would need a dual-verify legacy path: a restart re-derives
+// both with the new key/domain.
+const (
+	canaryContentMACDomain = "VGT-CANARY-CONTENT-V2|"
+	canaryTokenMACDomain   = "VGT-CANARY-TOKEN-V2|"
+)
+
 // canaryMaterial derives deterministic decoy material from the deployment's
 // authenticated HMAC key. The same revision therefore re-deploys byte-identical
 // decoys (so the core's idempotent "exists" check is meaningful and a restart
@@ -185,7 +196,7 @@ func (d *DeceptionEngine) canaryMaterial(path string, canaryType CanaryType, lab
 		length = 1
 	}
 	mac := hmac.New(sha256.New, d.hmacKey)
-	mac.Write([]byte("VGT-CANARY-CONTENT-V1|"))
+	mac.Write([]byte(canaryContentMACDomain))
 	mac.Write([]byte(filepath.Clean(path) + "|" + string(canaryType) + "|" + label))
 	encoded := hex.EncodeToString(mac.Sum(nil))
 	if length > len(encoded) {
@@ -396,7 +407,7 @@ func (d *DeceptionEngine) JailedPath(rootDir, filename string) (string, error) {
 // SignCanaryPayload generates a constant-time HMAC-SHA256 signature for decoy validation.
 func (d *DeceptionEngine) SignCanaryPayload(path string, canaryType CanaryType, createdAt time.Time) string {
 	mac := hmac.New(sha256.New, d.hmacKey)
-	mac.Write([]byte("VGT-CANARY-TOKEN-V1|"))
+	mac.Write([]byte(canaryTokenMACDomain))
 	mac.Write([]byte(filepath.Clean(path) + "|"))
 	mac.Write([]byte(string(canaryType) + "|"))
 	mac.Write([]byte(fmt.Sprintf("%d", createdAt.UnixNano())))

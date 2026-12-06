@@ -74,7 +74,7 @@ func (f *lockdownFakeCore) serve(connection net.Conn) {
 	if len(fields) < 5 || fields[0] != coreProtocol {
 		return
 	}
-	if fields[len(fields)-1] != coreMAC(f.client.key, fields[:len(fields)-1]...) {
+	if fields[len(fields)-1] != coreIPCMAC(f.client.key, fields[:len(fields)-1]...) {
 		return
 	}
 	command := fields[3]
@@ -86,7 +86,7 @@ func (f *lockdownFakeCore) serve(connection net.Conn) {
 	status, payload := handler(fields)
 	tag := coreProtocol + "R"
 	encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
-	mac := coreMAC(f.client.key, tag, fields[2], status, encoded)
+	mac := coreIPCMAC(f.client.key, tag, fields[2], status, encoded)
 	_, _ = connection.Write([]byte(strings.Join([]string{tag, fields[2], status, encoded, mac}, " ") + "\n"))
 }
 

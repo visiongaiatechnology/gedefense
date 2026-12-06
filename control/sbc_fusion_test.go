@@ -10,6 +10,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +29,19 @@ func newSBCTestEngine(t *testing.T) (*XDREngine, *SBCFusionEngine) {
 		degradeCauses: map[string]string{},
 	}
 	return engine, engine.sbc
+}
+
+// sbcTestExecutable materializes a real executable stand-in. The identity
+// normalizer only accepts an absolute path that exists on this host (a
+// placeholder token or a not-yet-existing path must never become a shared
+// entity bucket), so the fixtures cannot use synthetic /opt/... literals.
+func sbcTestExecutable(t *testing.T, name string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatalf("create executable fixture %q: %v", name, err)
+	}
+	return path
 }
 
 // sbcTestIncident builds a representative finding for one entity.
@@ -54,10 +69,11 @@ func sbcBoundedFamilyForRule(ruleID string) string {
 func TestSBCCorroborationContextAndDecisionImmutability(t *testing.T) {
 	engine, _ := newSBCTestEngine(t)
 	base := sbcTestBaseTime()
+	executable := sbcTestExecutable(t, "agent")
 	corroborated := XDRIncident{
 		ID: "immutable-2", Time: base.Add(time.Minute), Severity: "high",
 		Score: 180, ResponseScore: 150, KillSignals: 2,
-		PID: 4242, UID: 0, Executable: "/opt/vendor/agent",
+		PID: 4242, UID: 0, Executable: executable,
 		RuleIDs: []string{"XDR.THREAT_INTEL_C2"}, Categories: []string{"c2"},
 		Summary: "representative corroborated finding", Decision: "kill", Action: "stop",
 	}
@@ -66,7 +82,7 @@ func TestSBCCorroborationContextAndDecisionImmutability(t *testing.T) {
 		corroborated.Decision, corroborated.Action, corroborated.RuleIDs, corroborated.Categories)
 
 	// Seed a prior finding for the same executable from a different family.
-	seed := sbcTestIncident("seed", "/opt/vendor/agent", "XDR.CREDENTIAL_READ_BLOCKED", "critical", base)
+	seed := sbcTestIncident("seed", executable, "XDR.CREDENTIAL_READ_BLOCKED", "critical", base)
 	if context := engine.attachGIEFEnvelope(seed); context.GIEF == nil || context.GIEF.SBC != nil {
 		t.Fatal("the first observation for an entity must not report corroboration")
 	}
@@ -95,7 +111,7 @@ func TestSBCCorroborationContextAndDecisionImmutability(t *testing.T) {
 	}
 
 	// The next observation sees both prior families, sorted.
-	third := sbcTestIncident("third", "/opt/vendor/agent", "XDR.TEMP_EXEC", "warning", base.Add(2*time.Minute))
+	third := sbcTestIncident("third", executable, "XDR.TEMP_EXEC", "warning", base.Add(2*time.Minute))
 	enriched = engine.attachGIEFEnvelope(third)
 	if enriched.GIEF == nil || enriched.GIEF.SBC == nil {
 		t.Fatal("third observation lost the SBC context")
@@ -112,7 +128,7 @@ func TestSBCCorroborationContextAndDecisionImmutability(t *testing.T) {
 	// kill-eligible category still cannot produce a kill, no matter how many
 	// corroborating observations the graph holds.
 	for i := 0; i < 50; i++ {
-		noise := sbcTestIncident(fmt.Sprintf("noise-%d", i), "/opt/vendor/agent", "XDR.TEMP_EXEC", "warning", base.Add(3*time.Minute))
+		noise := sbcTestIncident(fmt.Sprintf("noise-%d", i), executable, "XDR.TEMP_EXEC", "warning", base.Add(3*time.Minute))
 		engine.attachGIEFEnvelope(noise)
 	}
 	gateDecision := combineMatches([]RuleMatch{{ID: "XDR.TEMP_EXEC", Category: "origin", Score: 55, KillEligible: true}})
@@ -124,8 +140,9 @@ func TestSBCCorroborationContextAndDecisionImmutability(t *testing.T) {
 func TestSBCContextJSONContract(t *testing.T) {
 	engine, _ := newSBCTestEngine(t)
 	base := sbcTestBaseTime()
-	engine.attachGIEFEnvelope(sbcTestIncident("seed", "/opt/sbc/json", "XDR.CREDENTIAL_READ_BLOCKED", "warning", base))
-	enriched := engine.attachGIEFEnvelope(sbcTestIncident("second", "/opt/sbc/json", "XDR.THREAT_INTEL_C2", "warning", base.Add(time.Minute)))
+	executable := sbcTestExecutable(t, "json")
+	engine.attachGIEFEnvelope(sbcTestIncident("seed", executable, "XDR.CREDENTIAL_READ_BLOCKED", "warning", base))
+	enriched := engine.attachGIEFEnvelope(sbcTestIncident("second", executable, "XDR.THREAT_INTEL_C2", "warning", base.Add(time.Minute)))
 	encoded, err := json.Marshal(enriched.GIEF.SBC)
 	if err != nil {
 		t.Fatalf("marshal SBC context: %v", err)
@@ -140,6 +157,10 @@ func TestSBCContextJSONContract(t *testing.T) {
 func TestSBCThreadSafeConcurrentObserve(t *testing.T) {
 	engine := NewSBCFusionEngine()
 	base := sbcTestBaseTime()
+	executables := make([]string, 4)
+	for index := range executables {
+		executables[index] = sbcTestExecutable(t, fmt.Sprintf("worker-%d", index))
+	}
 	const workers = 8
 	const perWorker = 100
 	var wg sync.WaitGroup
@@ -148,7 +169,7 @@ func TestSBCThreadSafeConcurrentObserve(t *testing.T) {
 		go func(worker int) {
 			defer wg.Done()
 			for i := 0; i < perWorker; i++ {
-				executable := fmt.Sprintf("/opt/sbc/worker-%d", i%4)
+				executable := executables[i%len(executables)]
 				ruleID := "XDR.TEMP_EXEC"
 				at := base.Add(time.Duration(i) * time.Second)
 				incident := sbcTestIncident(fmt.Sprintf("w%d-%d", worker, i), executable, ruleID, "warning", at)
@@ -173,14 +194,15 @@ func TestSBCThreadSafeConcurrentObserve(t *testing.T) {
 func TestSBCCorroborationEventIsEvidenceFirst(t *testing.T) {
 	engine, fusion := newSBCTestEngine(t)
 	base := sbcTestBaseTime()
+	executable := sbcTestExecutable(t, "evidence")
 	seed := XDRIncident{
-		ID: "evidence-seed", Time: base, Severity: "critical", Executable: "/opt/sbc/evidence",
+		ID: "evidence-seed", Time: base, Severity: "critical", Executable: executable,
 		RuleIDs: []string{"XDR.CREDENTIAL_READ_BLOCKED"}, Categories: []string{"credential"},
 		Decision: "alert", Action: "none",
 	}
 	engine.attachGIEFEnvelope(seed)
 	second := XDRIncident{
-		ID: "evidence-second", Time: base.Add(time.Minute), Severity: "warning", Executable: "/opt/sbc/evidence",
+		ID: "evidence-second", Time: base.Add(time.Minute), Severity: "warning", Executable: executable,
 		RuleIDs: []string{"XDR.THREAT_INTEL_C2"}, Categories: []string{"c2"},
 		Decision: "alert", Action: "none",
 	}
@@ -238,13 +260,14 @@ func TestSBCCorroborationEvidenceFailureIsHonest(t *testing.T) {
 		degradeCauses: map[string]string{},
 	}
 	base := sbcTestBaseTime()
+	executable := sbcTestExecutable(t, "failing")
 	engine.attachGIEFEnvelope(XDRIncident{
-		ID: "fail-seed", Time: base, Severity: "critical", Executable: "/opt/sbc/failing",
+		ID: "fail-seed", Time: base, Severity: "critical", Executable: executable,
 		RuleIDs: []string{"XDR.CREDENTIAL_READ_BLOCKED"}, Categories: []string{"credential"},
 		Decision: "alert", Action: "none",
 	})
 	engine.attachGIEFEnvelope(XDRIncident{
-		ID: "fail-second", Time: base.Add(time.Minute), Severity: "warning", Executable: "/opt/sbc/failing",
+		ID: "fail-second", Time: base.Add(time.Minute), Severity: "warning", Executable: executable,
 		RuleIDs: []string{"XDR.THREAT_INTEL_C2"}, Categories: []string{"c2"},
 		Decision: "alert", Action: "none",
 	})

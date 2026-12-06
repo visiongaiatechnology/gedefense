@@ -11,8 +11,9 @@ package main
 // path on every sync and is never treated as durable state.
 //
 // The resolution layer is deliberately pure on the settings side: it never
-// mutates the persisted document, so a resolution failure can only make the
-// status honest (degraded) - it can never rewrite a stale id into the store.
+// mutates the persisted document, so a resolution outcome can only make the
+// status honest (per-cell inactive or degraded) - it can never rewrite a stale id
+// into the store.
 
 import (
 	"errors"
@@ -46,10 +47,18 @@ var (
 )
 
 // styxIdentityState is the state of one operator-declared cell identity.
+//
+// styxIdentityInactive is the honest state of a configured cell whose unit is
+// simply not running: the path is absent from the unified hierarchy. That is a
+// per-cell fact, not a defect of the enforcement path, so it is reported per
+// identity and never turns the whole StyX namespace into "degraded". Only a path
+// that exists but cannot be inspected, a malformed path or an unavailable cgroup
+// v2 tree stays unresolved (fail-closed) and degrades the identity layer.
 const (
 	styxIdentityResolved   = "resolved"
 	styxIdentityDrifted    = "drifted"
 	styxIdentityUnresolved = "unresolved"
+	styxIdentityInactive   = "inactive"
 	styxIdentityLegacy     = "legacy"
 )
 
@@ -64,9 +73,17 @@ type StyxIdentityState struct {
 }
 
 // styxIdentityReport summarises one resolution pass.
+//
+// Unresolved counts identities whose configured path could not be inspected
+// (a real defect: malformed path, not a directory, no usable inode, no cgroup v2
+// tree) and therefore degrades the identity layer. Inactive counts configured
+// cells whose unit is currently stopped (the cgroup path is simply absent): they
+// are reported per cell and applied nowhere, but they do not degrade the StyX
+// namespace globally, because a stopped optional unit is a normal host state.
 type styxIdentityReport struct {
 	Resolved   int
 	Unresolved int
+	Inactive   int
 	Drifted    int
 	Legacy     int
 	Paths      map[string]uint64
@@ -253,6 +270,19 @@ func resolveStyxIdentities(in StyxFabricSettings, resolver styxCgroupResolver, p
 		}
 		id, err := resolver.Resolve(canonical)
 		if err != nil {
+			// A stopped unit has no cgroup below the unified root. That is the normal
+			// state of an optional service, so it is reported per cell as inactive -
+			// never as a global degradation. Every other resolution error stays a
+			// defect and keeps degrading the identity layer (fail-closed).
+			if errors.Is(err, errStyxCgroupPathMissing) {
+				report.Inactive++
+				if _, seen := reportedPath[canonical]; !seen {
+					reportedPath[canonical] = struct{}{}
+					report.addEntry(StyxIdentityState{Path: canonical, State: styxIdentityInactive,
+						Reason: "no cgroup for this path in the unified hierarchy: the unit is stopped or inactive, so the cell is not applied (reported per cell, not a global degradation)"})
+				}
+				return 0, canonical, false
+			}
 			report.Unresolved++
 			if _, seen := reportedPath[canonical]; !seen {
 				reportedPath[canonical] = struct{}{}

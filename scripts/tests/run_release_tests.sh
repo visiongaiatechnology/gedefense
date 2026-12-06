@@ -35,6 +35,64 @@ fi
 echo "== unit tests =="
 "$PYTHON" -m unittest discover -s "$ROOT/scripts/tests" -p 'test_*.py' -v
 
+# CHAIN-002/FIND-NEW-01: a working tree with prebuilt artifacts must ship one
+# coherent V6.4.0/VGT4 dist tree and an updater whose --version is wired from
+# VERSION (including the `make updater` path). A published source package has no
+# dist/ and keeps its documented skip reason.
+echo "== release public-key normalisation (task 28) =="
+pin_helper="$ROOT/scripts/release-public-key-hex.sh"
+if [[ -x $pin_helper ]]; then
+  pin_work=$(mktemp -d "${TMPDIR:-/tmp}/vgt-pin-test.XXXXXX")
+  pin_key_hex=$(printf '11%.0s' {1..32})
+  pin_key_b64=$(python3 -c 'import base64; print(base64.b64encode(bytes.fromhex("11"*32)).decode())')
+  printf '%s' "$pin_key_hex" > "$pin_work/release-public.key"
+  if [[ $(RELEASE_SIGNING_PUBLIC_KEY="$pin_key_hex" "$pin_helper" active) != "$pin_key_hex" ]]; then
+    echo "FAIL: hex release public key was not normalized" >&2; exit 1
+  fi
+  if [[ $(RELEASE_SIGNING_PUBLIC_KEY="$pin_key_b64" "$pin_helper" active) != "$pin_key_hex" ]]; then
+    echo "FAIL: base64 release public key was not normalized" >&2; exit 1
+  fi
+  if [[ $(RELEASE_SIGNING_PUBLIC_KEY="$pin_work/release-public.key" "$pin_helper" active) != "$pin_key_hex" ]]; then
+    echo "FAIL: raw-key file path was not normalized" >&2; exit 1
+  fi
+  if [[ $(RELEASE_SIGNING_OVERLAP_PUBLIC_KEY="$pin_key_hex" "$pin_helper" overlap) != "$pin_key_hex" ]]; then
+    echo "FAIL: overlap release public key was not normalized" >&2; exit 1
+  fi
+  if RELEASE_SIGNING_PUBLIC_KEY="not-a-valid-key" "$pin_helper" active >/dev/null 2>&1; then
+    echo "FAIL: invalid release public key was silently accepted" >&2; exit 1
+  fi
+  rm -rf "$pin_work"
+  echo "PASS: release public-key normalisation (hex/base64/path, invalid fail-closed)"
+else
+  echo "FAIL: missing scripts/release-public-key-hex.sh" >&2
+  exit 1
+fi
+
+echo "== dist coherence + updater version (CHAIN-002/FIND-NEW-01) =="
+release_version=$(tr -d '\r\n' < "$ROOT/VERSION")
+if [[ -d $ROOT/dist ]]; then
+  dist_args=()
+  if command -v make >/dev/null 2>&1 && command -v go >/dev/null 2>&1; then
+    dist_args+=(--verify-make-updater)
+  fi
+  bash "$ROOT/scripts/verify-dist-consistency.sh" "${dist_args[@]}"
+  if [[ ! -x $ROOT/dist/gedefense-updater ]]; then
+    echo "FAIL: dist/gedefense-updater is missing or not executable" >&2
+    exit 1
+  fi
+  updater_version=$("$ROOT/dist/gedefense-updater" --version 2>&1 || true)
+  if [[ $updater_version != "gedefense-updater $release_version" ]]; then
+    echo "FAIL: dist/gedefense-updater --version is '$updater_version', expected 'gedefense-updater $release_version'" >&2
+    exit 1
+  fi
+  echo "PASS: dist is coherent at $release_version and gedefense-updater reports $release_version"
+elif [[ -d $ROOT/.git ]]; then
+  echo "FAIL: working tree has dist/ absent; run 'make go gateway updater rust' before the release gate" >&2
+  exit 1
+else
+  skip "dist/ absent in a published source package; no prebuilt artifacts to cross-check"
+fi
+
 if (( have_git == 1 )); then
   echo "== keygen + sign + verify (offline rehearsal) =="
   "$PYTHON" "$ROOT/scripts/release-tool.py" keygen --out "$work/keys" >/dev/null
@@ -213,12 +271,16 @@ for shell_test in \
   key_rotation_rehearsal.sh go_manifest_crosscheck.sh tag_signing_rehearsal.sh; do
   bash -n "$ROOT/scripts/tests/$shell_test"
 done
+# AP 2: packaging regression test for the scoped AIDE canary exclusion helper.
+bash -n "$ROOT/packaging/tests/aide-canary-exclusion-test.sh"
 echo "PASS: bash -n for all shell regression scripts"
 
 run_shell_test test_verify_release_toolchains.sh bash "$ROOT/scripts/tests/test_verify_release_toolchains.sh"
 run_shell_test test_sca_gate_status.sh bash "$ROOT/scripts/tests/test_sca_gate_status.sh"
 run_shell_test check_installer_templates.sh bash "$ROOT/scripts/tests/check_installer_templates.sh"
 run_shell_test key_rotation_rehearsal.sh bash "$ROOT/scripts/tests/key_rotation_rehearsal.sh"
+# AP 2: offline AIDE canary exclusion behavior (staged root, no root required).
+run_shell_test aide-canary-exclusion-test.sh bash "$ROOT/packaging/tests/aide-canary-exclusion-test.sh"
 
 # go_manifest_crosscheck.sh needs an executable control binary (CI builds it
 # with `make go`) and git metadata for its signed-index phase. Both are absent

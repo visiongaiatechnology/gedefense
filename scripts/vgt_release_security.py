@@ -36,6 +36,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 from dataclasses import dataclass
@@ -49,6 +50,149 @@ SIGNED_INDEX_SCHEMA = "vgt.gedefense.signed-index.v1"
 PROVENANCE_SCHEMA = "vgt.gedefense.build-provenance.v1"
 RELEASE_MANIFEST_DOMAIN = b"VGT-GEDEFENSE-RELEASE-MANIFEST-V1\n"
 RELEASE_INDEX_DOMAIN = b"VGT-GEDEFENSE-RELEASE-INDEX-V1\n"
+
+# ---------------------------------------------------------------------------
+# AP 5 / B2b: optional hybrid ML-DSA-87 + SLH-DSA root signatures.
+#
+# Python never implements ML-DSA-87 or SLH-DSA. The offline Go tool
+# control/cmd/vgt-release-sign produces and verifies the hybrid envelope; this
+# module only embeds/reads the canonical JSON wrapper and invokes that tool as a
+# subprocess with an argument list (never a shell). Without the tool/keys, the
+# legacy Ed25519 path stays byte-identical while the dual-verify window is open.
+# ---------------------------------------------------------------------------
+GO_MANIFEST_SCHEMA_V2 = "vgt.gedefense.release.v2"
+PQC_SIGN_TOOL_ENV = "GEDEFENSE_PQC_SIGN_TOOL"
+PQC_ROOT_KEYS_ENV = "GEDEFENSE_PQC_ROOT_KEYS"
+PQC_MLDSA_SEED_ENV = "GEDEFENSE_PQC_RELEASE_MLDSA87_SEED"
+PQC_SLH_KEY_ENV = "GEDEFENSE_PQC_RELEASE_SLH_KEY"
+PQC_LEGACY_VERIFY_ENV = "GEDEFENSE_PQC_LEGACY_VERIFY"
+PQC_LEGACY_WINDOW_CLOSED_VALUES = frozenset({"0", "false", "off", "no", "disabled"})
+PQC_ENVELOPE_SCHEMA = "vgt-gedefense-pqc-root-envelope-v1"
+PQC_RELEASE_MANIFEST_DOMAIN = "VGT-GEDEFENSE-RELEASE-MANIFEST-V2\n"
+PQC_TOOL_TIMEOUT_SECONDS = 180
+
+
+def pqc_hybrid_sign_configured() -> bool:
+    """True when the offline hybrid signing keys are configured would be used."""
+    return bool(os.environ.get(PQC_MLDSA_SEED_ENV, "").strip() and os.environ.get(PQC_SLH_KEY_ENV, "").strip())
+
+
+def pqc_hybrid_required_but_unconfigured() -> bool:
+    """True when exactly one of the two hybrid signing key files is configured."""
+    mldsa = bool(os.environ.get(PQC_MLDSA_SEED_ENV, "").strip())
+    slh = bool(os.environ.get(PQC_SLH_KEY_ENV, "").strip())
+    return mldsa != slh
+
+
+def pqc_legacy_window_open() -> bool:
+    """Mirror GEDEFENSE_PQC_LEGACY_VERIFY from the Go trust layer (default: open)."""
+    value = os.environ.get(PQC_LEGACY_VERIFY_ENV, "").strip().lower()
+    return value not in PQC_LEGACY_WINDOW_CLOSED_VALUES
+
+
+def pqc_tool_path() -> str | None:
+    """Resolve the offline signing tool; only an absolute executable is accepted."""
+    raw = os.environ.get(PQC_SIGN_TOOL_ENV, "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        raise ReleaseError(f"{PQC_SIGN_TOOL_ENV} must be an absolute path")
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode) or not os.access(path, os.X_OK):
+        raise ReleaseError(f"{PQC_SIGN_TOOL_ENV} must be an executable regular non-symlink file")
+    return str(path)
+
+
+def _pqc_run_tool(args: list[str]) -> bytes:
+    """Run the offline tool with an argument list (no shell) and bounded output."""
+    tool = pqc_tool_path()
+    if tool is None:
+        raise ReleaseError(f"hybrid PQC signature requested but {PQC_SIGN_TOOL_ENV} is not configured")
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed executable, argument list, no shell
+            [tool, *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            check=False,
+            timeout=PQC_TOOL_TIMEOUT_SECONDS,
+        )
+    except OSError as error:
+        raise ReleaseError(f"hybrid PQC tool could not be executed: {error}") from error
+    except subprocess.TimeoutExpired as error:
+        raise ReleaseError("hybrid PQC tool timed out") from error
+    if completed.returncode != 0:
+        stderr = completed.stderr.decode("utf-8", "replace").strip()[:500]
+        raise ReleaseError(f"hybrid PQC tool failed (exit {completed.returncode}): {stderr}")
+    return completed.stdout
+
+
+def _pqc_write_temp(directory: Path, name: str, data: bytes) -> str:
+    path = directory / name
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+    return str(path)
+
+
+def pqc_sign_envelope(payload: bytes, domain: str) -> dict[str, object]:
+    """Sign payload with the offline hybrid tool and return the JSON wrapper."""
+    if pqc_hybrid_required_but_unconfigured():
+        raise ReleaseError("hybrid PQC signing needs both the ML-DSA-87 seed and the SLH-DSA key")
+    if not pqc_hybrid_sign_configured():
+        raise ReleaseError("hybrid PQC signing requested but the offline key pair is not configured")
+    wrapper: dict[str, object]
+    with tempfile.TemporaryDirectory(prefix="vgt-pqc-sign-") as raw_directory:
+        directory = Path(raw_directory)
+        payload_path = _pqc_write_temp(directory, "payload.bin", payload)
+        envelope_path = str(directory / "envelope.json")
+        _pqc_run_tool(
+            [
+                "sign",
+                "--domain", domain,
+                "--in", payload_path,
+                "--out", envelope_path,
+                "--ml-key", os.environ[PQC_MLDSA_SEED_ENV].strip(),
+                "--slh-key", os.environ[PQC_SLH_KEY_ENV].strip(),
+            ]
+        )
+        file = Path(envelope_path)
+        raw = file.read_bytes()
+        os.unlink(envelope_path)
+        wrapper = load_json_bytes(raw, "hybrid PQC envelope")
+    if not isinstance(wrapper, dict) or wrapper.get("schema") != PQC_ENVELOPE_SCHEMA:
+        raise ReleaseError("hybrid PQC tool returned an unexpected envelope schema")
+    if not isinstance(wrapper.get("envelope_base64"), str) or not wrapper["envelope_base64"]:
+        raise ReleaseError("hybrid PQC tool returned an empty envelope")
+    return wrapper
+
+
+def pqc_verify_envelope(payload: bytes, wrapper: Mapping[str, object], domain: str) -> None:
+    """Verify one hybrid envelope with the offline tool and the pinned registry."""
+    if wrapper.get("schema") != PQC_ENVELOPE_SCHEMA:
+        raise ReleaseError("hybrid PQC envelope schema mismatch")
+    registry = os.environ.get(PQC_ROOT_KEYS_ENV, "").strip()
+    if not registry:
+        raise ReleaseError(f"hybrid PQC verification needs the pinned registry in {PQC_ROOT_KEYS_ENV}")
+    if not os.path.isabs(registry):
+        raise ReleaseError(f"{PQC_ROOT_KEYS_ENV} must be an absolute path")
+    with tempfile.TemporaryDirectory(prefix="vgt-pqc-verify-") as raw_directory:
+        directory = Path(raw_directory)
+        payload_path = _pqc_write_temp(directory, "payload.bin", payload)
+        envelope_path = _pqc_write_temp(
+            directory, "envelope.json", json.dumps(dict(wrapper), indent=2).encode("utf-8")
+        )
+        _pqc_run_tool(
+            [
+                "verify",
+                "--domain", domain,
+                "--in", payload_path,
+                "--envelope", envelope_path,
+                "--keys", registry,
+            ]
+        )
 
 DEFAULT_EPOCH = 1785110400  # 2026-07-25T00:00:00Z, matches existing packers
 MAX_ARTIFACT_BYTES = 1 << 30
@@ -492,7 +636,7 @@ def canonical_go_envelope(envelope: Mapping[str, object]) -> bytes:
     """Reproduce Go ``json.Marshal(ReleaseManifestEnvelope)`` byte-for-byte."""
     if set(envelope.keys()) != {"schema", "product", "version", "channel", "created_at", "toolchains", "artifacts"}:
         raise ReleaseError("release manifest envelope has unexpected fields")
-    if envelope["schema"] != GO_MANIFEST_SCHEMA:
+    if envelope["schema"] not in (GO_MANIFEST_SCHEMA, GO_MANIFEST_SCHEMA_V2):
         raise ReleaseError("unsupported release manifest schema")
     if envelope["product"] != PRODUCT:
         raise ReleaseError("release manifest product mismatch")
@@ -582,13 +726,29 @@ def build_go_envelope(
 
 
 def sign_go_manifest(envelope: Mapping[str, object], key: ReleaseKey) -> bytes:
-    payload = canonical_go_envelope(envelope)
+    """Sign the release manifest (legacy Ed25519 plus optional hybrid PQC).
+
+    When the offline ML-DSA-87 seed and SLH-DSA key are configured the envelope
+    schema becomes v2 and the hybrid envelope is produced by the offline Go tool
+    over the exact canonical payload; the legacy Ed25519 signature is kept for the
+    dual-verify window. Without those keys the output stays byte-identical to the
+    legacy v1 manifest.
+    """
+    if pqc_hybrid_required_but_unconfigured():
+        raise ReleaseError("hybrid PQC signing needs both the ML-DSA-87 seed and the SLH-DSA key")
+    hybrid = pqc_hybrid_sign_configured()
+    working: dict[str, object] = dict(envelope)
+    if hybrid:
+        working["schema"] = GO_MANIFEST_SCHEMA_V2
+    payload = canonical_go_envelope(working)
     signature = ed25519_sign(key.seed, RELEASE_MANIFEST_DOMAIN + payload)
-    document = {
-        "envelope": envelope,
+    document: dict[str, object] = {
+        "envelope": working,
         "signer": key.signer_id,
         "signature": base64url_encode(signature),
     }
+    if hybrid:
+        document["pqc"] = pqc_sign_envelope(payload, PQC_RELEASE_MANIFEST_DOMAIN)
     return (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
@@ -608,23 +768,42 @@ def verify_go_manifest(
     required_artifacts: Iterable[str] = ("gedefense-control", "gedefense-core", "gedefense-ebpf", "sbom.spdx.json", "build-provenance.json"),
 ) -> VerifiedGoManifest:
     document = load_json_bytes(document_bytes, "release manifest")
-    if not isinstance(document, dict) or set(document.keys()) != {"envelope", "signer", "signature"}:
+    allowed_fields = {"envelope", "signer", "signature"}
+    if isinstance(document, dict) and "pqc" in document:
+        allowed_fields.add("pqc")
+    if not isinstance(document, dict) or set(document.keys()) != allowed_fields:
         raise ReleaseError("release manifest top-level fields are invalid")
     envelope = document["envelope"]
     signer = document["signer"]
     signature_text = document["signature"]
     if not isinstance(envelope, dict) or not isinstance(signer, str) or not isinstance(signature_text, str):
         raise ReleaseError("release manifest field types are invalid")
+    hybrid = "pqc" in document
+    if envelope.get("schema") == GO_MANIFEST_SCHEMA_V2 and not hybrid:
+        raise ReleaseError("V2 release manifest has no hybrid PQC envelope")
+    # The hybrid envelope is verified first: a present envelope is either valid or
+    # the manifest is refused; it is never downgraded to Ed25519.
+    if hybrid:
+        wrapper = document["pqc"]
+        if not isinstance(wrapper, dict):
+            raise ReleaseError("release manifest hybrid PQC envelope is invalid")
+        pqc_verify_envelope(canonical_go_envelope(envelope), wrapper, PQC_RELEASE_MANIFEST_DOMAIN)
+
     expected_signer = "ed25519:" + public_key[:8].hex()
-    if signer != expected_signer:
-        raise ReleaseError("release manifest signer fingerprint mismatch")
-    try:
-        signature = base64url_decode(signature_text)
-    except (ValueError, base64.binascii.Error) as error:  # type: ignore[attr-defined]
-        raise ReleaseError(f"release manifest signature is not valid base64url: {error}") from error
     payload = canonical_go_envelope(envelope)
-    if not ed25519_verify(public_key, RELEASE_MANIFEST_DOMAIN + payload, signature):
-        raise ReleaseError("release manifest Ed25519 signature verification failed")
+    # Legacy Ed25519: verified only while the dual-verify window is open. A hybrid
+    # V2 manifest stays verifiable after the window closes; a V1 manifest does not.
+    if pqc_legacy_window_open():
+        if signer != expected_signer:
+            raise ReleaseError("release manifest signer fingerprint mismatch")
+        try:
+            signature = base64url_decode(signature_text)
+        except (ValueError, base64.binascii.Error) as error:  # type: ignore[attr-defined]
+            raise ReleaseError(f"release manifest signature is not valid base64url: {error}") from error
+        if not ed25519_verify(public_key, RELEASE_MANIFEST_DOMAIN + payload, signature):
+            raise ReleaseError("release manifest Ed25519 signature verification failed")
+    elif not hybrid:
+        raise ReleaseError(f"legacy Ed25519 release manifest rejected: {PQC_LEGACY_VERIFY_ENV} is closed")
     if envelope["version"] != expected_version:
         raise ReleaseError(f"release manifest version mismatch: {envelope['version']} != {expected_version}")
     if expected_toolchains is not None:

@@ -30,9 +30,9 @@
 //! changes kill-eligibility.
 
 mod attach;
+mod drain;
 mod policy;
 mod ttl;
-mod drain;
 
 use self::policy::*;
 use crate::btf_offsets::{self, ExecInodeOffsets};
@@ -45,11 +45,11 @@ use gedefense_common::{
     decode_exec_inode_event, exec_inode_flags_valid, exec_inode_key, ExecInodeEvent,
     EXEC_INODE_ALLOW_CRED_READ, EXEC_INODE_ALLOW_RANSOM_FULL, EXEC_INODE_ALLOW_RANSOM_POOL_META,
     EXEC_INODE_MAX_TTL_LOCKS, EXEC_INODE_MAX_TTL_SECONDS, EXEC_INODE_MIN_TTL_SECONDS,
+    EXEC_INODE_OFFSETS_ABI, EXEC_INODE_OFFSETS_MAGIC, EXEC_INODE_OFFSETS_TABLE_LEN,
     EXEC_INODE_OFF_ABI, EXEC_INODE_OFF_FILE_F_INODE, EXEC_INODE_OFF_INODE_I_INO,
     EXEC_INODE_OFF_INODE_I_SB, EXEC_INODE_OFF_MAGIC, EXEC_INODE_OFF_MM_EXE_FILE,
     EXEC_INODE_OFF_MM_SIZE, EXEC_INODE_OFF_SUPER_S_DEV, EXEC_INODE_OFF_TASK_MM,
-    EXEC_INODE_OFF_TASK_SIZE, EXEC_INODE_OFFSETS_ABI, EXEC_INODE_OFFSETS_MAGIC,
-    EXEC_INODE_OFFSETS_TABLE_LEN, EXEC_INODE_STATE_ABI, EXEC_INODE_STATE_ABI_SHIFT,
+    EXEC_INODE_OFF_TASK_SIZE, EXEC_INODE_STATE_ABI, EXEC_INODE_STATE_ABI_SHIFT,
     EXEC_INODE_STATE_ARMED_SHIFT, EXEC_INODE_STATE_MAGIC, EXEC_INODE_STATE_MAGIC_SHIFT,
 };
 use std::{
@@ -150,14 +150,11 @@ const AUTH_EXEC_PATHS: &[&str] = &[
     "/usr/bin/gedefense-control",
 ];
 /// System binaries with the full ransom exemption (never credential readers).
+/// v6.3.2 AP 1: the Debian/Ubuntu maintenance programs moved to
+/// [`MAINTENANCE_RENAME_PATHS`] so their entropy signal stays live.
 const SYSTEM_RANSOM_PATHS: &[&str] = &[
     "/usr/bin/systemctl",
-    "/usr/bin/apt",
-    "/usr/bin/apt-get",
-    "/usr/bin/dpkg",
     "/usr/bin/dpkg-deb",
-    "/usr/bin/apt-helper",
-    "/usr/lib/apt/apt-helper",
     "/usr/lib/apt/methods/http",
     "/usr/lib/apt/methods/store",
     "/usr/lib/apt/methods/rred",
@@ -206,6 +203,57 @@ const SYSTEM_RANSOM_PATHS: &[&str] = &[
     "/usr/local/go/pkg/tool/linux_amd64/link",
     "/usr/local/go/pkg/tool/linux_amd64/cgo",
     "/usr/local/go/pkg/tool/linux_amd64/asm",
+    // v6.3.2 AP 1 (FIND-NEW-02): system mail binaries. Dovecot's `mail_crypt`
+    // plugin legitimately writes high-entropy ciphertext (prime256v1) and
+    // performs Maildir renames during startup and IMAP/LMTP/POP3 delivery; a
+    // comm-only fallback would repeatedly kill the mail stack. These are exact
+    // root-owned packaged ELF paths, resolved to (s_dev, i_ino); missing paths
+    // are skipped and counted, never guessed by a glob.
+    "/usr/sbin/dovecot",
+    "/usr/lib/dovecot/imap",
+    "/usr/lib/dovecot/lmtp",
+    "/usr/lib/dovecot/pop3",
+    "/usr/lib/dovecot/anvil",
+    "/usr/lib/dovecot/config",
+];
+/// Standard Debian/Ubuntu maintenance programs: skip the metadata
+/// (rename/unlink) signal only, exactly like [`POOL_SERVICE_PATHS`]; the
+/// entropy-burst signal stays live for every path here (v6.3.2 AP 1). The
+/// list mirrors `ransom::MAINTENANCE_RENAME_COMMS`; a missing path is skipped
+/// and counted, never guessed by a glob.
+const MAINTENANCE_RENAME_PATHS: &[&str] = &[
+    "/usr/bin/apt",
+    "/usr/bin/apt-get",
+    "/usr/bin/apt-helper",
+    "/usr/lib/apt/apt-helper",
+    "/usr/bin/apt.systemd.daily",
+    "/usr/lib/apt/apt.systemd.daily",
+    "/usr/bin/unattended-upgrade",
+    "/usr/bin/dpkg",
+    "/usr/bin/dpkg-trigger",
+    "/usr/bin/dpkg-divert",
+    "/usr/bin/dpkg-statoverride",
+    "/usr/bin/dpkg-preconfigure",
+    "/usr/bin/mandb",
+    "/usr/sbin/mandb",
+    "/usr/sbin/logrotate",
+    "/usr/bin/logrotate",
+    "/usr/lib/rsyslog/rsyslog-rotate",
+    "/usr/sbin/rsyslog-rotate",
+    "/usr/sbin/ldconfig",
+    "/usr/sbin/ldconfig.real",
+    "/usr/bin/update-alternatives",
+    "/usr/sbin/update-alternatives",
+    "/usr/sbin/depmod",
+    "/usr/bin/depmod",
+    "/usr/sbin/update-initramfs",
+    "/usr/bin/update-initramfs",
+    "/usr/sbin/mkinitramfs",
+    "/usr/bin/mkinitramfs",
+    "/usr/bin/systemd-hwdb",
+    "/usr/lib/systemd/systemd-hwdb",
+    "/usr/bin/fc-cache",
+    "/usr/bin/glib-compile-schemas",
 ];
 /// Pooled web/DB service workers: skip the metadata (rename/unlink) signal only;
 /// the entropy signal stays live. Exact known packager paths; a missing path is
@@ -300,7 +348,9 @@ fn resolve_executable_identity(path: &Path) -> Result<(u32, u64), BoxError> {
     let path_c = CString::new(path.as_os_str().as_bytes())
         .map_err(|_| -> BoxError { "exec-inode path contains a NUL byte".into() })?;
     let how = OpenHow {
-        flags: u64::from((libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK) as u32),
+        flags: u64::from(
+            (libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK) as u32,
+        ),
         mode: 0,
         resolve: RESOLVE_NO_SYMLINKS | RESOLVE_NO_MAGICLINKS,
     };
@@ -322,7 +372,10 @@ fn resolve_executable_identity(path: &Path) -> Result<(u32, u64), BoxError> {
         let error = std::io::Error::last_os_error();
         // F-HOTFIX-4: some systemd sandboxes return ENOSYS/EINVAL for openat2.
         // The component-wise O_NOFOLLOW walk refuses a symlink at every step.
-        if matches!(error.raw_os_error(), Some(libc::ENOSYS) | Some(libc::EINVAL)) {
+        if matches!(
+            error.raw_os_error(),
+            Some(libc::ENOSYS) | Some(libc::EINVAL)
+        ) {
             crate::open_componentwise(path, libc::O_RDONLY | libc::O_NONBLOCK)?
         } else {
             return Err(format!("exec-inode open {path:?} failed: {error}").into());
@@ -348,3 +401,35 @@ fn resolve_executable_identity(path: &Path) -> Result<(u32, u64), BoxError> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod ap1_mail_tests {
+    use super::SYSTEM_RANSOM_PATHS;
+
+    #[test]
+    fn dovecot_binaries_are_full_ransom_exempt() {
+        for path in [
+            "/usr/sbin/dovecot",
+            "/usr/lib/dovecot/imap",
+            "/usr/lib/dovecot/lmtp",
+            "/usr/lib/dovecot/pop3",
+            "/usr/lib/dovecot/anvil",
+            "/usr/lib/dovecot/config",
+        ] {
+            assert!(
+                SYSTEM_RANSOM_PATHS.contains(&path),
+                "missing FULL ransom path {path}"
+            );
+        }
+        for path in [
+            "/usr/lib/dovecot/auth",
+            "/usr/lib/dovecot/log",
+            "/usr/lib/dovecot/*",
+        ] {
+            assert!(
+                !SYSTEM_RANSOM_PATHS.contains(&path),
+                "unexpected generic path {path}"
+            );
+        }
+    }
+}

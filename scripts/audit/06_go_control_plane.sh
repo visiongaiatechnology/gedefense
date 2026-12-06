@@ -94,9 +94,14 @@ for command in (
 ):
     need('rust-core', core, command)
 need('rust-core', core, '[command, ..] if command.starts_with("LOCKDOWN_") => {')
-need('rust-core', core, 'ebpf.take_map("LOCKDOWN_STATE").ok_or("LOCKDOWN_STATE missing")?')
-need('rust-core', core, 'ebpf.take_map("LOCKDOWN_DROPS").ok_or("LOCKDOWN_DROPS missing")?')
-need('rust-core', core, 'ebpf.take_map("LOCKDOWN_WITNESS_PASSES").ok_or("LOCKDOWN_WITNESS_PASSES missing")?')
+# v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: rustfmt reflowed the
+# three map takes; take and missing-map error stay pinned per map.
+need_match('rust-core', core, 'lockdown state map is taken from the object',
+           r'ebpf\.take_map\("LOCKDOWN_STATE"\)\s*\.ok_or\("LOCKDOWN_STATE missing"\)\?')
+need_match('rust-core', core, 'lockdown drop counter map is taken from the object',
+           r'ebpf\.take_map\("LOCKDOWN_DROPS"\)\s*\.ok_or\("LOCKDOWN_DROPS missing"\)\?')
+need_match('rust-core', core, 'lockdown witness counter map is taken from the object',
+           r'ebpf\.take_map\("LOCKDOWN_WITNESS_PASSES"\)\s*\.ok_or\("LOCKDOWN_WITNESS_PASSES missing"\)\?')
 need('rust-core', core, 'let lockdown_state_path = arg("lockdown-state", lockdown::DEFAULT_STATE_FILE);')
 for anchor in (
     'pub(crate) const VERSION: &str = "lockdown-v1";',
@@ -276,6 +281,7 @@ for directive in (
     'ReadWritePaths=-/sys/bus/usb -/sys/bus/thunderbolt/devices -/sys/devices',
     'ReadWritePaths=-/proc/sys/kernel/kexec_load_disabled -/proc/sys/kernel/sysrq -/proc/sys/kernel/modules_disabled',
     'ReadWritePaths=/var/lib/vgt/gedefense',
+    'LimitNOFILE=65536',
     'CapabilityBoundingSet=CAP_BPF CAP_NET_ADMIN CAP_PERFMON CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_KILL',
     'AmbientCapabilities=CAP_BPF CAP_NET_ADMIN CAP_PERFMON CAP_SYS_ADMIN CAP_SYS_RESOURCE CAP_KILL',
     'RestrictAddressFamilies=AF_UNIX AF_NETLINK',

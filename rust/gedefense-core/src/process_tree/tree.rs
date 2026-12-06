@@ -44,7 +44,9 @@ pub(crate) fn parse_proc_stat(pid: i32, stat: &str) -> Option<ProcEntry> {
     let comm = stat.get(open + 1..close)?;
     if comm.is_empty()
         || comm.len() > 64
-        || comm.bytes().any(|byte| byte == 0 || byte.is_ascii_control())
+        || comm
+            .bytes()
+            .any(|byte| byte == 0 || byte.is_ascii_control())
     {
         return None;
     }
@@ -87,17 +89,13 @@ pub(crate) fn proc_start_ticks(pid: i32) -> Result<u64, BoxError> {
 /// tool). The M2.2 freeze broker uses it to keep `apt`/`dpkg`/`tar`/build
 /// child-task bursts from being frozen, even though the child task itself does
 /// not carry the parent's `comm`.
-pub(crate) fn group_has_trusted_comm(
-    pgid: i32,
-    table: &[ProcEntry],
-    trusted: &[&str],
-) -> bool {
+pub(crate) fn group_has_trusted_comm(pgid: i32, table: &[ProcEntry], trusted: &[&str]) -> bool {
     if pgid <= 1 {
         return true;
     }
-    table.iter().any(|entry| {
-        entry.pgrp == pgid && trusted.iter().any(|name| *name == entry.comm)
-    })
+    table
+        .iter()
+        .any(|entry| entry.pgrp == pgid && trusted.iter().any(|name| *name == entry.comm))
 }
 
 /// Pure predicate for immutable hosting-panel server trees (never webroots
@@ -105,6 +103,37 @@ pub(crate) fn group_has_trusted_comm(
 pub(crate) fn is_panel_server_exe_path(path: &Path) -> bool {
     let text = path.to_string_lossy();
     text.starts_with("/www/server/") || text.starts_with("/opt/plesk/")
+}
+
+/// v6.3.2 AP 1 (FIND-NEW-02): Dovecot/mail task names used **only** for
+/// process-tree isolation. This list never feeds the kernel/BTF comm map and is
+/// intentionally disjoint from `POOL_SERVICE_COMMS`/`MAINTENANCE_RENAME_COMMS`
+/// (a name in a ransom tier would change the entropy semantics); it exists so a
+/// triggered Dovecot worker is isolated as a pool worker instead of taking the
+/// master and every sibling connection down with it.
+pub(crate) const MAIL_SERVICE_COMMS: &[&str] = &[
+    "dovecot",
+    "imap",
+    "lmtp",
+    "pop3",
+    "anvil",
+    "managesieve",
+    "doveadm",
+];
+
+/// Pure predicate for packaged Dovecot/mail executables. The prefix list is
+/// closed: only the distribution-owned binary directories are accepted, never a
+/// mail spool or an operator path.
+pub(crate) fn is_mail_worker_exe_path(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    text.starts_with("/usr/lib/dovecot/")
+        || text.starts_with("/usr/libexec/dovecot/")
+        || text == "/usr/sbin/dovecot"
+}
+
+/// One comm is a mail-service task name (userspace tree isolation only).
+fn is_mail_service_comm(comm: &str) -> bool {
+    MAIL_SERVICE_COMMS.contains(&comm)
 }
 
 /// Verifies via `symlink_metadata` that every segment strictly below `root_prefix`
@@ -151,7 +180,9 @@ pub(crate) fn path_chain_immutable_under(
 /// trusted system root whose binary filename matches its `/proc/<pid>/stat`
 /// `comm` (mitigates `prctl(PR_SET_NAME)` spoofing bypass, LIN-H04).
 pub(crate) fn verified_trusted_comm_exe(pid: i32, comm: &str, trusted: &[&str]) -> bool {
-    if !trusted.iter().any(|name| *name == comm) {
+    let trusted_name = trusted.iter().any(|name| *name == comm);
+    let mail_name = is_mail_service_comm(comm);
+    if !trusted_name && !mail_name {
         return false;
     }
     let Ok(exe) = fs::read_link(format!("/proc/{pid}/exe")) else {
@@ -167,9 +198,15 @@ pub(crate) fn verified_trusted_comm_exe(pid: i32, comm: &str, trusted: &[&str]) 
         || text.starts_with("/lib/")
         || text.starts_with("/lib64/")
         || text.starts_with("/opt/vgt/gedefense/");
-    let trusted_panel = is_panel_server_exe_path(&exe)
+    let trusted_panel =
+        is_panel_server_exe_path(&exe) && path_chain_immutable_under(Path::new("/"), &exe, true);
+    // A mail task name is only trusted when the live executable itself sits in a
+    // root-owned, non-group/world-writable Dovecot directory: a spoofed comm via
+    // prctl(PR_SET_NAME) alone never matches.
+    let trusted_mail = mail_name
+        && is_mail_worker_exe_path(&exe)
         && path_chain_immutable_under(Path::new("/"), &exe, true);
-    if !trusted_prefix && !trusted_panel {
+    if !trusted_prefix && !trusted_panel && !trusted_mail {
         return false;
     }
     exe.file_name()
@@ -228,7 +265,9 @@ pub(crate) fn read_process_table() -> Result<Vec<ProcEntry>, BoxError> {
         let Ok(entry) = entry else { continue };
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        let Ok(pid) = name.parse::<i32>() else { continue };
+        let Ok(pid) = name.parse::<i32>() else {
+            continue;
+        };
         if pid <= 0 {
             continue;
         }
@@ -250,15 +289,23 @@ pub(crate) fn entry_is_service_pool_worker(root: &ProcEntry, table: &[ProcEntry]
     if root.pid <= 1 || root.pid == root.pgrp {
         return false;
     }
-    if crate::ransom::POOL_SERVICE_COMMS.contains(&root.comm.as_str()) {
+    if crate::ransom::POOL_SERVICE_COMMS.contains(&root.comm.as_str())
+        || is_mail_service_comm(&root.comm)
+    {
         return true;
     }
     table.iter().any(|entry| {
-        entry.pid == root.pgrp && crate::ransom::POOL_SERVICE_COMMS.contains(&entry.comm.as_str())
+        entry.pid == root.pgrp
+            && (crate::ransom::POOL_SERVICE_COMMS.contains(&entry.comm.as_str())
+                || is_mail_service_comm(&entry.comm))
     })
 }
 
 /// Live `/proc` service-pool worker check requiring `/proc/<pid>/exe` system-prefix corroboration.
+///
+/// v6.3.2 AP 1: verified Dovecot workers (`imap`/`lmtp`/`pop3`/`anvil`) count as
+/// pool workers so a triggered worker isolates only its descendants; the Dovecot
+/// master is a process-group leader and is never classified as a worker here.
 pub(crate) fn verified_entry_is_service_pool_worker(root: &ProcEntry, table: &[ProcEntry]) -> bool {
     if root.pid <= 1 || root.pid == root.pgrp {
         return false;
@@ -350,10 +397,17 @@ pub(crate) fn collect_tree(root_pid: i32, table: &[ProcEntry]) -> Result<Vec<Pro
 }
 
 /// Live-host variant requiring `/proc/<pid>/exe` corroboration before isolating a worker.
-pub(crate) fn collect_tree_live(root_pid: i32, table: &[ProcEntry]) -> Result<Vec<ProcEntry>, BoxError> {
+pub(crate) fn collect_tree_live(
+    root_pid: i32,
+    table: &[ProcEntry],
+) -> Result<Vec<ProcEntry>, BoxError> {
     let Some(root) = table.iter().find(|entry| entry.pid == root_pid) else {
         return Err("kill tree root is not present in the proc snapshot".into());
     };
     let isolate_worker_only = verified_entry_is_service_pool_worker(root, table);
     collect_tree_with_isolation(root, table, isolate_worker_only)
 }
+
+#[cfg(test)]
+#[path = "mail_tests.rs"]
+mod mail_tests;

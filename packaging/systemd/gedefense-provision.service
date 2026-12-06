@@ -38,7 +38,11 @@ MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
-ReadWritePaths=/etc/vgt /var/lib/vgt /run/gedefense-scan
+# AP 2: the provisioning contract also manages the scoped AIDE canary exclusion
+# (/etc/aide/aide.conf.d/99-vgt-gedefense-canaries, exactly one rule for
+# /var/lib/vgt/gedefense/canaries). The "-" prefix keeps hosts without AIDE
+# bootable: the entry is then ignored, the helper is a logged no-op.
+ReadWritePaths=/etc/vgt /var/lib/vgt /run/gedefense-scan -/etc/aide/aide.conf.d
 TimeoutStartSec=60s
 
 [Install]

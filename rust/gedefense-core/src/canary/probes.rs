@@ -102,16 +102,61 @@ impl CanaryBroker {
                 let mut file = existing;
                 let mut digest_now = Sha256::new();
                 let copied = std::io::copy(&mut file, &mut digest_now)?;
-                if copied > MAX_CANARY_CONTENT_BYTES as u64
-                    || digest_now.finalize().as_slice() != digest
-                {
+                if copied > MAX_CANARY_CONTENT_BYTES as u64 {
                     return Err("canary already exists with a different identity".into());
+                }
+                let digest_on_disk = digest_now.finalize();
+                if digest_on_disk.as_slice() != digest {
+                    // On upgrade (e.g. V1 -> V2 KDF/domain migration in 6.4.0), an existing
+                    // decoy on disk may already be registered and SHA-256-verified in
+                    // `.canary-manifest`. Rotate only when the on-disk file matches that
+                    // recovered manifest record; tampered/foreign files still fail closed.
+                    let matches_manifest = self
+                        .records
+                        .lock()
+                        .ok()
+                        .and_then(|records| {
+                            records.get(&path).map(|rec| {
+                                rec.recovered_from_manifest
+                                    && rec.canary_type == canary_type
+                                    && rec.mode == mode
+                                    && rec.sha256.as_slice() == digest_on_disk.as_slice()
+                            })
+                        })
+                        .unwrap_or(false);
+                    if !matches_manifest {
+                        return Err("canary already exists with a different identity".into());
+                    }
+                    let replace = unsafe {
+                        libc::renameat(
+                            parent.as_raw_fd(),
+                            staging_name.as_ptr(),
+                            parent.as_raw_fd(),
+                            base_name.as_ptr(),
+                        )
+                    };
+                    if replace != 0 {
+                        return Err(std::io::Error::last_os_error().into());
+                    }
+                    unsafe { libc::fsync(parent.as_raw_fd()) };
+                    self.remember_record(CanaryRecord {
+                        path: path.clone(),
+                        canary_type: canary_type.to_owned(),
+                        mode,
+                        sha256: digest,
+                        recovered_from_manifest: false,
+                    })?;
+                    if require_watch {
+                        self.wait_for_mark(&path)?;
+                    }
+                    return Ok("deployed".to_owned());
                 }
                 self.remember_record(CanaryRecord {
                     path: path.clone(),
                     canary_type: canary_type.to_owned(),
                     mode,
                     sha256: digest,
+                    recovered_from_manifest: false,
                 })?;
                 if require_watch {
                     self.wait_for_mark(&path)?;
@@ -124,6 +169,7 @@ impl CanaryBroker {
                 canary_type: canary_type.to_owned(),
                 mode,
                 sha256: digest,
+                recovered_from_manifest: false,
             })?;
             if require_watch {
                 self.wait_for_mark(&path)?;

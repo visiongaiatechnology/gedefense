@@ -6,7 +6,7 @@ package main
 //
 // The kernel guard observes `security_bpf_prog` (`lsm/bpf_prog`),
 // `syscalls/sys_enter_bpf` and (BTF/kallsyms-gated) `check_helper_call`; this
-// file frames and validates the VGT3 records. It is a strict transport: every
+// file frames and validates the VGT4 records. It is a strict transport: every
 // answer is parsed all-or-nothing with bounded counters, bounded payloads and a
 // closed action/program-type/helper-bit set, and a core that predates the family
 // answers "unknown command", which maps onto ErrBpfGuardUnavailable (a

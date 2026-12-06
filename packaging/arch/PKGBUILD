@@ -2,8 +2,8 @@
 # Maintainer: VisionGaia Technology
 
 pkgname=gedefense
-pkgver=6.3.1
-_release=6.3.1
+pkgver=6.4.0
+_release=6.4.0
 pkgrel=1
 pkgdesc='GeDefense Linux security platform: XDP, XDR, evidence and response plane'
 arch=('x86_64')
@@ -34,8 +34,13 @@ prepare() {
     packaging/systemd/gedefense-control.service \
     packaging/systemd/gedefense-cell-helper.service \
     packaging/systemd/gedefense-provision.service \
+    packaging/systemd/gedefense-updater.service \
+    packaging/systemd/gedefense-updater.path \
+    control/cmd/gedefense-updater/main.go \
+    docs/UPDATER.md \
     packaging/templates/parser-profiles.conf \
     packaging/scripts/gedefense-provision \
+    packaging/scripts/gedefense-aide-canary-exclusion \
     packaging/tests/install-smoke.sh; do
     [[ -f "${_source_root}/${required}" ]] || {
       printf 'Missing local GeDefense source: %s\n' "${required}" >&2
@@ -77,6 +82,16 @@ check() {
   # package must not ship a stack that claims parser cells without it.
   [[ -x "${_source_root}/dist/gedefense-cell-helper" ]] || {
     printf 'Missing dist/gedefense-cell-helper (POINT 2 cell helper)\n' >&2
+    return 1
+  }
+
+  # AP 6 B2: the privileged A/B offline updater worker is a release component.
+  [[ -x "${_source_root}/dist/gedefense-updater" ]] || {
+    printf 'Missing dist/gedefense-updater (AP 6 updater worker)\n' >&2
+    return 1
+  }
+  [[ "$("${_source_root}/dist/gedefense-updater" --version)" == "gedefense-updater ${_release}" ]] || {
+    printf 'Unexpected gedefense-updater --version output\n' >&2
     return 1
   }
 
@@ -147,6 +162,32 @@ package() {
   # First-boot provisioning contract (secrets, token, TLS identity, state dirs).
   install -Dm755 "${_source_root}/packaging/scripts/gedefense-provision" \
     "${pkgdir}/usr/libexec/gedefense/gedefense-provision"
+  # AP 2: scoped AIDE canary exclusion helper, executed by the provisioner. It
+  # writes exactly one AIDE include rule for /var/lib/vgt/gedefense/canaries and
+  # is a no-op on hosts without /etc/aide/aide.conf.d.
+  install -Dm755 "${_source_root}/packaging/scripts/gedefense-aide-canary-exclusion" \
+    "${pkgdir}/usr/libexec/gedefense/gedefense-aide-canary-exclusion"
+  # AP 6 B2: native A/B offline updater worker + path trigger. The worker is
+  # root-only and applies verified, staged *.vgtupdate jobs; releases/, current
+  # and previous are runtime layout owned by the updater, never package data.
+  install -Dm755 "${_source_root}/dist/gedefense-updater" \
+    "${pkgdir}/usr/libexec/gedefense/gedefense-updater"
+  install -Dm644 "${_source_root}/packaging/systemd/gedefense-updater.service" \
+    "${pkgdir}/usr/lib/systemd/system/gedefense-updater.service"
+  install -Dm644 "${_source_root}/packaging/systemd/gedefense-updater.path" \
+    "${pkgdir}/usr/lib/systemd/system/gedefense-updater.path"
+  install -Dm644 "${_source_root}/docs/UPDATER.md" \
+    "${pkgdir}/usr/share/gedefense/UPDATER.md"
+  # Staged/rejected offline update queues. The control plane runs as
+  # User=gedefense and writes into the watched queue, the worker runs as root;
+  # both queue directories are therefore root:gedefense 0770. incoming/ and
+  # updates-control/ are created at runtime by the control plane (0700) and are
+  # intentionally not package data. /opt/vgt/gedefense/releases and the
+  # current/previous symlinks remain runtime layout owned by the updater.
+  install -d -m 0750 -o root -g gedefense "${pkgdir}/var/lib/vgt/gedefense/updates"
+  install -d -m 0770 -o root -g gedefense \
+    "${pkgdir}/var/lib/vgt/gedefense/updates/staged" \
+    "${pkgdir}/var/lib/vgt/gedefense/updates/rejected"
   install -Dm644 \
     "${_source_root}/packaging/systemd/gedefense-provision.service" \
     "${pkgdir}/usr/lib/systemd/system/gedefense-provision.service"
@@ -192,4 +233,31 @@ package() {
     "${pkgdir}/usr/lib/tmpfiles.d/vgt-gedefense.conf"
   install -Dm644 "${_source_root}/packaging/sysusers/vgt-gedefense.conf" \
     "${pkgdir}/usr/lib/sysusers.d/vgt-gedefense.conf"
+}
+
+# AP 6 B2: package upgrade sequencing. Stop the updater path/service before the
+# new package files replace the worker/units, and re-enable the trigger after the
+# transaction. The release slot layout (releases/, current, previous) is never
+# touched by package scripts: it is runtime data owned by the updater.
+pre_upgrade() {
+  systemctl stop gedefense-updater.path 2>/dev/null || true
+  systemctl stop gedefense-updater.service 2>/dev/null || true
+}
+
+post_upgrade() {
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl enable gedefense-updater.path 2>/dev/null || true
+}
+
+# AP 2: package removal deletes only the runtime-created AIDE canary exclusion
+# (exact reviewed content required); foreign AIDE configuration, the AIDE
+# directory and hosts without AIDE are never touched. Failure never blocks the
+# uninstall. AP 6 additionally disables the updater trigger but NEVER removes
+# releases/, current, previous or staged operator data.
+pre_remove() {
+  systemctl disable gedefense-updater.path 2>/dev/null || true
+  systemctl stop gedefense-updater.service 2>/dev/null || true
+  if [[ -x /usr/libexec/gedefense/gedefense-aide-canary-exclusion ]]; then
+    /usr/libexec/gedefense/gedefense-aide-canary-exclusion --remove || true
+  fi
 }

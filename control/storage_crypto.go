@@ -18,11 +18,15 @@ import (
 	"strings"
 )
 
-const encryptedStorageSchema = "vgt-gedefense-aes256gcm-v1"
+// encryptedStorageSchema is the schema this build writes: v2, KMAC256 KDF. The
+// legacy v1 schema is read-only (see kdf_storage.go and openEnvelope).
+const encryptedStorageSchema = encryptedStorageSchemaV2
 
 type encryptedStorageEnvelope struct {
-	Schema     string `json:"schema"`
-	Cipher     string `json:"cipher"`
+	Schema string `json:"schema"`
+	Cipher string `json:"cipher"`
+	// KDF names the key-derivation function of the envelope (empty for v1).
+	KDF        string `json:"kdf,omitempty"`
 	Purpose    string `json:"purpose"`
 	Sequence   uint64 `json:"sequence,omitempty"`
 	AADHash    string `json:"aad_sha256"`
@@ -66,28 +70,18 @@ func NewStorageCipher(keyPath, nodeName string) (*StorageCipher, error) {
 	return &StorageCipher{rootKey: append([]byte(nil), raw...), nodeName: nodeName}, nil
 }
 
-func (c *StorageCipher) purposeKey(purpose string) ([]byte, error) {
-	if c == nil {
-		return nil, errors.New("storage cipher unavailable")
-	}
-	if purpose == "" || len(purpose) > 96 {
-		return nil, errors.New("invalid encryption purpose")
-	}
-	mac := hmac.New(sha256.New, c.rootKey)
-	mac.Write([]byte("VGT-GEDEFENSE-AES256GCM-KEY-V1\x00"))
-	mac.Write([]byte(c.nodeName))
-	mac.Write([]byte{0})
-	mac.Write([]byte(purpose))
-	return mac.Sum(nil), nil
-}
-
-func storageAAD(nodeName, purpose, path string, sequence uint64) []byte {
+// storageAAD binds an envelope to its schema, node, purpose, path and sequence.
+// The schema token is the one the document was written with, so a v1 document
+// keeps its exact historical AAD while v2 documents are bound to the v2 token.
+func storageAAD(schema, nodeName, purpose, path string, sequence uint64) []byte {
 	cleaned := filepath.Clean(path)
-	return []byte(fmt.Sprintf("%s\x00node=%s\x00purpose=%s\x00path=%s\x00sequence=%d", encryptedStorageSchema, nodeName, purpose, cleaned, sequence))
+	return []byte(fmt.Sprintf("%s\x00node=%s\x00purpose=%s\x00path=%s\x00sequence=%d", schema, nodeName, purpose, cleaned, sequence))
 }
 
 func (c *StorageCipher) Encrypt(path, purpose string, sequence uint64, plaintext []byte) ([]byte, error) {
-	key, err := c.purposeKey(purpose)
+	// New documents are always written with the KMAC256 KDF (v2). The legacy
+	// HMAC-SHA-256 derivation exists only for read-only decryption.
+	key, err := c.DeriveKeyV2(purpose)
 	if err != nil {
 		return nil, err
 	}
@@ -104,11 +98,12 @@ func (c *StorageCipher) Encrypt(path, purpose string, sequence uint64, plaintext
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return nil, err
 	}
-	aad := storageAAD(c.nodeName, purpose, path, sequence)
+	aad := storageAAD(encryptedStorageSchemaV2, c.nodeName, purpose, path, sequence)
 	sealed := gcm.Seal(nil, nonce, plaintext, aad)
 	digest := sha256.Sum256(aad)
 	envelope := encryptedStorageEnvelope{
-		Schema: encryptedStorageSchema, Cipher: "AES-256-GCM", Purpose: purpose, Sequence: sequence,
+		Schema: encryptedStorageSchemaV2, Cipher: "AES-256-GCM", KDF: storageKDFTokenV2,
+		Purpose: purpose, Sequence: sequence,
 		AADHash: hex.EncodeToString(digest[:]), Nonce: base64.RawURLEncoding.EncodeToString(nonce),
 		Ciphertext: base64.RawURLEncoding.EncodeToString(sealed),
 	}
@@ -117,6 +112,12 @@ func (c *StorageCipher) Encrypt(path, purpose string, sequence uint64, plaintext
 		return nil, err
 	}
 	return encoded, nil
+}
+
+// isEncryptedStorageSchema reports whether schema names an envelope this build
+// can read: the current v2 schema or the read-only v1 schema.
+func isEncryptedStorageSchema(schema string) bool {
+	return schema == encryptedStorageSchemaV2 || schema == encryptedStorageSchemaV1
 }
 
 // errStoragePlaintext is returned when a document is not an authenticated envelope although a
@@ -147,7 +148,7 @@ func (c *StorageCipher) Decrypt(path, purpose string, data []byte, expectedSeque
 	var probe struct {
 		Schema string `json:"schema"`
 	}
-	if err := json.Unmarshal(trimmed, &probe); err != nil || probe.Schema != encryptedStorageSchema {
+	if err := json.Unmarshal(trimmed, &probe); err != nil || !isEncryptedStorageSchema(probe.Schema) {
 		return nil, false, fmt.Errorf("%w: %s", errStoragePlaintext, path)
 	}
 	plaintext, err := c.openEnvelope(path, purpose, trimmed, expectedSequence)
@@ -175,7 +176,7 @@ func (c *StorageCipher) DecryptForMigration(path, purpose string, data []byte, e
 	var probe struct {
 		Schema string `json:"schema"`
 	}
-	if err := json.Unmarshal(trimmed, &probe); err != nil || probe.Schema != encryptedStorageSchema {
+	if err := json.Unmarshal(trimmed, &probe); err != nil || !isEncryptedStorageSchema(probe.Schema) {
 		// Explicit migration mode: hand the plaintext to the caller, which decides whether it
 		// is a valid legacy document and re-encrypts it.
 		return append([]byte(nil), data...), true, nil
@@ -194,8 +195,16 @@ func (c *StorageCipher) openEnvelope(path, purpose string, trimmed []byte, expec
 	if err != nil {
 		return nil, err
 	}
-	if envelope.Schema != encryptedStorageSchema || envelope.Cipher != "AES-256-GCM" || envelope.Purpose != purpose {
+	if !isEncryptedStorageSchema(envelope.Schema) || envelope.Cipher != "AES-256-GCM" || envelope.Purpose != purpose {
 		return nil, errors.New("encrypted envelope binding mismatch")
+	}
+	// The KDF token is part of the schema binding: v2 must name KMAC256, v1 must
+	// carry no token. A document that mixes them is a downgrade attempt.
+	if envelope.Schema == encryptedStorageSchemaV2 && envelope.KDF != storageKDFTokenV2 {
+		return nil, errors.New("encrypted envelope KDF binding mismatch")
+	}
+	if envelope.Schema == encryptedStorageSchemaV1 && envelope.KDF != "" {
+		return nil, errors.New("encrypted envelope KDF binding mismatch")
 	}
 	if expectedSequence != nil && envelope.Sequence != *expectedSequence {
 		return nil, errors.New("encrypted record sequence mismatch")
@@ -208,13 +217,22 @@ func (c *StorageCipher) openEnvelope(path, purpose string, trimmed []byte, expec
 	if err != nil {
 		return nil, errors.New("encrypted envelope ciphertext is malformed")
 	}
-	aad := storageAAD(c.nodeName, purpose, path, envelope.Sequence)
+	aad := storageAAD(envelope.Schema, c.nodeName, purpose, path, envelope.Sequence)
 	digest := sha256.Sum256(aad)
 	provided, err := hex.DecodeString(envelope.AADHash)
 	if err != nil || !hmac.Equal(provided, digest[:]) {
 		return nil, errors.New("encrypted envelope AAD binding mismatch")
 	}
-	key, err := c.purposeKey(purpose)
+	var key []byte
+	if envelope.Schema == encryptedStorageSchemaV1 {
+		// Read-only legacy path: refused fail-closed once the MAC window is closed.
+		if !macLegacyVerifyEnabled() {
+			return nil, ErrMACLegacyVerifyDisabled
+		}
+		key, err = c.LegacyPurposeKey(purpose)
+	} else {
+		key, err = c.DeriveKeyV2(purpose)
+	}
 	if err != nil {
 		return nil, err
 	}

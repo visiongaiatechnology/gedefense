@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"os"
 	"time"
@@ -133,13 +132,17 @@ func (b *PermitBroker) UpsertPermit(permit *PermitV1) error {
 		return errors.New("permit store is unavailable or corrupt")
 	}
 	if permit.Signature == "" {
-		if len(b.signKey) == ed25519.PrivateKeySize {
-			if err := SignPermitObject(permit, b.signKey); err != nil {
-				return err
-			}
-		} else {
+		// V6.4.0 AP 5: a broker with an ML-DSA-87 signer writes V2 permits; the
+		// legacy Ed25519 key remains a compatibility path for pre-migration
+		// bindings. Without any signing key the permit stays explicitly unsigned
+		// and therefore ANALYST_MODE-only.
+		if signErr := b.signPermitLocked(permit); signErr != nil {
+			return signErr
+		}
+		if permit.Signature == "" {
 			permit.Signature = permitSignatureAbsent
 			permit.Signer = ""
+			permit.SignatureScheme = 0
 			if permit.TrustLevel != permitTrustAnalyst {
 				permit.TrustLevel = permitTrustAnalyst
 				b.notePermitDropLocked("unsigned_demoted_to_analyst")

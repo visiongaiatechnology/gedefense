@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# VGT GeDefense 6.3.1 Universal Linux One-Click Installer
+# VGT GeDefense 6.4.0 Universal Linux One-Click Installer
 set -Eeuo pipefail
 umask 0077
 
-readonly SETUP_VERSION="6.3.1"
-readonly PRODUCT_VERSION="6.3.1"
+readonly SETUP_VERSION="6.4.0"
+readonly PRODUCT_VERSION="6.4.0"
 readonly PAYLOAD_SHA256="__PAYLOAD_SHA256__"
 readonly CONTROL_SHA256="__CONTROL_SHA256__"
 readonly ACCESS_SHA256="__ACCESS_SHA256__"
@@ -72,6 +72,16 @@ readonly L7_TMPFILES_CONFIG="/etc/tmpfiles.d/vgt-gedefense-l7.conf"
 readonly PUBLIC_PORT_DEFAULT="9843"
 readonly BACKEND_PORT="9844"
 readonly LOG_FILE="/var/log/vgt-gedefense-install.log"
+# AP 2 (v6.4.0): scoped AIDE canary exclusion. dailyaidecheck.service reads the
+# Nemesis canary decoys and is then (correctly) frozen by
+# CANARY_SUSPICIOUS_SYSTEM_ACCESS/FREEZE_EXECUTION; the managed rule excludes
+# only /var/lib/vgt/gedefense/canaries from the AIDE scan. The access protection
+# itself stays unchanged. The helper is installed for later repair/removal.
+readonly AIDE_CANARY_HELPER="/usr/libexec/gedefense/gedefense-aide-canary-exclusion"
+# AP 6 B2: privileged A/B offline updater worker (systemd oneshot triggered by
+# the staged *.vgtupdate queue; applies verified bundles and rolls back when the
+# post-swap health gate fails).
+readonly UPDATER_BIN="/usr/libexec/gedefense/gedefense-updater"
 readonly SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
 # Rendered by scripts/render-installer-header.py; unfilled placeholders fail closed.
 readonly RELEASE_PUBKEY_HEX="__RELEASE_PUBKEY_HEX__"
@@ -436,7 +446,10 @@ install_build_dependencies(){
 }
 
 extract_and_verify_payload(){
-  WORK=$(mktemp -d /var/tmp/vgt-gedefense-beta2.XXXXXX)
+  # AP-1 titan_exec pins stay attached in the kernel across core stops and deny
+  # direct execution from /tmp, /var/tmp, and /dev/shm; stage inside /opt/vgt.
+  install -d -o root -g root -m 0755 /opt /opt/vgt
+  WORK=$(mktemp -d /opt/vgt/.install-work.XXXXXX)
   chmod 0700 "$WORK"
   local line archive actual
   line=$(awk '/^__VGT_PAYLOAD_BELOW__$/{print NR+1; exit}' "$SELF")
@@ -492,6 +505,8 @@ PY
   else
     [[ -f "$PAYLOAD/rust/gedefense-cell-helper/Cargo.toml" ]] || fail "Quell-Payload enthält das Parser-Cell-Helper-Crate nicht."
   fi
+  [[ -f "$PAYLOAD/bin/gedefense-updater" && ! -L "$PAYLOAD/bin/gedefense-updater" ]] || fail "A/B-Updater-Worker fehlt im Payload."
+  [[ -f "$PAYLOAD/systemd/gedefense-updater.service" && -f "$PAYLOAD/systemd/gedefense-updater.path" ]] || fail "A/B-Updater-Units fehlen im Payload."
   verify_release_payload
 }
 
@@ -508,11 +523,20 @@ validate_payload_binaries(){
   fi
   [[ $("$PAYLOAD/bin/gedefense-control" --version) == "$PRODUCT_VERSION" ]] || fail "Control-Version ist falsch."
   [[ $("$PAYLOAD/bin/gedefense-access" --version) == "${PRODUCT_VERSION}-access" ]] || fail "Gateway-Version ist falsch."
+  chmod 0755 "$PAYLOAD/bin/gedefense-updater"
+  [[ $("$PAYLOAD/bin/gedefense-updater" --version) == "gedefense-updater ${PRODUCT_VERSION}" ]] || fail "Updater-Worker-Version ist falsch."
 }
 
 detect_interface(){
-  local iface
-  iface=$(ip -4 route show default 2>/dev/null | awk 'NR==1{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}')
+  local iface existing_iface
+  iface=${GEDEFENSE_INTERFACE:-}
+  if [[ -z $iface && -r $CONFIG_FILE ]]; then
+    existing_iface=$(awk -F= '/^[[:space:]]*interface[[:space:]]*=/{gsub(/["[:space:]]/,"",$2);print $2;exit}' "$CONFIG_FILE" || true)
+    if [[ -n $existing_iface && $existing_iface != "auto" && $existing_iface != "lo" && -d /sys/class/net/$existing_iface ]]; then
+      iface=$existing_iface
+    fi
+  fi
+  [[ -n $iface ]] || iface=$(ip -4 route show default 2>/dev/null | awk 'NR==1{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}')
   [[ -n $iface ]] || iface=$(find /sys/class/net -mindepth 1 -maxdepth 1 -printf '%f\n' | grep -v '^lo$' | head -n1 || true)
   [[ -n $iface && -d /sys/class/net/$iface ]] || fail "Aktives Netzwerkinterface konnte nicht erkannt werden."
   INTERFACE=$iface
@@ -965,12 +989,52 @@ write_config_and_baseline(){
   python3 - "$PAYLOAD/templates/gedefense.toml" "$CONFIG_FILE" "$INTERFACE" "$MANAGEMENT_ALLOWLIST" "$(hostname -s)" <<'PY'
 import pathlib, re, sys
 template,out,iface,allowlist,hostname=sys.argv[1:]
+prev_path=pathlib.Path(out)
+prev_vals={}
+if prev_path.is_file() and not prev_path.is_symlink():
+    sec=""
+    preserve={
+        ("l7","mode"),("l7","inline_enabled"),("l7","inline_upstream"),("l7","inline_max_response_bytes"),
+        ("kinetic","syn_threshold"),("kinetic","ban_ttl_seconds"),
+        ("feeds","trusted_signing_keys"),("feeds","local_signing"),("feeds","signing_key_file"),
+    }
+    for raw in prev_path.read_text(errors="replace").splitlines():
+        s=raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        if s.startswith("[") and s.endswith("]"):
+            sec=s[1:-1].strip()
+            continue
+        m=re.match(r'^([A-Za-z0-9_]+)\s*=\s*(.+)$', s)
+        if m and (sec,m.group(1)) in preserve:
+            prev_vals[(sec,m.group(1))]=raw
 text=pathlib.Path(template).read_text()
 name='VGT-Beta-'+re.sub(r'[^A-Za-z0-9_.-]','-',hostname)[:48]
 text=text.replace('name = "VGT-Beta-Node"', f'name = "{name}"')
 text=text.replace('interface = "auto"', f'interface = "{iface}"')
 text=text.replace('listen = "127.0.0.1:9843"', 'listen = "127.0.0.1:9844"')
 text=text.replace('allowlist = ""', f'allowlist = "{allowlist}"')
+if prev_vals:
+    lines=text.splitlines()
+    out_lines=[]
+    sec=""
+    applied=set()
+    for line in lines:
+        s=line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            if ("kinetic","syn_threshold") in prev_vals and sec=="kinetic" and ("kinetic","syn_threshold") not in applied:
+                out_lines.append(prev_vals[("kinetic","syn_threshold")])
+                applied.add(("kinetic","syn_threshold"))
+            sec=s[1:-1].strip()
+            out_lines.append(line)
+            continue
+        m=re.match(r'^([A-Za-z0-9_]+)\s*=\s*.+$', s)
+        if m and (sec,m.group(1)) in prev_vals:
+            out_lines.append(prev_vals[(sec,m.group(1))])
+            applied.add((sec,m.group(1)))
+        else:
+            out_lines.append(line)
+    text="\n".join(out_lines)+"\n"
 pathlib.Path(out).write_text(text)
 PY
   chown root:gedefense "$CONFIG_FILE"; chmod 0640 "$CONFIG_FILE"
@@ -1018,9 +1082,14 @@ stage_release(){
   fi
   install -o root -g root -m 0644 "$PAYLOAD/integration/nginx/gedefense-l7.conf.example" "$staging/share/integration/nginx/gedefense-l7.conf.example"
   install -o root -g root -m 0644 "$PAYLOAD/integration/nginx/README.md" "$staging/share/integration/nginx/README.md"
+  # Track B 6.4.0: the updater slot contract publishes the release version in
+  # the release root (<release>/VERSION). share/VERSION remains for the existing
+  # resolve_installed_version compatibility; both files are covered by
+  # share/SHA256SUMS (written below, after both VERSION files exist).
+  printf '%s\n' "$PRODUCT_VERSION" > "$staging/VERSION"
   printf '%s\n' "$PRODUCT_VERSION" > "$staging/share/VERSION"
   (cd "$staging" && find . -type f -print0 | sort -z | xargs -0 sha256sum > share/SHA256SUMS)
-  chmod 0644 "$staging/share/VERSION" "$staging/share/SHA256SUMS"
+  chmod 0644 "$staging/VERSION" "$staging/share/VERSION" "$staging/share/SHA256SUMS"
   find "$staging" -type d -exec chmod 0755 {} +
 
   if [[ -e $RELEASE || -L $RELEASE ]]; then
@@ -1164,6 +1233,20 @@ install_units(){
   if grep -q '@RELEASE@' "/etc/systemd/system/${CELL_HELPER_UNIT}"; then
     fail "Parser-Cell-Helper-Unit enthält einen unaufgelösten @RELEASE@-Platzhalter."
   fi
+  # AP 6 B2: native A/B offline updater worker + path trigger. The worker is
+  # installed root-only; releases/, current and previous are runtime layout and
+  # are never modified here beyond the normal activation swap above.
+  install -d -o root -g root -m 0755 /usr/libexec/gedefense
+  install -o root -g root -m 0755 "$PAYLOAD/bin/gedefense-updater" "$UPDATER_BIN"
+  [[ $("$UPDATER_BIN" --version) == "gedefense-updater ${PRODUCT_VERSION}" ]] || fail "Updater-Worker-Version ist falsch."
+  install -o root -g root -m 0644 "$PAYLOAD/systemd/gedefense-updater.service" /etc/systemd/system/gedefense-updater.service
+  install -o root -g root -m 0644 "$PAYLOAD/systemd/gedefense-updater.path" /etc/systemd/system/gedefense-updater.path
+  install -d -o root -g gedefense -m 0750 "$STATE/updates"
+  install -d -o root -g gedefense -m 0770 "$STATE/updates/staged" "$STATE/updates/rejected"
+  if [[ -f "$PAYLOAD/share/UPDATER.md" && ! -L "$PAYLOAD/share/UPDATER.md" ]]; then
+    install -d -o root -g root -m 0755 /usr/share/gedefense
+    install -o root -g root -m 0644 "$PAYLOAD/share/UPDATER.md" /usr/share/gedefense/UPDATER.md
+  fi
   install -o root -g root -m 0644 "$PAYLOAD/tmpfiles/vgt-gedefense-l7.conf" "$L7_TMPFILES_CONFIG"
   systemd-tmpfiles --create "$L7_TMPFILES_CONFIG"
   [[ $(stat -c '%U:%G:%a' "$L7_RUNTIME_DIR") == 'gedefense:gedefense-l7:750' ]] || fail "L7-Runtime-Provisionierung ist inkonsistent."
@@ -1212,6 +1295,8 @@ verify_units(){
     "/etc/systemd/system/${CAPTURE_HELPER_UNIT}" \
     /etc/systemd/system/gedefense-control.service \
     /etc/systemd/system/gedefense-access.service \
+    /etc/systemd/system/gedefense-updater.service \
+    /etc/systemd/system/gedefense-updater.path \
     "/etc/systemd/system/${CELL_HELPER_UNIT}" >>"$LOG_FILE" 2>&1
 }
 
@@ -1313,15 +1398,18 @@ print("\t".join([
   # 4. Keep FIM/Titan baseline aligned with the newly upgraded release binaries/config when enforcing.
   if [[ ${phase:-} == "enforce" && ${fs_verified:-0} == 1 && ${kstate:-} == "verified-enforce" && ${fim_health:-} != "VERIFIED" ]]; then
     req_id=$(python3 -c 'import uuid; print(uuid.uuid4())')
-    local rebaseline_http
-    rebaseline_http=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' \
+    local rebaseline_http rebaseline_body rebaseline_summary
+    rebaseline_body=$(curl -sS --max-time 15 -w $'\n%{http_code}' \
       -X POST "http://127.0.0.1:${BACKEND_PORT}/api/v1/fim/baseline" \
       -H "Authorization: Bearer $token" \
       -H "X-VGT-Request-ID: $req_id" \
       -H 'Content-Type: application/json' \
-      --data-binary '{"scope":"release","reason":"OneClick upgrade automatic release baseline synchronization","confirm":"REBASELINE RELEASE"}' 2>/dev/null || echo 000)
+      --data-binary '{"scope":"release","reason":"OneClick upgrade automatic release baseline synchronization","confirm":"REBASELINE RELEASE"}' 2>/dev/null || printf '\n000')
+    rebaseline_http="${rebaseline_body##*$'\n'}"
+    rebaseline_body="${rebaseline_body%$'\n'*}"
     if [[ $rebaseline_http == 200 ]]; then
-      log "Autorisiertes Release-FIM-Rebaseline nach Upgrade erfolgreich durchgeführt."
+      rebaseline_summary=$(printf '%s' "$rebaseline_body" | python3 -c 'import json,sys; d=json.load(sys.stdin); fim=d.get("fim") or {}; st=fim.get("status") or {}; print(f"health={st.get(\"health\",\"?\")} accepted={len(fim.get(\"accepted\") or [])} remaining_deviations={fim.get(\"remaining_deviations\",\"?\")}")' 2>/dev/null || echo "ok")
+      log "Autorisiertes Release-FIM-Rebaseline nach Upgrade: ${rebaseline_summary}."
     else
       log "Hinweis: Release-FIM-Rebaseline nach Upgrade lieferte HTTP ${rebaseline_http}."
     fi
@@ -1332,18 +1420,60 @@ print("\t".join([
   log "Post-Upgrade-Schutzstatus: phase=${FINAL_RELEASE_PHASE} kernel=${kstate:-unbekannt} summary=${FINAL_PROTECTION_SUMMARY}"
 }
 
+# Track B 6.4.0: the previous slot may only point at a real release directory
+# (<releases>/<version>), never at an archived "<version>.preupgrade.<stamp>"
+# tree. updater.Current() fails closed on a non-version slot target and the whole
+# status projection would drop to source=unavailable; a valid release slot keeps
+# the existing symlink behaviour unchanged.
+release_slot_path_is_linkable(){
+  local candidate=$1 name
+  [[ -n $candidate && -d $candidate && ! -L $candidate ]] || return 1
+  [[ $candidate == "$RELEASES/"* ]] || return 1
+  name=${candidate##*/}
+  [[ $name != *.preupgrade.* ]] || return 1
+  [[ $name =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]
+}
+
 activate_release(){
   archive_old_latch
   stop_gedefense_units gedefense-access.service gedefense-observe.service gedefense-control.service "${CAPTURE_HELPER_UNIT}" gedefense-core.service "${CELL_HELPER_UNIT}"
+  local previous_target="$OLD_CURRENT"
+  if [[ -n $previous_target ]] && ! release_slot_path_is_linkable "$previous_target"; then
+    log "WARNUNG: vorheriges Release ${previous_target} ist kein gültiger Release-Slot (archiviert oder entfernt); previous-Slot bleibt leer und ein automatischer Rollback auf dieses Release ist nicht möglich."
+    previous_target=""
+    if release_slot_path_is_linkable "$OLD_PREVIOUS" && [[ $OLD_PREVIOUS != "$RELEASE" ]]; then
+      previous_target="$OLD_PREVIOUS"
+    fi
+  fi
   rm -f -- "$PREVIOUS"
-  if [[ -n $OLD_CURRENT ]]; then ln -s -- "$OLD_CURRENT" "$PREVIOUS"; fi
+  if [[ -n $previous_target ]]; then ln -s -- "$previous_target" "$PREVIOUS"; fi
   rm -f -- "$CURRENT"; ln -s -- "$RELEASE" "$CURRENT"
   install_units
   apply_chameleon_opt_in
   systemctl daemon-reload
   verify_units
-  systemctl reset-failed gedefense-bpffs.service gedefense-core.service "${CAPTURE_HELPER_UNIT}" gedefense-control.service gedefense-access.service "${CELL_HELPER_UNIT}" || true
-  systemctl enable gedefense-bpffs.service gedefense-core.service "${CAPTURE_HELPER_UNIT}" gedefense-control.service gedefense-access.service "${CELL_HELPER_UNIT}" >/dev/null
+  systemctl reset-failed gedefense-bpffs.service gedefense-core.service "${CAPTURE_HELPER_UNIT}" gedefense-control.service gedefense-access.service "${CELL_HELPER_UNIT}" gedefense-updater.service gedefense-updater.path || true
+  systemctl enable gedefense-bpffs.service gedefense-core.service "${CAPTURE_HELPER_UNIT}" gedefense-control.service gedefense-access.service "${CELL_HELPER_UNIT}" gedefense-updater.path >/dev/null
+  # Track B FIND A (6.4.0): enable alone does not activate a path unit; without an
+  # explicit start the update watcher stays inactive until reboot and new A/B
+  # bundles are never noticed. The activation is bounded and non-fatal: the
+  # installation must not roll back for the optional watcher, but the operator
+  # gets an honest warning plus the exact journal command.
+  if systemctl start gedefense-updater.path; then
+    local updater_path_active=0
+    for _ in $(seq 1 3); do
+      if systemctl is-active --quiet gedefense-updater.path; then updater_path_active=1; break; fi
+      sleep 1
+    done
+    if (( updater_path_active == 1 )); then
+      log "A/B-Update-Watcher aktiv (gedefense-updater.path ist active/waiting)."
+    else
+      log "WARNUNG: gedefense-updater.path wurde gestartet, ist aber nicht aktiv; neue A/B-Bundles werden erst nach manueller Aktivierung erkannt (journalctl -u gedefense-updater.path -n 80 --no-pager)."
+      journalctl -u gedefense-updater.path -n 80 --no-pager 2>&1 | tee -a "$LOG_FILE" || true
+    fi
+  else
+    log "WARNUNG: gedefense-updater.path konnte nicht gestartet werden; A/B-Updates warten bis zur manuellen Aktivierung (systemctl start gedefense-updater.path; journalctl -u gedefense-updater.path)."
+  fi
   systemctl start gedefense-bpffs.service
   systemctl start gedefense-core.service
   for _ in $(seq 1 40); do [[ -S $CORE_SOCKET ]] && break; sleep .5; done
@@ -1389,10 +1519,22 @@ activate_release(){
     journalctl -u gedefense-control.service -n 160 --no-pager 2>&1 | tee -a "$LOG_FILE" || true
     fail "Control-Liveness blieb nach dem Start unerreichbar."
   fi
-  local token status
+  local token status core_ready=0
   token=$(tr -d '\r\n' < "$TOKEN_FILE")
-  status=$(curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:${BACKEND_PORT}/api/v1/status)
-  printf '%s\n' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["core_connected"] is True, d; parts=str(d.get("core_mode") or "").split("+"); assert parts[0] in ("native","generic") and all(p in ("styx-rx","bpf-lsm-cell") or p.startswith(("titan-exec:","lockdown:")) for p in parts[1:]), d; print("authenticated core/xdp status:",d["core_mode"])' | tee -a "$LOG_FILE"
+  for _ in $(seq 1 30); do
+    status=$(curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:${BACKEND_PORT}/api/v1/status 2>/dev/null || true)
+    if [[ -n "$status" ]] && printf '%s\n' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("core_connected") is True else 1)' >/dev/null 2>&1; then
+      core_ready=1
+      break
+    fi
+    sleep .5
+  done
+  if (( core_ready != 1 )); then
+    status=$(curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:${BACKEND_PORT}/api/v1/status || true)
+    systemctl --no-pager --full status gedefense-core.service gedefense-control.service 2>&1 | tee -a "$LOG_FILE" || true
+    journalctl -u gedefense-core.service -u gedefense-control.service -n 120 --no-pager 2>&1 | tee -a "$LOG_FILE" || true
+  fi
+  printf '%s\n' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["core_connected"] is True, d; parts=str(d.get("core_mode") or "").split("+"); assert parts[0] in ("native","generic") and all(p in ("styx-rx","bpf-lsm-cell") or p.startswith(("titan-exec:","lockdown:","link-handoff:","map-pins:")) for p in parts[1:]), d; print("authenticated core/xdp status:",d["core_mode"])' | tee -a "$LOG_FILE"
   "$CURRENT/bin/gedefense-access" --listen="127.0.0.1:0" --backend="http://127.0.0.1:${BACKEND_PORT}" --public-host="${PUBLIC_HOST}:${PUBLIC_PORT}" --password-file="$PASSWORD_FILE" --session-key-file="$SESSION_KEY_FILE" --backend-token-file="$TOKEN_FILE" --tls-cert="$CERT_FILE" --tls-key="$TLS_KEY_FILE" --self-test-backend | tee -a "$LOG_FILE"
   systemctl start gedefense-access.service
   for _ in $(seq 1 40); do curl -fsS --cacert "$CERT_FILE" --resolve "${PUBLIC_HOST}:${PUBLIC_PORT}:127.0.0.1" "https://${PUBLIC_HOST}:${PUBLIC_PORT}/gateway/livez" >/dev/null 2>&1 && break; sleep .5; done
@@ -1454,6 +1596,33 @@ install_linux_integration(){
     update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
   fi
   log "Universal-Linux-Integration installiert."
+}
+
+# AP 2 (v6.4.0): scoped AIDE canary exclusion. dailyaidecheck.service reads the
+# Nemesis canary decoys (/var/lib/vgt/gedefense/canaries/.aws_credentials,
+# shadow.bak) and is then correctly frozen by CANARY_SUSPICIOUS_SYSTEM_ACCESS /
+# FREEZE_EXECUTION. The shipped helper writes exactly one AIDE include rule that
+# removes only that canary directory from the AIDE selection; the canary access
+# protection itself stays armed. Deliberately non-fatal: a host without AIDE
+# needs no rule, and this hardening must never roll back a working stack.
+ensure_aide_canary_exclusion(){
+  local helper="$PAYLOAD/scripts/gedefense-aide-canary-exclusion" status=0
+  if [[ ! -f $helper || -L $helper ]]; then
+    log "WARNUNG: AIDE-Canary-Exclusion-Helper fehlt im Payload; AIDE-Exklusion wird übersprungen."
+    return 0
+  fi
+  if ! install -d -o root -g root -m 0755 /usr/libexec/gedefense ||
+     ! install -o root -g root -m 0755 "$helper" "$AIDE_CANARY_HELPER"; then
+    log "WARNUNG: AIDE-Canary-Exclusion-Helper konnte nicht installiert werden; dailyaidecheck kann Canary-Reads auslösen."
+    return 0
+  fi
+  "$AIDE_CANARY_HELPER" --apply || status=$?
+  case $status in
+    0) log "AIDE-Canary-Exclusion aktiv (nur /var/lib/vgt/gedefense/canaries ausgenommen); CANARY_SUSPICIOUS_SYSTEM_ACCESS bleibt aktiv." ;;
+    3) log "WARNUNG: AIDE-Canary-Exclusion übersprungen (unsicherer AIDE-Konfigurationspfad, siehe Warnung). dailyaidecheck kann weiterhin durch Canary-Reads blockiert werden." ;;
+    *) log "WARNUNG: AIDE-Canary-Exclusion fehlgeschlagen (Exit ${status}). dailyaidecheck kann durch Canary-Reads in FREEZE_EXECUTION laufen. Reparatur: ${AIDE_CANARY_HELPER} --apply" ;;
+  esac
+  return 0
 }
 
 archive_old_latch(){
@@ -1525,6 +1694,7 @@ main(){
   install_manager
   install_linux_integration
   persist_release_floor
+  ensure_aide_canary_exclusion
   log "Installation und Zielhost-Validierung erfolgreich. Persistente Betriebsdaten nutzen AES-256-GCM mit AAD-Bindung; neue Passwörter Argon2id."
   printf '\n============================================================\n'
   printf 'VGT GeDefense %s läuft vollständig.\n' "$PRODUCT_VERSION"

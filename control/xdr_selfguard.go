@@ -144,12 +144,24 @@ func (e *XDREngine) consumeSelfGuardStatus(status CoreSelfGuardStatus, statusErr
 		e.selfGuardStatusAt = now
 		e.selfGuardStatusErr = ""
 		e.selfGuardCapabilityKnown = true
+		if status.Enabled || status.Armed {
+			e.selfGuardObservedArmed = true
+		} else if e.selfGuardObservedArmed {
+			// Core restarted (previously armed instance replaced by a fresh
+			// disarmed core): clear the one-shot arm latch so control re-arms it.
+			e.selfGuardObservedArmed = false
+			e.selfGuardArmedRequested = false
+		}
 	case errors.Is(statusErr, ErrSelfGuardUnavailable):
 		e.selfGuardCapabilityKnown = false
 		e.selfGuardStatus = CoreSelfGuardStatus{}
 		e.selfGuardStatusErr = ""
+		e.selfGuardObservedArmed = false
+		e.selfGuardArmedRequested = false
 	default:
 		e.selfGuardStatusErr = boundedStyxText(statusErr)
+		e.selfGuardObservedArmed = false
+		e.selfGuardArmedRequested = false
 	}
 	known := e.selfGuardCapabilityKnown
 	e.selfGuardMu.Unlock()
@@ -181,6 +193,7 @@ func (e *XDREngine) armSelfGuardOnce(status CoreSelfGuardStatus) {
 	if status.Enabled || status.Armed {
 		// Already armed, e.g. by a previous control-plane process or an operator
 		// command: do not fight that state.
+		e.selfGuardObservedArmed = true
 		e.selfGuardArmedRequested = true
 		e.selfGuardMu.Unlock()
 		return
@@ -207,6 +220,8 @@ func (e *XDREngine) consumeSelfTamperBatch(events []CoreSelfTamperEvent, dropped
 		}
 		e.selfGuardMu.Lock()
 		e.selfGuardStatusErr = boundedStyxText(drainErr)
+		e.selfGuardObservedArmed = false
+		e.selfGuardArmedRequested = false
 		e.selfGuardMu.Unlock()
 		return
 	}
@@ -247,16 +262,12 @@ func (e *XDREngine) claimSelfTamperRecord(event CoreSelfTamperEvent, now time.Ti
 
 // pruneSelfGuardSeenLocked drops expired dedupe and rate-limit entries. The map
 // is bounded; pruning only removes entries whose hold has already expired, so an
-// active rate limit can never be forgotten.
+// active rate limit can never be forgotten. At the bound the map is rebuilt into a
+// fresh allocation (compactSeenMap): deleting entries never releases a Go map's
+// buckets, so a self-guard storm would otherwise keep its peak layout resident for
+// the process lifetime.
 func (e *XDREngine) pruneSelfGuardSeenLocked(now time.Time) {
-	if len(e.selfGuardSeen) <= selfGuardSeenCap {
-		return
-	}
-	for key, until := range e.selfGuardSeen {
-		if !until.After(now) {
-			delete(e.selfGuardSeen, key)
-		}
-	}
+	e.selfGuardSeen = compactSeenMap(e.selfGuardSeen, now, selfGuardSeenCap)
 }
 
 // recordSelfGuardQueueOverflow turns records lost by the bounded self-tamper
@@ -278,6 +289,112 @@ func (e *XDREngine) recordSelfGuardQueueOverflow(dropped uint64, now time.Time) 
 		tsMS:       uint64(now.UnixMilli()),
 		edge:       EdgeRootCause,
 	}, now)
+}
+
+// coreModeMapPinsPrefix is the additive AP 6.4 core PING capability suffix. The
+// frozen SELF_GUARD_STATUS nine-field format stays untouched, so a newer core
+// remains readable by an older control plane.
+const coreModeMapPinsPrefix = "map-pins:"
+
+// maxCoreModeMapPinsSegmentBytes bounds one PING suffix segment before parsing.
+const maxCoreModeMapPinsSegmentBytes = 256
+
+// coreModeMapPinProjection is the additive, bounded view of the core's startup
+// map-pin restart outcome:
+//
+//	+map-pins:map_pins=<fresh|adopted|degraded|unavailable>,
+//	           map_pin_fresh=<u64>,map_pin_adopt_ok=<u64>,map_pin_adopt_fail=<u64>
+//
+// The suffix is additive: every other PING capability suffix stays untouched,
+// unknown future fields inside this segment are ignored (forward compatibility),
+// while malformed known fields, duplicate known fields or duplicate segments are
+// marked Malformed and never silently trusted. A recorded but unknown state token
+// is exposed verbatim with StateKnown=false; it never overrides the status
+// projection.
+type coreModeMapPinProjection struct {
+	Present    bool
+	Malformed  bool
+	State      string
+	StateKnown bool
+	Fresh      uint64
+	AdoptOK    uint64
+	AdoptFail  uint64
+}
+
+// parseCoreModeMapPins extracts the additive map-pins suffix from a PING/core
+// mode string. It never returns an error: the projection is diagnostic and the
+// authoritative health stays the strict SELF_GUARD_STATUS reader.
+func parseCoreModeMapPins(coreMode string) coreModeMapPinProjection {
+	projection := coreModeMapPinProjection{}
+	if strings.TrimSpace(coreMode) == "" || strings.EqualFold(strings.TrimSpace(coreMode), coreModeOfflineValue) {
+		return projection
+	}
+	for _, part := range strings.Split(coreMode, "+") {
+		if !strings.HasPrefix(part, coreModeMapPinsPrefix) {
+			continue
+		}
+		if projection.Present {
+			projection.Malformed = true
+			return projection
+		}
+		projection.Present = true
+		segment := strings.TrimPrefix(part, coreModeMapPinsPrefix)
+		if segment == "" || len(segment) > maxCoreModeMapPinsSegmentBytes {
+			projection.Malformed = true
+			return projection
+		}
+		seen := make(map[string]struct{}, 4)
+		for _, field := range strings.Split(segment, ",") {
+			key, value, ok := strings.Cut(field, "=")
+			if !ok || key == "" || value == "" {
+				projection.Malformed = true
+				return projection
+			}
+			switch key {
+			case "map_pins":
+				if _, duplicate := seen[key]; duplicate {
+					projection.Malformed = true
+					return projection
+				}
+				seen[key] = struct{}{}
+				if len(value) > 32 {
+					projection.Malformed = true
+					return projection
+				}
+				projection.State = value
+				switch value {
+				case "fresh", "adopted", "degraded", "unavailable":
+					projection.StateKnown = true
+				}
+			case "map_pin_fresh", "map_pin_adopt_ok", "map_pin_adopt_fail":
+				if _, duplicate := seen[key]; duplicate {
+					projection.Malformed = true
+					return projection
+				}
+				seen[key] = struct{}{}
+				counter, err := parseSelfGuardUint(value, 64)
+				if err != nil || counter > maxSelfGuardCounter {
+					projection.Malformed = true
+					return projection
+				}
+				switch key {
+				case "map_pin_fresh":
+					projection.Fresh = counter
+				case "map_pin_adopt_ok":
+					projection.AdoptOK = counter
+				case "map_pin_adopt_fail":
+					projection.AdoptFail = counter
+				}
+			default:
+				// Additive future field: ignored by this control-plane revision.
+			}
+		}
+		if projection.State == "" {
+			projection.Malformed = true
+			return projection
+		}
+	}
+	return projection
 }
 
 // selfTamperKindMapping maps the closed wire kind to the human/operator label

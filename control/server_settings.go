@@ -541,6 +541,12 @@ func (s *APIServer) applyRuntimeSettings(previous, updated RuntimeSettings, modu
 			s.state.SetFeedVectors(0, time.Now().UTC())
 		}
 	}
+	// AP 1.2 (FIND-NEW-02): after every successful settings apply (and after a
+	// rollback, which applies the restored settings through this same function)
+	// reconcile advanced.allow_processes with the core exec-inode trust map.
+	if s.xdr != nil {
+		s.syncAllowProcessesAfterApply(updated)
+	}
 	if s.release != nil {
 		s.release.Evaluate()
 	}

@@ -107,6 +107,7 @@ type XDREngine struct {
 	selfGuardCapabilityKnown bool
 	selfGuardSeen            map[string]time.Time
 	selfGuardArmedRequested  bool
+	selfGuardObservedArmed   bool
 	selfGuardLastOverflow    time.Time
 	selfGuardDropBaselines   map[string]uint64
 	// V6.3.0 AP-1: executable-inode trust gate. The kernel keys on the real exe
@@ -216,18 +217,23 @@ type XDREngine struct {
 	degradeWhy     string
 	degradeCauses  map[string]string
 	recoveryGate   chan struct{}
+	// AP 1.2 (FIND-NEW-02): live synchronization of advanced.allow_processes
+	// into the privileged core exec-inode trust map (validated paths only).
+	allowSyncMu      sync.Mutex
+	allowSyncEntries map[string]allowSyncEntry
+	allowSyncStatus  AllowSyncStatus
 	// updateWindow is the only sanctioned way to replace this installation's own binaries
 	// while XDR runs. It is opened exclusively by BeginSignedUpdateWindow after a signed
 	// release manifest verified; see selfTamper/checkProtected.
 	updateWindow     *xdrUpdateWindow
 	pinnedReleaseKey ed25519.PublicKey
-	mu           sync.RWMutex
-	highJobs     chan evaluationJob
-	normalJobs   chan evaluationJob
-	workers      sync.WaitGroup
-	drops        atomic.Uint64
-	evaluated    atomic.Uint64
-	anomalies    atomic.Uint64
+	mu               sync.RWMutex
+	highJobs         chan evaluationJob
+	normalJobs       chan evaluationJob
+	workers          sync.WaitGroup
+	drops            atomic.Uint64
+	evaluated        atomic.Uint64
+	anomalies        atomic.Uint64
 }
 
 func (e *XDREngine) SetReleaseController(release *ReleaseController) {
@@ -245,9 +251,19 @@ func (e *XDREngine) SetReleaseController(release *ReleaseController) {
 type xdrUpdateWindow struct {
 	// ManifestSHA256 identifies the signed release manifest that opened the window.
 	ManifestSHA256 string
-	Reason         string
-	GrantedAt      time.Time
-	ExpiresAt      time.Time
+	// ManifestVersion is the release version the verified manifest names. It is
+	// annotated by the A/B updater window coordination endpoint after the
+	// verification, so finalize can bind the window to the active release slot.
+	ManifestVersion string
+	// OpenedBy names the coordination caller (bounded, never a credential).
+	OpenedBy string
+	// CommitToken is a one-time proof issued to the updater worker at open time;
+	// finalize must present it, which binds the close/rebaseline to the worker
+	// that opened the window instead of any other holder of the operator token.
+	CommitToken string
+	Reason      string
+	GrantedAt   time.Time
+	ExpiresAt   time.Time
 	// Expected maps the installed artifact path to the SHA-256 the signed manifest requires
 	// for it. An observation matching that digest is attributable to the release and is the
 	// only change the window permits.
@@ -271,15 +287,17 @@ func (e *XDREngine) BeginSignedUpdateWindow(manifestPath, publicKeyPath, artifac
 	if e == nil {
 		return errors.New("XDR engine unavailable")
 	}
-	pinnedKey := e.pinnedReleaseKey
-	if len(pinnedKey) == 0 {
+	var pinnedKeys []ed25519.PublicKey
+	if len(e.pinnedReleaseKey) > 0 {
+		pinnedKeys = []ed25519.PublicKey{e.pinnedReleaseKey}
+	} else {
 		var keyErr error
-		pinnedKey, keyErr = pinnedReleasePublicKey()
+		pinnedKeys, keyErr = pinnedReleasePublicKeys()
 		if keyErr != nil {
 			return fmt.Errorf("signed update window refused: %w", keyErr)
 		}
 	}
-	document, err := VerifyPinnedReleaseManifest(manifestPath, publicKeyPath, artifactDir, pinnedKey)
+	document, err := VerifyPinnedReleaseManifestKeys(manifestPath, publicKeyPath, artifactDir, pinnedKeys)
 	if err != nil {
 		return fmt.Errorf("signed update window refused: %w", err)
 	}
@@ -287,13 +305,39 @@ func (e *XDREngine) BeginSignedUpdateWindow(manifestPath, publicKeyPath, artifac
 	if err != nil {
 		return fmt.Errorf("signed update window refused: manifest digest: %w", err)
 	}
+	root := productArtifactRoot()
+	resolvedCurrentRoot := resolveBaselinePath(root)
+	var targetSlotRoot string
+	if isABBundleArtifactSet(document.Envelope.Artifacts) {
+		releasesDir := ""
+		if resolvedReleases, evalErr := filepath.EvalSymlinks(filepath.Dir(artifactDir)); evalErr == nil && filepath.IsAbs(resolvedReleases) {
+			releasesDir = filepath.Clean(resolvedReleases)
+		}
+		if filepath.Base(filepath.Dir(resolvedCurrentRoot)) == "releases" {
+			targetSlotRoot = filepath.Join(filepath.Dir(resolvedCurrentRoot), document.Envelope.Version)
+		} else if releasesDir != "" && filepath.Base(releasesDir) == "releases" {
+			targetSlotRoot = filepath.Join(releasesDir, document.Envelope.Version)
+		}
+	}
 	expected := make(map[string]string)
 	for _, path := range productArtifactPaths() {
-		artifact, ok := document.Envelope.Artifacts[filepath.Base(path)]
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			continue
+		}
+		relSlash := filepath.ToSlash(rel)
+		artifact, ok := document.Envelope.Artifacts[relSlash]
+		if !ok {
+			artifact, ok = document.Envelope.Artifacts[filepath.Base(path)]
+		}
 		if !ok {
 			continue
 		}
-		expected[resolveBaselinePath(path)] = strings.ToLower(artifact.SHA256)
+		targetPath := resolveBaselinePath(path)
+		if targetSlotRoot != "" {
+			targetPath = filepath.Join(targetSlotRoot, rel)
+		}
+		expected[targetPath] = strings.ToLower(artifact.SHA256)
 	}
 	if len(expected) == 0 {
 		return errors.New("signed update window refused: the release manifest names none of this installation's executables")
@@ -366,6 +410,80 @@ func (e *XDREngine) SignedUpdateWindowActive() bool {
 	return window != nil && time.Now().UTC().Before(window.ExpiresAt)
 }
 
+// XDRUpdateWindowInfo is the bounded, secret-free projection of the signed
+// update window used by the A/B updater coordination endpoints and status API.
+type XDRUpdateWindowInfo struct {
+	Active         bool      `json:"active"`
+	ExpiresAt      time.Time `json:"expires_at,omitempty"`
+	GrantedAt      time.Time `json:"granted_at,omitempty"`
+	Version        string    `json:"version,omitempty"`
+	ManifestSHA256 string    `json:"manifest_sha256,omitempty"`
+	OpenedBy       string    `json:"opened_by,omitempty"`
+	Reason         string    `json:"reason,omitempty"`
+}
+
+// UpdateWindowInfo projects the current window without exposing the expected
+// artifact digests or the one-time commit token. An expired window is treated as
+// closed and is not mutated by this read-only view.
+func (e *XDREngine) UpdateWindowInfo() XDRUpdateWindowInfo {
+	if e == nil {
+		return XDRUpdateWindowInfo{}
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.updateWindow == nil {
+		return XDRUpdateWindowInfo{}
+	}
+	window := *e.updateWindow
+	now := time.Now().UTC()
+	if !now.Before(window.ExpiresAt) {
+		return XDRUpdateWindowInfo{}
+	}
+	return XDRUpdateWindowInfo{
+		Active:         true,
+		ExpiresAt:      window.ExpiresAt,
+		GrantedAt:      window.GrantedAt,
+		Version:        window.ManifestVersion,
+		ManifestSHA256: window.ManifestSHA256,
+		OpenedBy:       window.OpenedBy,
+		Reason:         window.Reason,
+	}
+}
+
+// AnnotateUpdateWindow attaches the verified release version, the bounded caller
+// name and the one-time commit token to the currently open window. It refuses
+// (false) when no unexpired window is open, so metadata can never appear on a
+// window that the verification did not open.
+func (e *XDREngine) AnnotateUpdateWindow(version, openedBy, commitToken string) bool {
+	if e == nil {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.updateWindow == nil || !time.Now().UTC().Before(e.updateWindow.ExpiresAt) {
+		return false
+	}
+	e.updateWindow.ManifestVersion = version
+	e.updateWindow.OpenedBy = openedBy
+	e.updateWindow.CommitToken = commitToken
+	return true
+}
+
+// UpdateWindowCommitProof returns the one-time commit token of the open window.
+// It is only used server-side during finalize verification and is never
+// serialized into an API response other than the open response that issues it.
+func (e *XDREngine) updateWindowCommitProof() string {
+	if e == nil {
+		return ""
+	}
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	if e.updateWindow == nil || !time.Now().UTC().Before(e.updateWindow.ExpiresAt) {
+		return ""
+	}
+	return e.updateWindow.CommitToken
+}
+
 // updateWindowCovers reports whether a change to identity is attributable to the currently
 // open, signed update window.
 //
@@ -421,7 +539,7 @@ func (e *XDREngine) applyAuthorizedUpdate(path, identity, digest, observed strin
 	if window != nil {
 		if !missing {
 			delete(window.Expected, identity)
-			if len(window.Expected) == 0 {
+			if len(window.Expected) == 0 && window.CommitToken == "" {
 				e.updateWindow = nil
 				closed = true
 			}
@@ -583,7 +701,7 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 		storageDir = "/var/lib/vgt-gedefense"
 	}
 
-	// Derive deception master key using storage key cipher purposeKey("deception-master-key")
+	// Derive deception master key using the KMAC256 storage KDF (v2)
 	// or fallback to deterministic HMAC bound to storageDir and node identity.
 	var deceptionKey []byte
 	storageKeyPath := cfg.XDR.StorageKeyFile
@@ -595,7 +713,7 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	}
 	if storageKeyPath != "" {
 		if cipher, err := NewStorageCipher(storageKeyPath, cfg.Node.Name); err == nil && cipher != nil {
-			if k, err := cipher.purposeKey("deception-master-key"); err == nil && len(k) >= 16 {
+			if k, err := cipher.DeriveKeyV2("deception-master-key"); err == nil && len(k) >= 16 {
 				deceptionKey = k
 			}
 		}
@@ -674,6 +792,14 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	}
 	if chronos, err := NewChronosScanner([]string{"/usr/bin", "/etc"}, filepath.Join(storageDir, "chronos_checkpoint.json"), 100, time.Millisecond, chronosCipher); err == nil {
 		e.chronos = chronos
+	}
+
+	// Startup digest check: a replaced own component whose baseline was not updated must
+	// degrade XDR immediately, not hours later when an exec event happens to surface it.
+	// No error return: the engine keeps running degraded so the condition stays visible.
+	if e.baseline != nil {
+		checks := baselineArtifactMismatches(e.baseline)
+		e.reportStartupBaselineMismatches(checks, len(productArtifactPaths()))
 	}
 
 	return e, nil

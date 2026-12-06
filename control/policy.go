@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,9 +45,25 @@ type PolicyEnvelope struct {
 	Blocks      []BlockEntry `json:"blocks"`
 }
 
+// PolicyDocument is one persisted policy snapshot.
+//
+// V1 (legacy) documents carry only envelope + Ed25519 signature. V6.4.0 AP 5
+// adds the V2 fields; they are omitempty so a V1 document re-encodes byte-for-byte
+// unchanged and old binaries keep rejecting V2 documents instead of ignoring the
+// algorithm (the parser is strict and refuses unknown fields).
 type PolicyDocument struct {
 	Envelope  PolicyEnvelope `json:"envelope"`
 	Signature string         `json:"signature"`
+
+	// Schema is the signature schema: 0/1 = legacy Ed25519, 2 = ML-DSA-87.
+	Schema int `json:"schema,omitempty"`
+	// Algorithm is the V2 wire algorithm token ("ml-dsa-87"); required when
+	// Schema is 2 and rejected for any other value.
+	Algorithm string `json:"algorithm,omitempty"`
+	// KeyID pins the signing key so a rotation cannot be silently replayed.
+	KeyID string `json:"key_id,omitempty"`
+	// CreatedAt records when the V2 signature was produced.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
 }
 
 type PolicyStatus struct {
@@ -69,6 +84,10 @@ type PolicyStore struct {
 	nodeName   string
 	privateKey ed25519.PrivateKey
 	publicKey  ed25519.PublicKey
+	// pqcSigner is the ML-DSA-87 signer of the V2 policy schema (V6.4.0 AP 5).
+	// The legacy Ed25519 key above is only used to verify V1 documents during the
+	// dual-verify window and for the unchanged settings-export signing path.
+	pqcSigner  *runtimePQCSigner
 	generation uint64
 	// floor is the monotonic anti-rollback generation floor. It is persisted next to the
 	// policy state, raised on every successful persist and never lowered by settings.
@@ -106,16 +125,20 @@ func NewPolicyStore(cfg PolicyConfig, nodeNames ...string) (*PolicyStore, error)
 	if err != nil {
 		return nil, err
 	}
-	finger := fmt.Sprintf("ed25519:%x", pub[:8])
+	pqcSigner, err := newPolicyPQCSigner(cfg, storage)
+	if err != nil {
+		return nil, fmt.Errorf("policy PQC signing key: %w", err)
+	}
 	// The compiled-in bootstrap value seeds the first Fabric revision; the Policy
 	// Trust namespace is authoritative for every revision after it.
 	trust := defaultPolicyTrustFabricSettings()
 	trust.RequireSigned = cfg.RequireSigned
 	return &PolicyStore{
 		cfg: cfg, crypto: storage, nodeName: nodeName, privateKey: priv, publicKey: pub,
-		floor:  bootstrapPolicyGenerationFloor,
-		status: PolicyStatus{Verified: true, Signer: finger, MinimumGeneration: bootstrapPolicyGenerationFloor},
-		trust:  trust,
+		pqcSigner: pqcSigner,
+		floor:     bootstrapPolicyGenerationFloor,
+		status:    PolicyStatus{Verified: true, Signer: pqcSigner.Label(), MinimumGeneration: bootstrapPolicyGenerationFloor},
+		trust:     trust,
 	}, nil
 }
 
@@ -330,16 +353,19 @@ func (p *PolicyStore) Load() (envelope PolicyEnvelope, err error) {
 		fail("policy state could not be canonicalised")
 		return PolicyEnvelope{}, payloadErr
 	}
-	sig, sigErr := base64.RawURLEncoding.DecodeString(doc.Signature)
-	if sigErr != nil || len(sig) != ed25519.SignatureSize || !ed25519.Verify(p.publicKey, payload, sig) {
-		// A wrong signature is tamper evidence. It is never replaced by silently trusting a
-		// recovery copy; the load fails closed and the startup retains enforcement.
-		fail("signature verification failed")
+	// Signature verification is scheme-dispatched: V2 documents are strictly
+	// ML-DSA-87, V1 documents stay Ed25519 until the dual-verify window closes. A
+	// wrong signature is tamper evidence and is never replaced by silently trusting
+	// a recovery copy; the load fails closed and the startup retains enforcement.
+	signerLabel, sigErr := p.verifyPolicyDocument(doc, payload)
+	if sigErr != nil {
+		fail("signature verification failed: " + sigErr.Error())
 		if p.requireSigned() {
 			return PolicyEnvelope{}, errors.New("policy signature verification failed")
 		}
 		return PolicyEnvelope{Version: policyDocumentVersion}, nil
 	}
+	p.status.Signer = signerLabel
 	if doc.Envelope.Generation < p.floor {
 		fail(fmt.Sprintf("policy generation %d is below the pinned minimum %d", doc.Envelope.Generation, p.floor))
 		return PolicyEnvelope{}, fmt.Errorf("policy rollback detected: generation %d is below the pinned minimum %d", doc.Envelope.Generation, p.floor)
@@ -386,7 +412,8 @@ func (p *PolicyStore) recoverFromLastKnownGoodLocked() (PolicyEnvelope, bool) {
 		log.Printf("policy generation floor persistence during recovery: %v", err)
 	}
 	u := doc.Envelope.UpdatedAt.UTC()
-	p.status = PolicyStatus{Verified: true, Generation: p.generation, UpdatedAt: &u, Signer: p.status.Signer, MinimumGeneration: p.floor}
+	p.status = PolicyStatus{Verified: true, Generation: p.generation, UpdatedAt: &u,
+		Signer: p.policyDocumentSignerLabel(doc), MinimumGeneration: p.floor}
 	if err := p.writeDocument(doc); err != nil {
 		log.Printf("policy state healing from last-known-good failed: %v", err)
 	}
@@ -560,8 +587,7 @@ func (p *PolicyStore) loadLastKnownGoodLocked() (PolicyDocument, bool) {
 	if err != nil {
 		return PolicyDocument{}, false
 	}
-	sig, err := base64.RawURLEncoding.DecodeString(doc.Signature)
-	if err != nil || len(sig) != ed25519.SignatureSize || !ed25519.Verify(p.publicKey, payload, sig) {
+	if _, err := p.verifyPolicyDocument(doc, payload); err != nil {
 		return PolicyDocument{}, false
 	}
 	return doc, true
@@ -591,7 +617,12 @@ func (p *PolicyStore) Persist(nodeName, enforcement, xdrMode string, blocks []Bl
 	if err != nil {
 		return err
 	}
-	doc := PolicyDocument{Envelope: envelope, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(p.privateKey, payload))}
+	// New snapshots are strictly ML-DSA-87 signed (V6.4.0 AP 5); V1 Ed25519
+	// documents are verification-only during the migration window.
+	doc, err := p.signPolicyDocument(envelope, payload)
+	if err != nil {
+		return err
+	}
 	if err := p.writeDocument(doc); err != nil {
 		return err
 	}
@@ -604,7 +635,8 @@ func (p *PolicyStore) Persist(nodeName, enforcement, xdrMode string, blocks []Bl
 		log.Printf("policy last-known-good persistence failed: %v", err)
 	}
 	u := now
-	p.status = PolicyStatus{Verified: true, Generation: p.generation, UpdatedAt: &u, Signer: p.status.Signer, MinimumGeneration: p.floor}
+	p.status = PolicyStatus{Verified: true, Generation: p.generation, UpdatedAt: &u,
+		Signer: p.policyDocumentSignerLabel(doc), MinimumGeneration: p.floor}
 	return nil
 }
 

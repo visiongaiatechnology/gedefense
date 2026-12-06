@@ -43,13 +43,13 @@ func TestCoreClientAuthenticatedRoundTrip(t *testing.T) {
 			done <- os.ErrInvalid
 			return
 		}
-		if fields[4] != coreMAC(client.key, fields[:4]...) {
+		if fields[4] != coreIPCMAC(client.key, fields[:4]...) {
 			done <- os.ErrPermission
 			return
 		}
 		payload := base64.RawURLEncoding.EncodeToString([]byte("native"))
 		responseTag := coreProtocol + "R"
-		mac := coreMAC(client.key, responseTag, fields[2], "OK", payload)
+		mac := coreIPCMAC(client.key, responseTag, fields[2], "OK", payload)
 		_, writeErr := conn.Write([]byte(strings.Join([]string{responseTag, fields[2], "OK", payload, mac}, " ") + "\n"))
 		done <- writeErr
 	}()
@@ -371,13 +371,13 @@ func TestCoreClientAuthenticatesAllowlistCommand(t *testing.T) {
 			done <- os.ErrInvalid
 			return
 		}
-		if fields[5] != coreMAC(client.key, fields[:5]...) {
+		if fields[5] != coreIPCMAC(client.key, fields[:5]...) {
 			done <- os.ErrPermission
 			return
 		}
 		payload := base64.RawURLEncoding.EncodeToString([]byte("allowlisted"))
 		responseTag := coreProtocol + "R"
-		mac := coreMAC(client.key, responseTag, fields[2], "OK", payload)
+		mac := coreIPCMAC(client.key, responseTag, fields[2], "OK", payload)
 		_, writeErr := conn.Write([]byte(strings.Join([]string{responseTag, fields[2], "OK", payload, mac}, " ") + "\n"))
 		done <- writeErr
 	}()

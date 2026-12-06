@@ -1,0 +1,62 @@
+# STATUS: DIAMANT VGT SUPREME
+# GeDefense native A/B offline updater worker (AP 6 / B2).
+#
+# Applies exactly one staged, signed offline update bundle, runs the pre-commit
+# preflight suite, commits the new release slot and evaluates the post-swap
+# health gate. On a health-gate failure the worker rolls the previous slot back.
+#
+# Triggered by gedefense-updater.path when a *.vgtupdate job appears below
+# /var/lib/vgt/gedefense/updates/staged/. It never contacts a network beyond the
+# loopback control-plane status endpoint and never starts a shell.
+[Unit]
+Description=GeDefense native A/B offline updater (verified bundle apply, preflight, health gate)
+Documentation=file:/usr/share/gedefense/UPDATER.md
+After=local-fs.target gedefense-control.service
+Wants=gedefense-control.service
+ConditionPathExists=/opt/vgt/gedefense/current
+# A queued job always wins over an idle start; the path unit is the sole
+# automatic trigger. Manual invocation: systemctl start gedefense-updater.service
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/gedefense/gedefense-updater --apply
+User=root
+Group=root
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectClock=true
+ProtectHostname=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+# The health poll needs loopback HTTP and candidate `gedefense-control --preflight`
+# inspects host interfaces over netlink; IPAddressDeny + IPAddressAllow still
+# block every non-loopback network destination.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=127.0.0.0/8
+IPAddressAllow=::1/128
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+# bpf/perf_event_open are only used by the opt-in eBPF live-load preflight
+# probe; every other system call stays inside the system-service allowlist.
+SystemCallFilter=@system-service bpf perf_event_open
+SystemCallErrorNumber=EPERM
+# Slot swap only needs file permissions; CAP_BPF/CAP_PERFMON/CAP_SYS_ADMIN are
+# reserved for the optional preflight eBPF load probe (skipped without rights).
+CapabilityBoundingSet=CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_CHOWN CAP_FOWNER CAP_SETUID CAP_SETGID CAP_SYS_ADMIN CAP_BPF CAP_PERFMON
+# Immutable release slots, updater queue/marker state and the OOB evidence dir.
+ReadWritePaths=/opt/vgt/gedefense /var/lib/vgt/gedefense /run/vgt-gedefense
+MemoryHigh=512M
+MemoryMax=768M
+TimeoutStartSec=420s
+# No [Install] section: the path unit owns activation. Enabling the service at
+# boot would fail with "no pending job" on every boot.

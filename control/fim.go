@@ -49,6 +49,8 @@ var fimRebaselineConfigPaths = []string{
 	"/etc/systemd/system/gedefense-cell-helper.service",
 	"/etc/systemd/system/gedefense-bpffs.service",
 	"/etc/systemd/system/gedefense-provision.service",
+	"/etc/systemd/system/gedefense-updater.service",
+	"/etc/systemd/system/gedefense-updater.path",
 	"/etc/tmpfiles.d/vgt-gedefense.conf",
 }
 
@@ -728,18 +730,7 @@ func runEvidenceVerification(ctx context.Context, state *State, settings *Settin
 		// and reports a capacity condition that degrades XDR, and that degradation pauses the
 		// automatic response - the retention limit of a log quietly disabling part of the
 		// protection, with only an operator able to clear it.
-		if status := ledger.Status(); status.MaxBytes > 0 && status.StoredBytes > 0 &&
-			status.StoredBytes*100 >= status.MaxBytes*evidenceRotationThresholdPercent {
-			result, rotateErr := ledger.Rotate(ctx, "retention budget reached; sealing the segment before recording stops")
-			if rotateErr != nil {
-				state.AddEvent(Event{Severity: "warning", Kind: "evidence.rotation_failed", Source: "integrity",
-					Message: "Evidence ledger rotation failed: " + rotateErr.Error()})
-			} else {
-				state.AddEvent(Event{Severity: "high", Kind: "evidence.rotated", Source: "integrity",
-					Message: fmt.Sprintf("Evidence ledger sealed %d records into %s and started a fresh chain", result.SealedRecords, result.ArchiveID)})
-			}
-			state.SetEvidenceStatus(ledger.Status())
-		}
+		maybeRotateStateEvidenceLedger(ctx, state, "retention budget reached; sealing the segment before recording stops")
 		previous := ledger.Healthy()
 		if err := ledger.VerifyIncremental(); err != nil {
 			if previous == nil {

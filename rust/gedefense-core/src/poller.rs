@@ -45,7 +45,9 @@ impl KernelCore {
         }
     }
 
-    pub(crate) fn per_cpu_counter_sum(counter: &PerCpuArray<MapData, u64>) -> Result<u64, BoxError> {
+    pub(crate) fn per_cpu_counter_sum(
+        counter: &PerCpuArray<MapData, u64>,
+    ) -> Result<u64, BoxError> {
         let values = counter.get(&0, 0)?;
         Ok(values
             .iter()
@@ -53,9 +55,18 @@ impl KernelCore {
             .fold(0u64, |sum, value| sum.saturating_add(value)))
     }
 
-    /// §5 PING: the existing mode token plus the additive lockdown state.
+    /// PING: the static mode base, the *current* map-pin token and the
+    /// additive lockdown state.
+    ///
+    /// The map-pin token must not be frozen into `self.mode` at startup: after a
+    /// degraded start and a later successful heal the PING has to report the
+    /// recovered `map_pins=adopted` token. `compose_ping_mode` strips any stale
+    /// `+map-pins:` segment from the base before appending the current one, so a
+    /// strict control-plane parser never sees duplicates.
     pub(crate) fn ping_mode(&self) -> String {
-        format!("{}{}", self.mode, self.lockdown.ping_suffix())
+        let map_pin_suffix = self.self_defense.map_pin_ping_suffix();
+        let lockdown_suffix = self.lockdown.ping_suffix();
+        compose_ping_mode(&self.mode, &map_pin_suffix, &lockdown_suffix)
     }
 
     pub(crate) fn ingress_health(&self) -> Result<String, BoxError> {
@@ -239,5 +250,99 @@ pub(crate) fn styx_flow_batch_response(records: &[String], dropped: u64) -> Stri
         }
     } else {
         format!("{dropped}|{}", records.join(","))
+    }
+}
+
+/// Upper bound for the composed PING mode token (base + map-pin + lockdown).
+pub(crate) const MAX_PING_MODE_BYTES: usize = 512;
+
+/// Composes the PING mode from a static base, the current map-pin token and the
+/// current lockdown suffix.
+///
+/// Any `+map-pins:` segment already present in `base` is removed first; this
+/// makes the helper idempotent and keeps a stale startup token from surviving a
+/// later recovery. The result is bounded; a pathological base is truncated at a
+/// token boundary rather than emitting a half token.
+pub(crate) fn compose_ping_mode(base: &str, map_pin_suffix: &str, lockdown_suffix: &str) -> String {
+    let suffix_bytes = map_pin_suffix.len().saturating_add(lockdown_suffix.len());
+    let mut composed = String::with_capacity(base.len() + suffix_bytes);
+    let mut first = true;
+    for token in base.split('+') {
+        if token.is_empty() || token.starts_with("map-pins:") {
+            continue;
+        }
+        let separator = usize::from(!first);
+        if composed
+            .len()
+            .saturating_add(separator)
+            .saturating_add(token.len())
+            .saturating_add(suffix_bytes)
+            > MAX_PING_MODE_BYTES
+        {
+            // Drop whole trailing base tokens instead of cutting one in half.
+            break;
+        }
+        if !first {
+            composed.push('+');
+        }
+        composed.push_str(token);
+        first = false;
+    }
+    // The dynamic segments are appended last and are never truncated; if a
+    // pathological base leaves no room, the optional base is shorter.
+    let mut composed = composed;
+    composed.push_str(map_pin_suffix);
+    composed.push_str(lockdown_suffix);
+    if composed.len() > MAX_PING_MODE_BYTES {
+        composed.truncate(MAX_PING_MODE_BYTES);
+    }
+    composed
+}
+
+#[cfg(test)]
+mod ping_mode_tests {
+    use super::*;
+
+    const CURRENT: &str =
+        "+map-pins:map_pins=adopted,map_pin_fresh=0,map_pin_adopt_ok=23,map_pin_adopt_fail=0";
+
+    #[test]
+    fn stale_map_pins_is_replaced_and_never_duplicated() {
+        let base = "native+styx-rx+map-pins:map_pins=unavailable,map_pin_fresh=0,map_pin_adopt_ok=0,map_pin_adopt_fail=23+titan-exec:off";
+        let composed = compose_ping_mode(base, CURRENT, "+lockdown:enabled=0");
+        assert_eq!(composed.matches("+map-pins:").count(), 1, "{composed}");
+        assert!(composed.contains(CURRENT), "{composed}");
+        assert!(!composed.contains("map_pins=unavailable"), "{composed}");
+        assert!(composed.contains("native"), "{composed}");
+        assert!(composed.contains("titan-exec:off"), "{composed}");
+        assert!(composed.ends_with("+lockdown:enabled=0"), "{composed}");
+        assert!(composed.len() <= MAX_PING_MODE_BYTES);
+    }
+
+    #[test]
+    fn clean_base_gets_exactly_one_current_segment() {
+        let composed = compose_ping_mode("generic+styx-rx", CURRENT, "+lockdown:enabled=1");
+        assert_eq!(
+            composed,
+            format!("generic+styx-rx{CURRENT}+lockdown:enabled=1")
+        );
+        assert_eq!(composed.matches("+map-pins:").count(), 1);
+    }
+
+    #[test]
+    fn oversized_base_is_bounded_without_breaking_the_current_token() {
+        let base = "x".repeat(MAX_PING_MODE_BYTES + 100);
+        let composed = compose_ping_mode(&base, CURRENT, "+lockdown:enabled=1");
+        assert!(composed.len() <= MAX_PING_MODE_BYTES, "{}", composed.len());
+        assert_eq!(composed.matches("+map-pins:").count(), 1);
+        assert!(composed.contains(CURRENT));
+    }
+
+    #[test]
+    fn duplicate_stale_segments_are_all_removed() {
+        let base = "native+map-pins:map_pins=degraded+map-pins:map_pins=unavailable";
+        let composed = compose_ping_mode(base, CURRENT, "");
+        assert_eq!(composed.matches("+map-pins:").count(), 1);
+        assert!(composed.starts_with(&format!("native{CURRENT}")));
     }
 }

@@ -4,7 +4,7 @@
 > **ALPHA TEST — GeDefense WP ↔ Linux Bridge.** The new WordPress bridge is an alpha preview, not production-ready. A fully compromised WordPress can forge bridge records while it holds the shared secret. The Linux lease is limited to two hours, IP/host-bound and only relaxes L7 rate limits/content-pattern checks on verified admin write surfaces. WAF, protocol, upload and kernel enforcement remain active. Do not use the bridge in unsupervised production and do not treat a passing test as a security certification.
 
 
-GeDefense 6.3.1 (V6 · GeDefense Vasili Edition CE) is a security-sensitive universal Linux security fabric.
+GeDefense 6.4.0 (V6 · GeDefense Vasili Edition CE) is a security-sensitive universal Linux security fabric.
 It starts in Observe with all new V6 subsystems (StyX Egress, Titan Exec-Gate, Ephemeral Parser Cells, Witness Client, Emergency Lockdown) **off by default** (Settings v17) and requires explicit, gated operator action before Canary or Enforce or activating Phase-1 defense planes. External trust-anchor and per-host qualification items remain documented in [CHANGELOG.md](CHANGELOG.md).
 
 ## Security invariants
@@ -16,9 +16,10 @@ It starts in Observe with all new V6 subsystems (StyX Egress, Titan Exec-Gate, E
 - The management allowlist is evaluated before the blocklist in XDP.
 - Enforce is unavailable while that allowlist is empty or not synchronized.
 - Public feeds enrich local correlation but are never automatically applied to XDP.
-- Policy state is Ed25519-signed. Runtime settings and behavior/incident state are authenticated separately.
+- Policy state is ML-DSA-87-signed (V2; Ed25519 V1 only inside the explicit `GEDEFENSE_PQC_LEGACY_VERIFY` window). Release/installer manifests, TUF root/feed envelopes and GeoIP sidecars require a hybrid ML-DSA-87 + SLH-DSA signature (both must verify). Runtime settings and behavior/incident state are authenticated separately.
 - Process actions use PID identity checks and pidfds. Kill requires objective evidence revalidation in the Rust broker.
 - Emergency Stop is reported successful only after authoritative core-ledger clearing, authenticated empty-map verification and signed Observe-policy persistence; every intermediate failure remains Degraded/Unverified.
+- The offline A/B updater separates duties: the control plane only pre-verifies and stages a signed bundle (it never writes below `/opt/vgt/gedefense`), and the privileged root worker re-verifies signature/checksums/anti-rollback, runs preflight and applies an atomic slot swap with a 45–60 s health gate and automatic rollback. See [`docs/UPDATER.md`](docs/UPDATER.md).
 
 ## Isolated capture-helper capability boundary (6.1.0, FIND-001 / FIND-008)
 

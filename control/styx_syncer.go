@@ -36,21 +36,27 @@ type styxPolicyCore interface {
 //
 // M3: the identity fields make cgroup-id drift visible. A path-backed cell whose
 // id was re-resolved after a reboot/unit restart is counted in CgroupDriftTotal;
-// an unresolvable path degrades the identity layer (Degraded) while the resolvable
-// part of the policy keeps being applied.
+// a genuinely defect path degrades the identity layer (Degraded) while the
+// resolvable part of the policy keeps being applied. A configured cell whose unit
+// is merely stopped (path absent) is counted in PathsInactive and reported per
+// identity instead: a dormant optional service must not degrade the namespace.
 type StyxSyncStatus struct {
-	State            string              `json:"state"`
-	Capability       string              `json:"capability"`
-	Version          string              `json:"version,omitempty"`
-	Epoch            string              `json:"epoch,omitempty"`
-	Enabled          bool                `json:"enabled"`
-	Mode             string              `json:"mode"`
-	LogFlows         bool                `json:"log_flows"`
-	Cells            int                 `json:"cells"`
-	AllowRules       int                 `json:"allow_rules"`
-	Resolvers        int                 `json:"dns_resolvers"`
-	PathsResolved    int                 `json:"paths_resolved"`
-	PathsUnresolved  int                 `json:"paths_unresolved"`
+	State           string `json:"state"`
+	Capability      string `json:"capability"`
+	Version         string `json:"version,omitempty"`
+	Epoch           string `json:"epoch,omitempty"`
+	Enabled         bool   `json:"enabled"`
+	Mode            string `json:"mode"`
+	LogFlows        bool   `json:"log_flows"`
+	Cells           int    `json:"cells"`
+	AllowRules      int    `json:"allow_rules"`
+	Resolvers       int    `json:"dns_resolvers"`
+	PathsResolved   int    `json:"paths_resolved"`
+	PathsUnresolved int    `json:"paths_unresolved"`
+	// PathsInactive counts configured cgroup paths whose unit is stopped (the path
+	// is absent from the unified hierarchy). Those cells are inactive by host state,
+	// not defective: they are listed in Identities per path and do not set Degraded.
+	PathsInactive    int                 `json:"paths_inactive"`
 	LegacyIDs        int                 `json:"legacy_ids"`
 	CgroupDriftTotal uint64              `json:"cgroup_drift_total"`
 	Degraded         bool                `json:"degraded"`

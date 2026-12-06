@@ -4,11 +4,18 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/updater"
 )
 
 // signedReleaseFixture builds the two directory trees a signed package update touches: the
@@ -418,4 +425,136 @@ func updateWindowReleaseFixture(t *testing.T) (Config, *State, *ReleaseControlle
 		t.Fatal(err)
 	}
 	return cfg, state, release
+}
+
+func TestSignedUpdateWindowAllowsABSymlinkSwapAndOverlapPin(t *testing.T) {
+	root := t.TempDir()
+	releasesDir := filepath.Join(root, "releases")
+	slotOld := filepath.Join(releasesDir, "6.4.0")
+	slotNew := filepath.Join(releasesDir, "6.4.1")
+	stagedDir := filepath.Join(releasesDir, ".staging-ab-test")
+	currentLink := filepath.Join(root, "current")
+
+	relArtifacts := map[string]string{
+		"bin/gedefense-control":         "control-6.4.1",
+		"bin/gedefense-access":          "access-6.4.1",
+		"libexec/gedefense-core":        "core-6.4.1",
+		"libexec/gedefense-cell-helper": "cell-helper-6.4.1",
+		"lib/gedefense/gedefense-ebpf":  "ebpf-6.4.1",
+	}
+	manifestArtifacts := make(map[string]ReleaseArtifact, len(relArtifacts))
+	for rel, newBody := range relArtifacts {
+		oldFile := filepath.Join(slotOld, filepath.FromSlash(rel))
+		stagedFile := filepath.Join(stagedDir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(oldFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(stagedFile), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(oldFile, []byte("old-"+rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(stagedFile, []byte(newBody), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte(newBody))
+		manifestArtifacts[rel] = ReleaseArtifact{
+			SHA256: hex.EncodeToString(sum[:]),
+			Size:   int64(len(newBody)),
+		}
+	}
+	if err := os.Symlink(filepath.Join("releases", "6.4.0"), currentLink); err != nil {
+		t.Fatal(err)
+	}
+
+	activePub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlapPub, overlapPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldActive, oldOverlap := updater.PinnedReleasePublicKeyHex, updater.PinnedReleaseOverlapPublicKeyHex
+	updater.PinnedReleasePublicKeyHex = hex.EncodeToString(activePub)
+	updater.PinnedReleaseOverlapPublicKeyHex = hex.EncodeToString(overlapPub)
+	t.Cleanup(func() {
+		updater.PinnedReleasePublicKeyHex = oldActive
+		updater.PinnedReleaseOverlapPublicKeyHex = oldOverlap
+	})
+
+	envelope := ReleaseManifestEnvelope{
+		Schema:     releaseManifestSchemaV1,
+		Product:    "VGT GeDefense",
+		Version:    "6.4.1",
+		Channel:    "stable",
+		CreatedAt:  time.Unix(1784246400, 0).UTC(),
+		Toolchains: expectedReleaseToolchains(),
+		Artifacts:  manifestArtifacts,
+	}
+	canonical, err := canonicalReleaseManifest(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := ed25519.Sign(overlapPriv, append([]byte(releaseManifestDomain), canonical...))
+	signed := SignedReleaseManifest{
+		Envelope:  envelope,
+		Signer:    fmt.Sprintf("ed25519:%x", overlapPub[:8]),
+		Signature: base64.RawURLEncoding.EncodeToString(sig),
+	}
+	manifestBytes, err := json.Marshal(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(stagedDir, "release-manifest.signed.json")
+	if err := os.WriteFile(manifestPath, manifestBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("VGT_RELEASE_ROOT", currentLink)
+	engine, state := newUpdateWindowEngine(t)
+	engine.captureProtected(productArtifactPaths())
+	if len(engine.protected) != 5 {
+		t.Fatalf("expected 5 protected artifacts, got %d", len(engine.protected))
+	}
+
+	if err := engine.BeginSignedUpdateWindow(manifestPath, "", stagedDir, "ab 6.4.1 rollout", 10*time.Minute); err != nil {
+		t.Fatalf("BeginSignedUpdateWindow failed for A/B overlap manifest: %v", err)
+	}
+	if !engine.AnnotateUpdateWindow("6.4.1", "gedefense-updater", "commit-token-0123456789abcdef") {
+		t.Fatal("AnnotateUpdateWindow returned false")
+	}
+
+	// Simulate Commit(): rename staging to releases/6.4.1 and swap current symlink.
+	if err := os.Rename(stagedDir, slotNew); err != nil {
+		t.Fatal(err)
+	}
+	tempLink := currentLink + ".next"
+	if err := os.Symlink(filepath.Join("releases", "6.4.1"), tempLink); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tempLink, currentLink); err != nil {
+		t.Fatal(err)
+	}
+
+	engine.checkProtected()
+	if degraded, reason := engine.degradedState(); degraded {
+		t.Fatalf("A/B symlink swap degraded XDR unexpectedly: %s", reason)
+	}
+	if len(incidentsWithRule(state, "XDR.SELF_TAMPER")) != 0 {
+		t.Fatal("A/B symlink swap produced XDR.SELF_TAMPER")
+	}
+	if !engine.SignedUpdateWindowActive() {
+		t.Fatal("coordinated A/B update window closed before /updates/finalize")
+	}
+
+	// Subsequent unauthorized modification in 6.4.1 must still fail closed.
+	if err := os.WriteFile(filepath.Join(slotNew, "bin", "gedefense-control"), []byte("tampered-after-swap"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	engine.checkProtected()
+	if degraded, _ := engine.degradedState(); !degraded {
+		t.Fatal("tampering after A/B swap was not detected")
+	}
 }

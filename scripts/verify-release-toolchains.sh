@@ -107,7 +107,33 @@ GO_SECURITY_FLOOR=${GEDEFENSE_GO_SECURITY_FLOOR:-1.27.4}
 command -v go >/dev/null 2>&1 || { echo "missing Go toolchain" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || { echo "missing Node.js toolchain" >&2; exit 1; }
 
-ACTUAL_GO_VERSION=$(go env GOVERSION | sed -E 's/^go//; s/-X:[^[:space:]]+$//')
+# FIND-NEW-04: the repository root has no go.mod, so a bare `go env GOVERSION`
+# reports the host Go (e.g. 1.27.1) instead of the pinned release toolchain.
+# Resolve the version module-aware from the module that owns go.mod, then fall
+# back to an explicit GOTOOLCHAIN selection, then to the host toolchain. The
+# security-floor check below is unchanged.
+resolve_go_version(){
+  local module=$1 value=""
+  if [[ -f $ROOT/$module/go.mod ]]; then
+    value=$( cd "$ROOT/$module" && go env GOVERSION 2>/dev/null || true )
+  fi
+  printf '%s\n' "$value"
+}
+ACTUAL_GO_RAW=$(resolve_go_version control)
+[[ -n $ACTUAL_GO_RAW ]] || ACTUAL_GO_RAW=$(resolve_go_version gateway)
+[[ -n $ACTUAL_GO_RAW ]] || ACTUAL_GO_RAW=$(GOTOOLCHAIN="go$EXPECTED_GO" go env GOVERSION 2>/dev/null || true)
+[[ -n $ACTUAL_GO_RAW ]] || ACTUAL_GO_RAW=$(go env GOVERSION 2>/dev/null || true)
+[[ -n $ACTUAL_GO_RAW ]] || { echo "unable to determine the Go toolchain version" >&2; exit 1; }
+# The pinned toolchain must also be declared by the modules that are released,
+# not only in TOOLCHAINS.lock; a silent module drift would otherwise pass.
+for module in control gateway; do
+  module_toolchain=$(grep -E '^toolchain go[0-9]+\.[0-9]+\.[0-9]+$' "$ROOT/$module/go.mod" 2>/dev/null | awk '{print $2}')
+  [[ $module_toolchain == "go$EXPECTED_GO" ]] || {
+    echo "FAIL: $module/go.mod toolchain '${module_toolchain:-<missing>}' does not match TOOLCHAINS.lock go$EXPECTED_GO" >&2
+    exit 1
+  }
+done
+ACTUAL_GO_VERSION=$(printf '%s' "$ACTUAL_GO_RAW" | sed -E 's/^go//; s/-X:[^[:space:]]+$//')
 ACTUAL_NODE=$(node --version)
 ACTUAL_NODE_VERSION=${ACTUAL_NODE#v}
 if ! version_ge "$ACTUAL_GO_VERSION" "$EXPECTED_GO"; then

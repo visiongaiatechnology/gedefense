@@ -216,6 +216,16 @@ func NewAPIServer(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	// (G-WEB-05 / F-23).
 	mux.HandleFunc("GET /assets/{name...}", s.asset)
 	mux.HandleFunc("GET /api/v1/status", s.auth(s.status))
+	// AP 6c: authenticated offline-update upload. The mutating endpoints enforce
+	// the Critical-Unlock step-up in-handler on top of the standard auth gate;
+	// the control plane stages only and never writes below /opt.
+	mux.HandleFunc("POST /api/v1/updates/upload", s.auth(s.updatesUpload))
+	mux.HandleFunc("GET /api/v1/updates/status", s.auth(s.updatesStatus))
+	mux.HandleFunc("POST /api/v1/updates/reject", s.auth(s.updatesReject))
+	// AP 6.4: A/B worker window coordination + authorized finalize/rebaseline.
+	mux.HandleFunc("POST /api/v1/updates/window/open", s.auth(s.updatesWindowOpen))
+	mux.HandleFunc("POST /api/v1/updates/window/close", s.auth(s.updatesWindowClose))
+	mux.HandleFunc("POST /api/v1/updates/finalize", s.auth(s.updatesFinalize))
 	// POINT 5 / P5-T3: the Emergency Lockdown surface. Status is read-only and
 	// bounded; the two emergency routes are exempted from the evidence gate below
 	// because the gate must never be able to seal the way out of its own condition.

@@ -73,10 +73,63 @@ func crossViewTapOwnerPath(event CoreCrossViewEvent) string {
 	return "unknown"
 }
 
-// claimCrossViewRecord dedupes by the mandated (ts,domain,kind,pid,ino) key.
+// crossViewRecordCooldownTTL is the suppression window of one cross-view
+// condition identity. The verifier re-emits every still-present contradiction on
+// each scan with a fresh TsNS, so the old (ts,domain,kind,pid,ino) key suppressed
+// nothing that persisted: a long-lived process with a (deleted) library mapping
+// produced a new XDR.LIBRARY_CROSSVIEW incident every 20 s. Twenty minutes keeps
+// exactly one incident per condition and still re-reports a condition the
+// operator never fixed.
+const crossViewRecordCooldownTTL = 20 * time.Minute
+
+// Library mismatches are split into their two maintenance classes so neither can
+// suppress the other:
+//
+//   - LIB_DELETED: the kernel already marks the mapping deleted. After a package
+//     update or a library rotation this is expected; it is a maintenance hint
+//     with a long cooldown.
+//   - LIB_FOREIGN: a mapped system library the package database does not own.
+//     This is the real cross-view contradiction and keeps its own, shorter
+//     cooldown so it is re-reported sooner.
+//
+// A new ino (new mapping) is a new key in both classes and is never suppressed.
+const (
+	crossViewLibraryDeletedCooldownTTL = 20 * time.Minute
+	crossViewLibraryForeignCooldownTTL = 15 * time.Minute
+)
+
+// claimCrossViewRecord dedupes one verifier record by its stable condition
+// identity (domain, kind, pid, ino) - deliberately WITHOUT event.TsNS.
+//
+// TsNS is the observation timestamp and therefore new on every scan; keying on it
+// made the dedupe window useless for anything that persists. The identity used
+// here stays stable for as long as the condition exists, while a genuinely new
+// mapping (new ino) or a different process (new pid) is still a new key.
+//
+// Library mismatches extend the key with their maintenance class, so a (deleted)
+// maintenance hint can never suppress the foreign-library signal for the same
+// mapping and vice versa.
 func (e *XDREngine) claimCrossViewRecord(event CoreCrossViewEvent, now time.Time) bool {
-	key := fmt.Sprintf("event:%d|%d|%d|%d|%d", event.TsNS, event.Domain, event.Kind, event.PID, event.Ino)
-	return e.claimCrossViewSeen(key, now, crossViewDedupeTTL)
+	key := fmt.Sprintf("record:%d|%d|%d|%d", event.Domain, event.Kind, event.PID, event.Ino)
+	ttl := crossViewRecordCooldownTTL
+	if event.Kind == CrossViewKindLibraryMismatch {
+		switch event.DetailCode {
+		case CrossViewDetailLibDeleted:
+			key = fmt.Sprintf("lib-deleted:%d|%d|%d|%d", event.Domain, event.Kind, event.PID, event.Ino)
+			ttl = crossViewLibraryDeletedCooldownTTL
+		case CrossViewDetailLibForeign:
+			key = fmt.Sprintf("lib-foreign:%d|%d|%d|%d", event.Domain, event.Kind, event.PID, event.Ino)
+			ttl = crossViewLibraryForeignCooldownTTL
+		}
+	}
+	return e.claimCrossViewSeen(key, now, ttl)
+}
+
+// crossViewLibraryDeleted reports whether one contradiction is the maintenance
+// class of an already-deleted library mapping (as opposed to a foreign library the
+// package database does not own).
+func crossViewLibraryDeleted(event CoreCrossViewEvent) bool {
+	return event.Kind == CrossViewKindLibraryMismatch && event.DetailCode == CrossViewDetailLibDeleted
 }
 
 // claimCrossViewSeen is the bounded dedupe/bookkeeping primitive.
@@ -90,13 +143,9 @@ func (e *XDREngine) claimCrossViewSeen(key string, now time.Time, ttl time.Durat
 		return false
 	}
 	e.crossViewSeen[key] = now.Add(ttl)
-	if len(e.crossViewSeen) > crossViewSeenLimit {
-		for seenKey, until := range e.crossViewSeen {
-			if !until.After(now) {
-				delete(e.crossViewSeen, seenKey)
-			}
-		}
-	}
+	// Deleting entries never releases a Go map's buckets; rebuild the map at its
+	// bound so the peak layout of a flood is not kept for the process lifetime.
+	e.crossViewSeen = compactSeenMap(e.crossViewSeen, now, crossViewSeenLimit)
 	return true
 }
 

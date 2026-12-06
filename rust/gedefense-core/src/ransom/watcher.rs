@@ -92,6 +92,23 @@ fn process_ring_item(raw: &[u8], queue: &Mutex<RansomQueue>) {
         guard.last_event_ts = event.ts_ns;
         return;
     }
+    // v6.3.2 AP 1: a maintainer-script child (`sh`, `rm`, `mv`) started by a
+    // verified root package-manager/systemd maintenance chain is never frozen
+    // for a rename storm. The kernel already skips the package-manager task
+    // itself through the maintenance rename tier; this ancestry check covers
+    // the children whose own binary is an ordinary system tool.
+    if event.signal == RANSOM_SIGNAL_RENAME_STORM
+        && process_tree::maintenance_chain_verified(event.tgid as i32).unwrap_or(false)
+    {
+        let mut guard = lock_queue(queue);
+        guard.stops_skipped = guard.stops_skipped.saturating_add(1);
+        guard.last_event_ts = event.ts_ns;
+        eprintln!(
+            "GeDefense ransomware freeze skipped verified maintenance chain tgid={} pgid={pgid}",
+            event.tgid
+        );
+        return;
+    }
     // FP guard: never freeze or queue for tree-kill a group that contains a
     // verified trusted package/build/service executable (backed by /proc/<pid>/exe)
     // or a protected core/init/systemd task (LIN-H04).

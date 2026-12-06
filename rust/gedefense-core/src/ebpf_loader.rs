@@ -21,7 +21,12 @@ pub(crate) const STYX_MANDATORY_VETO_V4: &[(u32, [u8; 4])] = &[
     (4, [224, 0, 0, 0]),
 ];
 pub(crate) const STYX_MANDATORY_VETO_V6: &[(u32, [u8; 16])] = &[
-    (128, [0xfd, 0x00, 0x0e, 0xc2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02, 0x54]),
+    (
+        128,
+        [
+            0xfd, 0x00, 0x0e, 0xc2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02, 0x54,
+        ],
+    ),
     (10, [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
     (8, [0xff, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
 ];
@@ -41,34 +46,35 @@ impl KernelCore {
         // operator never silently gets the public identity.
         let chameleon = chameleon::ChameleonProfile::from_manifest(chameleon_manifest)?;
         chameleon::install_active(chameleon.clone());
-        let mut ebpf =
-            chameleon::ManagedEbpf::new(chameleon.load_object(object)?);
+        let mut ebpf = chameleon::ManagedEbpf::new(chameleon.load_object(object)?);
         // V6.3.0 AP-0: pin the critical kernel maps before any feature module
         // consumes its map handle, and take the expected pin manifest. A host
         // without bpffs degrades to `pins=unavailable`, never fails the core.
         let self_defense = self_defense::SelfDefenseCore::load(&mut ebpf, bpf_pin_root);
-        let xdp_mode = {
-            let program: &mut Xdp = ebpf
-                .program_mut("gedefense_xdp")
-                .ok_or("XDP program missing")?
-                .try_into()?;
-            program.load()?;
-            match program.attach(iface, XdpMode::Driver) {
-                Ok(_) => Some("native"),
-                Err(native) => {
-                    eprintln!("native XDP unavailable ({native}); using generic mode");
-                    match program.attach(iface, XdpMode::Skb) {
-                        Ok(_) => Some("generic"),
-                        Err(generic) => {
-                            eprintln!(
-                                "generic XDP unavailable ({generic}); using TC ingress kernel enforcement"
-                            );
-                            None
-                        }
-                    }
-                }
-            }
-        };
+        // AP 6.4: pinned XDP/LSM links from the previous core instance are
+        // adopted across restarts (BPF_LINK_UPDATE where the kernel supports it,
+        // attach-first-then-release otherwise). A host without bpffs keeps the
+        // legacy attach path and the status reports `legacy`/`unavailable`; no
+        // continuity is claimed that the kernel cannot provide.
+        let links_dir = link_handoff::prepare_links_dir(bpf_pin_root);
+        // AP 6.4: every link-pin family must produce dot-free bpffs names. XDP and
+        // LSM go through pin_paths; this explicit cgroup check keeps the fourth
+        // family (currently kernel-persistent AllowOverride, no pin) from silently
+        // bypassing the scope encoder if it is ever pinned.
+        if let Some(links) = links_dir.as_deref() {
+            debug_assert!(link_handoff::cgroup_pin_paths(links, "cgroup-root").is_some());
+        }
+        let mut handoff = link_handoff::LinkHandoffStatus::new();
+        let mut cell_lsm_handoff: Option<link_handoff::HandoffState> = None;
+        let mut titan_lsm_handoff: Option<link_handoff::HandoffState> = None;
+        let (xdp_mode, xdp_handoff) = link_handoff::attach_xdp(
+            &mut ebpf,
+            iface,
+            links_dir.as_deref(),
+            &mut handoff.counters,
+        )?;
+        handoff.xdp = xdp_handoff;
+        let xdp_mode: Option<&'static str> = xdp_mode;
         let ingress_mode: &'static str = match xdp_mode {
             Some(mode) => mode,
             None => {
@@ -122,6 +128,14 @@ impl KernelCore {
             CgroupSkbAttachType::Egress,
             CgroupAttachMode::AllowOverride,
         )?;
+        // AP 6.4: cgroup attach stays on the idempotent AllowOverride path.
+        // aya 0.14 returns either a bpf_link or a legacy BPF_PROG_ATTACH wrapper
+        // for the same program type depending on the kernel, and there is no
+        // update API for cgroup links; unconditionally taking/pinning the link
+        // would risk detaching a just-attached program on the legacy variant.
+        // The restart contract is therefore the kernel-persistent cgroup attach
+        // itself: honest status `legacy`, no pin-continuity claim.
+        handoff.cgroup = link_handoff::HandoffState::Legacy;
         // V6.3.0 AP-6: cgroup_skb/ingress RX flow observer. Observe-only (the
         // program always returns TC_ACT_OK); an unavailable hook keeps
         // RxObservationAvailable=false in the control plane and is reported
@@ -136,7 +150,9 @@ impl KernelCore {
         let bpf_lsm_active = match titan_exec::bpf_lsm_active_from_sys_fs() {
             Ok(active) => active,
             Err(error) => {
-                eprintln!("BPF LSM activation probe failed ({error}); treating BPF LSM as inactive");
+                eprintln!(
+                    "BPF LSM activation probe failed ({error}); treating BPF LSM as inactive"
+                );
                 false
             }
         };
@@ -152,14 +168,24 @@ impl KernelCore {
                     eprintln!("BPF LSM BTF unavailable ({error}); LSM attach disabled");
                     None
                 }
-                Err(error) => return Err(format!("required BPF LSM BTF unavailable: {error}").into()),
+                Err(error) => {
+                    return Err(format!("required BPF LSM BTF unavailable: {error}").into())
+                }
             }
         } else {
             None
         };
         let cell_lsm_attached = match &lsm_btf {
-            Some(btf) => match attach_cell_socket_lsm(&mut ebpf, btf) {
-                Ok(()) => true,
+            Some(btf) => match attach_cell_socket_lsm(
+                &mut ebpf,
+                btf,
+                links_dir.as_deref(),
+                &mut handoff.counters,
+            ) {
+                Ok(state) => {
+                    cell_lsm_handoff = Some(state);
+                    true
+                }
                 Err(error) if !require_cell_lsm => {
                     eprintln!(
                         "BPF LSM unavailable ({error}); Gaia Cell host socket reinforcement disabled"
@@ -225,9 +251,8 @@ impl KernelCore {
         )?;
         // Point 3: all §4 maps are taken here so a mismatched eBPF object fails
         // at startup (no silent "sensor online but blind" state).
-        let mut styx_global = AyaArray::try_from(
-            ebpf.take_map("STYX_GLOBAL").ok_or("STYX_GLOBAL missing")?,
-        )?;
+        let mut styx_global =
+            AyaArray::try_from(ebpf.take_map("STYX_GLOBAL").ok_or("STYX_GLOBAL missing")?)?;
         let styx_mode = AyaHashMap::try_from(
             ebpf.take_map("CELL_EGRESS_MODE")
                 .ok_or("CELL_EGRESS_MODE missing")?,
@@ -274,9 +299,8 @@ impl KernelCore {
             styx_flow::encode_styx_global(styx_epoch as u32, STYX_MODE_OFF, 0),
             0,
         )?;
-        let styx_flow_events = RingBuf::try_from(
-            ebpf.take_map("FLOW_EVENTS").ok_or("FLOW_EVENTS missing")?,
-        )?;
+        let styx_flow_events =
+            RingBuf::try_from(ebpf.take_map("FLOW_EVENTS").ok_or("FLOW_EVENTS missing")?)?;
         let styx_flow_emitted = PerCpuArray::try_from(
             ebpf.take_map("FLOW_EVENTS_EMITTED")
                 .ok_or("FLOW_EVENTS_EMITTED missing")?,
@@ -301,56 +325,71 @@ impl KernelCore {
             ebpf.take_map("EGRESS_POLICY_DROPS")
                 .ok_or("EGRESS_POLICY_DROPS missing")?,
         )?;
-        let styx_resolved = ebpf.take_map("STYX_RESOLVED").ok_or("STYX_RESOLVED missing")?;
+        let styx_resolved = ebpf
+            .take_map("STYX_RESOLVED")
+            .ok_or("STYX_RESOLVED missing")?;
         let flow_agg_v4 = ebpf.take_map("FLOW_AGG_V4").ok_or("FLOW_AGG_V4 missing")?;
         let flow_agg_v6 = ebpf.take_map("FLOW_AGG_V6").ok_or("FLOW_AGG_V6 missing")?;
         // Point 1 (§4): Titan exec-gate maps are always taken, even while BPF
         // LSM is inactive, so a stale eBPF object fails loudly at startup.
         let titan_exec_state = AyaArray::try_from(
-            ebpf.take_map("TITAN_EXEC_STATE").ok_or("TITAN_EXEC_STATE missing")?,
+            ebpf.take_map("TITAN_EXEC_STATE")
+                .ok_or("TITAN_EXEC_STATE missing")?,
         )?;
         let titan_exec_offsets = AyaArray::try_from(
-            ebpf.take_map("TITAN_EXEC_OFFSETS").ok_or("TITAN_EXEC_OFFSETS missing")?,
+            ebpf.take_map("TITAN_EXEC_OFFSETS")
+                .ok_or("TITAN_EXEC_OFFSETS missing")?,
         )?;
         let titan_exec_modes = AyaHashMap::try_from(
-            ebpf.take_map("TITAN_EXEC_MODE").ok_or("TITAN_EXEC_MODE missing")?,
+            ebpf.take_map("TITAN_EXEC_MODE")
+                .ok_or("TITAN_EXEC_MODE missing")?,
         )?;
         let titan_exec_policy = AyaHashMap::try_from(
-            ebpf.take_map("TITAN_EXEC_POLICY").ok_or("TITAN_EXEC_POLICY missing")?,
+            ebpf.take_map("TITAN_EXEC_POLICY")
+                .ok_or("TITAN_EXEC_POLICY missing")?,
         )?;
         let titan_exec_events = RingBuf::try_from(
-            ebpf.take_map("TITAN_EXEC_EVENTS").ok_or("TITAN_EXEC_EVENTS missing")?,
+            ebpf.take_map("TITAN_EXEC_EVENTS")
+                .ok_or("TITAN_EXEC_EVENTS missing")?,
         )?;
         let titan_exec_emitted = PerCpuArray::try_from(
             ebpf.take_map("TITAN_EXEC_EVENTS_EMITTED")
                 .ok_or("TITAN_EXEC_EVENTS_EMITTED missing")?,
         )?;
         let titan_exec_ring_drops = PerCpuArray::try_from(
-            ebpf.take_map("TITAN_EXEC_RING_DROPS").ok_or("TITAN_EXEC_RING_DROPS missing")?,
+            ebpf.take_map("TITAN_EXEC_RING_DROPS")
+                .ok_or("TITAN_EXEC_RING_DROPS missing")?,
         )?;
         let titan_exec_read_failures = PerCpuArray::try_from(
-            ebpf.take_map("TITAN_EXEC_READ_FAILURES").ok_or("TITAN_EXEC_READ_FAILURES missing")?,
+            ebpf.take_map("TITAN_EXEC_READ_FAILURES")
+                .ok_or("TITAN_EXEC_READ_FAILURES missing")?,
         )?;
         let titan_exec_denies = PerCpuArray::try_from(
-            ebpf.take_map("TITAN_EXEC_POLICY_DENIES").ok_or("TITAN_EXEC_POLICY_DENIES missing")?,
+            ebpf.take_map("TITAN_EXEC_POLICY_DENIES")
+                .ok_or("TITAN_EXEC_POLICY_DENIES missing")?,
         )?;
         let titan_exec_audits = PerCpuArray::try_from(
-            ebpf.take_map("TITAN_EXEC_POLICY_AUDITS").ok_or("TITAN_EXEC_POLICY_AUDITS missing")?,
+            ebpf.take_map("TITAN_EXEC_POLICY_AUDITS")
+                .ok_or("TITAN_EXEC_POLICY_AUDITS missing")?,
         )?;
         let titan_exec_ctime_rejects = PerCpuArray::try_from(
-            ebpf.take_map("TITAN_EXEC_CTIME_REJECTS").ok_or("TITAN_EXEC_CTIME_REJECTS missing")?,
+            ebpf.take_map("TITAN_EXEC_CTIME_REJECTS")
+                .ok_or("TITAN_EXEC_CTIME_REJECTS missing")?,
         )?;
         // Point 5 (§5/§8): the lockdown maps are mandatory like every other §4
         // map. A stale eBPF object must fail startup instead of running the
         // command surface without a kernel word to verify against.
         let lockdown_state = AyaArray::try_from(
-            ebpf.take_map("LOCKDOWN_STATE").ok_or("LOCKDOWN_STATE missing")?,
+            ebpf.take_map("LOCKDOWN_STATE")
+                .ok_or("LOCKDOWN_STATE missing")?,
         )?;
         let lockdown_drops = PerCpuArray::try_from(
-            ebpf.take_map("LOCKDOWN_DROPS").ok_or("LOCKDOWN_DROPS missing")?,
+            ebpf.take_map("LOCKDOWN_DROPS")
+                .ok_or("LOCKDOWN_DROPS missing")?,
         )?;
         let lockdown_witness = PerCpuArray::try_from(
-            ebpf.take_map("LOCKDOWN_WITNESS_PASSES").ok_or("LOCKDOWN_WITNESS_PASSES missing")?,
+            ebpf.take_map("LOCKDOWN_WITNESS_PASSES")
+                .ok_or("LOCKDOWN_WITNESS_PASSES missing")?,
         )?;
         let (titan_epoch, titan_epoch_hex) = random_epoch_word()?;
         let mut titan_exec = TitanExecGate {
@@ -402,13 +441,23 @@ impl KernelCore {
         }
         if titan_exec.offsets_valid && titan_slots_supported && bpf_lsm_active {
             match &lsm_btf {
-                Some(btf) => match attach_titan_exec_lsm(&mut ebpf, btf) {
-                    Ok(()) => titan_exec.attached = true,
+                Some(btf) => match attach_titan_exec_lsm(
+                    &mut ebpf,
+                    btf,
+                    links_dir.as_deref(),
+                    &mut handoff.counters,
+                ) {
+                    Ok(state) => {
+                        titan_exec.attached = true;
+                        titan_lsm_handoff = Some(state);
+                    }
                     Err(error) if !require_cell_lsm => eprintln!(
                         "Titan exec gate attach failed ({error}); enforcement unavailable"
                     ),
                     Err(error) => {
-                        return Err(format!("required Titan exec BPF LSM attach failed: {error}").into())
+                        return Err(
+                            format!("required Titan exec BPF LSM attach failed: {error}").into(),
+                        )
                     }
                 },
                 None => eprintln!("Titan exec gate not attached: BPF LSM BTF unavailable"),
@@ -425,6 +474,14 @@ impl KernelCore {
         } else {
             eprintln!("Titan exec STATE/OFFSETS left at fail-safe zero words (offsets invalid)");
         }
+        // AP 6.4: one honest LSM handoff token for cell-socket and Titan hooks;
+        // the worst hook outcome wins.
+        handoff.lsm = match (cell_lsm_handoff, titan_lsm_handoff) {
+            (Some(cell), Some(titan)) => cell.worst(titan),
+            (Some(cell), None) => cell,
+            (None, Some(titan)) => titan,
+            (None, None) => link_handoff::HandoffState::Unavailable,
+        };
         let mut mode = String::from(ingress_mode);
         if styx_ingress.attached() {
             mode.push_str("+styx-rx");
@@ -437,11 +494,30 @@ impl KernelCore {
             titan_exec.enforcement_available(),
             titan_exec.mode,
         ));
+        // AP 6.4: additive pin-handoff projection. Existing suffix consumers keep
+        // parsing by their own `+token` prefixes; a control plane that does not
+        // know these tokens simply displays/ignores them. The `+map-pins:` token
+        // is deliberately NOT frozen into `mode`: `KernelCore::ping_mode()`
+        // appends the current token on every PING so a later pin recovery is
+        // visible instead of being pinned to the startup degradation.
+        mode.push_str(&handoff.ping_suffix());
+        eprintln!(
+            "pin handoff: xdp_link={} lsm_link={} cgroup_link={} link_replace_ok={} link_replace_fail={} link_pin_ok={} link_pin_fail={}",
+            handoff.xdp.token(),
+            handoff.lsm.token(),
+            handoff.cgroup.token(),
+            handoff.counters.replace_ok,
+            handoff.counters.replace_fail,
+            handoff.counters.pin_ok,
+            handoff.counters.pin_fail
+        );
         let mut lockdown_config = lockdown::LockdownConfig::default();
         lockdown_config.state_file = Path::new(lockdown_state_path).to_path_buf();
         let lockdown = lockdown::LockdownCore::new(
             lockdown_config,
-            Arc::new(AyaLockdownWordStore { map: Mutex::new(lockdown_state) }),
+            Arc::new(AyaLockdownWordStore {
+                map: Mutex::new(lockdown_state),
+            }),
             Arc::new(LiveLockdownCounters {
                 drops: lockdown_drops,
                 witness_passes: lockdown_witness,
@@ -455,8 +531,11 @@ impl KernelCore {
         let ransom = ransom::RansomCore::load(&mut ebpf)?;
         // M2.4: mandatory CRED_GUARD_* maps, protected-inode policy, optional
         // file_open LSM attach (active=0 when BPF-LSM/BTF/policy are unavailable).
-        let credential_guard =
-            credential_guard::CredentialGuardCore::load(&mut ebpf, lsm_btf.as_ref(), bpf_lsm_active)?;
+        let credential_guard = credential_guard::CredentialGuardCore::load(
+            &mut ebpf,
+            lsm_btf.as_ref(),
+            bpf_lsm_active,
+        )?;
         let xdr_kernel = xdr_kernel::XdrKernelCore::load(&mut ebpf)?;
         // V6.3.0 AP-1: mandatory EXEC_INODE_* maps, BTF exe-inode offsets and the
         // default trusted path contract (fail-open when BTF is unavailable, with
@@ -464,8 +543,7 @@ impl KernelCore {
         let exec_inode = exec_inode::ExecInodeCore::load(&mut ebpf)?;
         // V6.3.0 AP-2: mandatory BPF_GUARD_* maps, optional LSM/TP/kprobe attach;
         // unsupported hooks are reported as `attached=0`, never as enforcement.
-        let bpf_guard =
-            bpf_guard::BpfGuardCore::load(&mut ebpf, lsm_btf.as_ref(), bpf_lsm_active)?;
+        let bpf_guard = bpf_guard::BpfGuardCore::load(&mut ebpf, lsm_btf.as_ref(), bpf_lsm_active)?;
         // V6.3.0 AP-3: cross-view supports (socket-tap ring + counters); the
         // verifier itself drives the scans from the poll cadence.
         let mut cross_view = cross_view::CrossViewCore::load(&mut ebpf)?;
@@ -577,31 +655,41 @@ pub(crate) fn random_styx_epoch() -> Result<(u64, String), BoxError> {
 
 /// §0/§6: the Cell socket LSM program is only loaded with an active LSM list
 /// (the caller checked `/sys/kernel/security/lsm`); BTF is parsed once per start.
-pub(crate) fn attach_cell_socket_lsm(ebpf: &mut Ebpf, btf: &Btf) -> Result<(), BoxError> {
-    let program: &mut Lsm = ebpf
-        .program_mut(&chameleon::program_name("gedefense_cell_socket_create"))
-        .ok_or("Gaia Cell socket LSM program missing")?
-        .try_into()?;
-    program.load("socket_create", btf)?;
-    program.attach()?;
-    Ok(())
+/// AP 6.4: the link is handed over from the previous instance via bpffs pins.
+pub(crate) fn attach_cell_socket_lsm(
+    ebpf: &mut Ebpf,
+    btf: &Btf,
+    links_dir: Option<&Path>,
+    counters: &mut link_handoff::HandoffCounters,
+) -> Result<link_handoff::HandoffState, BoxError> {
+    link_handoff::attach_lsm(
+        ebpf,
+        &[("gedefense_cell_socket_create", "socket_create")],
+        btf,
+        links_dir,
+        counters,
+    )
 }
 
 /// §6: load and attach both Titan exec-gate hooks; only called when BPF LSM is
 /// active and the BTF offsets were validated. Both attaches share one BTF.
-pub(crate) fn attach_titan_exec_lsm(ebpf: &mut Ebpf, btf: &Btf) -> Result<(), BoxError> {
-    for (symbol, hook) in [
-        ("gedefense_titan_exec_bprm", "bprm_check_security"),
-        ("gedefense_titan_exec_mmap", "mmap_file"),
-    ] {
-        let program: &mut Lsm = ebpf
-            .program_mut(&chameleon::program_name(symbol))
-            .ok_or_else(|| format!("Titan exec LSM program {symbol} missing"))?
-            .try_into()?;
-        program.load(hook, btf)?;
-        program.attach()?;
-    }
-    Ok(())
+/// AP 6.4: both links are handed over from the previous instance via bpffs pins.
+pub(crate) fn attach_titan_exec_lsm(
+    ebpf: &mut Ebpf,
+    btf: &Btf,
+    links_dir: Option<&Path>,
+    counters: &mut link_handoff::HandoffCounters,
+) -> Result<link_handoff::HandoffState, BoxError> {
+    link_handoff::attach_lsm(
+        ebpf,
+        &[
+            ("gedefense_titan_exec_bprm", "bprm_check_security"),
+            ("gedefense_titan_exec_mmap", "mmap_file"),
+        ],
+        btf,
+        links_dir,
+        counters,
+    )
 }
 
 pub(crate) fn random_epoch() -> Result<String, BoxError> {

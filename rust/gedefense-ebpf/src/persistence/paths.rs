@@ -59,11 +59,18 @@ pub(crate) fn offsets_table_ok() -> bool {
 }
 
 /// A field of `width` bytes at `offset` lies inside a structure of `size` bytes.
+///
+/// The check deliberately avoids `saturating_add`: on Linux 7.0 the BPF
+/// verifier narrowed the saturated `u32` fallback branch of the inlined check
+/// to `0xfffffff7..=0xffffffff`, so adding that "offset" to a
+/// `trusted_ptr_file()` was rejected as out of bounds
+/// (`value 4294967287 makes trusted_ptr_ pointer be out of bounds`). The
+/// subtraction form below is overflow-free for every `u32` input and leaves the
+/// verifier with the real upper bound `offset <= size - width <=
+/// PERSIST_MAX_STRUCT_SIZE`.
 #[inline(always)]
 pub(crate) fn field_fits(offset: u32, width: u32, size: u32) -> bool {
-    size > 0
-        && size <= PERSIST_MAX_STRUCT_SIZE
-        && offset.saturating_add(width) <= size
+    size > 0 && size <= PERSIST_MAX_STRUCT_SIZE && width <= size && offset <= size - width
 }
 
 /// BTF-resolved `file`/`inode`/`super_block`/`dentry` identity offsets.
@@ -265,8 +272,8 @@ pub(crate) fn vm_offsets(readv: bool) -> Option<(u32, u32, u32)> {
         || pid == target
         || size < 16
         || size > PERSIST_MAX_TRACEPOINT_BYTES
-        || pid.saturating_add(4) > size
-        || target.saturating_add(4) > size
+        || u64::from(pid) + 4 > u64::from(size)
+        || u64::from(target) + 4 > u64::from(size)
     {
         return None;
     }

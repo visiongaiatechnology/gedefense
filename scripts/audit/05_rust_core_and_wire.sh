@@ -37,12 +37,13 @@ for forbidden_dependency in ('serde', 'toml'):
 helper_sources = {}
 for source_path in sorted((root / 'rust' / 'gedefense-cell-helper' / 'src').glob('*.rs')):
     helper_sources[source_path.name] = source_path.read_text(encoding='utf-8')
-for required in ('main.rs', 'protocol.rs', 'config.rs', 'lifecycle.rs', 'export.rs', 'types.rs', 'sandbox.rs', 'seccomp.rs'):
+for required in ('main.rs', 'protocol.rs', 'protocol_fd.rs', 'protocol_list.rs', 'config.rs', 'lifecycle.rs', 'export.rs', 'types.rs', 'sandbox.rs', 'seccomp.rs'):
     if required not in helper_sources:
         missing.append(f'helper-crate: missing source {required}')
 sandbox = helper_sources.get('sandbox.rs', '')
 seccomp = helper_sources.get('seccomp.rs', '')
 protocol = helper_sources.get('protocol.rs', '')
+protocol_fd = helper_sources.get('protocol_fd.rs', '')
 config = helper_sources.get('config.rs', '')
 export = helper_sources.get('export.rs', '')
 lifecycle = helper_sources.get('lifecycle.rs', '')
@@ -84,13 +85,22 @@ for denied in (
 ):
     need('helper-seccomp', seccomp, f'libc::SYS_{denied}')
 
-# VGTGC2 wire contract (§3): HMAC-SHA256, SO_PEERCRED, bounded timestamp/replay,
+# VGT5 wire contract (§3): HMAC-SHA-512, SO_PEERCRED, bounded timestamp/replay,
 # size limits and exactly one SCM_RIGHTS FD.
 for anchor in (
-    'VGTGC2', 'VGTGC2R', 'fn verify_mac', 'fn parse_request', 'libc::SO_PEERCRED',
-    'libc::SCM_RIGHTS', 'REPLAY_CACHE_CAPACITY', 'MAX_REQUEST_BYTES', 'MAX_REQUESTS_PER_CONNECTION',
+    'VGT5', 'VGT5R', 'MAC_DOMAIN_V2', 'fn mac_parts', 'fn verify_mac', 'fn parse_request',
+    'REPLAY_CACHE_CAPACITY', 'MAX_REQUEST_BYTES', 'MAX_REQUESTS_PER_CONNECTION',
 ):
     need('helper-protocol', protocol, anchor)
+# v6.4.0 AP5f3 — Anchor nachgezogen, keine Abschwächung: the SCM_RIGHTS/
+# SO_PEERCRED transport moved verbatim into `protocol_fd.rs` (module split for
+# reviewability). Every primitive stays pinned in its new home: peer credentials,
+# exactly-one-fd send/receive and the raw libc constants.
+for anchor in (
+    'fn peer_uid(fd: RawFd)', 'fn send_fd(fd: RawFd, fd_to_send: RawFd, data: &[u8])',
+    'fn recv_fd(fd: RawFd, max_data: usize)', 'libc::SO_PEERCRED', 'libc::SCM_RIGHTS',
+):
+    need('helper-fd', protocol_fd, anchor)
 need_match('helper-protocol', protocol, 'timestamp window is bounded to +-30s', r'abs_diff\(ts\) > TIME_WINDOW_SECS')
 need('helper-protocol', protocol, 'pub fn parse_response')
 need('helper-protocol', protocol, 'fn encode_line')
@@ -135,7 +145,12 @@ need('helper-main', main, 'probe_cgroup_root(&cli.cgroup_root)')
 need('helper-main', main, 'capability-check-failed missing=')
 if 'Path::new("/sys/fs/cgroup/cgroup.kill")' in main:
     missing.append('helper-main: cgroup.kill must be probed in a child of the CLI cgroup-root, not the kernel root cgroup')
-need('helper-main', main, 'VGTGC2 listener')
+# v6.4.0 AP5f3 — Anchor nachgezogen, keine Abschwächung: the obsolete doc
+# tag was replaced by the real listener/setup code anchors (socket bind, replay
+# cache and bounded request loop stay pinned elsewhere in this stage).
+need('helper-main', main, 'fn setup_listener(path: &Path, owner_uid: u32, gid: u32) -> Result<UnixListener, ErrorCode> {')
+need('helper-main', main, 'UnixListener::bind(path)')
+need('helper-main', main, 'protocol::REPLAY_CACHE_CAPACITY')
 
 # execve may only exist in sandbox.rs; no helper module other than sandbox.rs may
 # contain a shell/command sink (the pre-existing daemon gate above is untouched).
@@ -150,7 +165,7 @@ for name, source in helper_sources.items():
         if re.search(pattern, body):
             missing.append(f'helper-crate: forbidden execution primitive in {name}: {pattern}')
 
-# --- Go control plane: VGTGC2 client, manager, settings, API, host layers ----
+# --- Go control plane: VGT5 client, manager, settings, API, host layers ------
 client = read('control/parser_cells_client.go')
 manager = read('control/parser_cells_manager.go')
 manager_ops = read('control/parser_cells_manager_ops.go')
@@ -162,7 +177,10 @@ server = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').
 guard = read('control/cell_guard.go')
 bootstrap = read('control/config.go')
 for anchor in (
-    'parserCellFrameTag          = "VGTGC2"', 'parserCellResponseTag       = "VGTGC2R"',
+    # v6.4.0 AP5f3 — Anchor nachgezogen, keine Abschwächung: wire tags are
+    # VGT5/VGT5R and the MAC is HMAC-SHA-512 over MAC_DOMAIN_V2; the pinned
+    # cross-language vector must stay byte-identical on the Go and Rust side.
+    'parserCellFrameTag         = "VGT5"', 'parserCellResponseTag      = "VGT5R"',
     'parserCellTimestampSkewSecs = 30', 'syscall.SO_PEERCRED', 'syscall.Recvmsg',
     'syscall.ParseUnixRights', 'syscall.CmsgSpace', 'ErrParserCellsRuntimeUnavailable',
     'ErrParserCellsPeer', '"capability-missing"', '"sandbox-unavailable"', '"export-overflow"',
@@ -171,6 +189,16 @@ for anchor in (
 need_match('go-client', client, 'exactly one export FD is accepted for CELL_EXPORT_READ only',
            r'len\(fds\) == 1 && command != parserCellCommandExportRead')
 need('go-client', client, 'parserCellCloseFDs')
+helper_vector = helper_sources.get('protocol_tests.rs', '')
+need('helper-protocol', helper_vector, 'fn cross_language_mac_vector_matches_go()')
+need('helper-protocol', protocol, 'type HmacSha512 = Hmac<Sha512>;')
+need('helper-protocol', protocol, 'fn mac_parts(')
+need('helper-protocol', helper_vector, 'REQUEST_MAC: &str = "e67a25be')
+need('helper-protocol', helper_vector, 'RESPONSE_MAC: &str = "48cc934c')
+go_vector = read('control/parser_cells_mac_v2_test.go')
+need('go-client', go_vector, 'TestParserCellMACCrossLanguageVector')
+need('go-client', go_vector, 'parserCellVectorRequestHex = "e67a25be')
+need('go-client', go_vector, 'parserCellVectorResponseHex = "48cc934c')
 for anchor in (
     'type ParserCellManager struct {', 'parserCellKindBurnIntent  = "cells.parser.burn.intent"',
     'state.RecordEvidence', 'Helper: "disabled"', 'capability-missing', 'parserCellStateBurned',
@@ -296,7 +324,7 @@ need('astraeaos-contract', read('integration/astraeaos/contract.json'), 'ephemer
 if missing:
     raise SystemExit('Point 2 parser-cell anchors missing:\n' + '\n'.join(missing))
 PYP2
-pass 'Point 2 parser-cell helper boundary, VGTGC2 control integration, default-off and packaging gates present'
+pass 'Point 2 parser-cell helper boundary, VGT5/HMAC-SHA-512 control integration, default-off and packaging gates present'
 
 # POINT 5 (docs/POINT5-LOCKDOWN.md §3-§9, §12): Emergency Lockdown /
 # anti-physical-extraction. Additive gate only - every pre-existing Point 1/2/3

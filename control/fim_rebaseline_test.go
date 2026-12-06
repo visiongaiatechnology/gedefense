@@ -170,4 +170,12 @@ func TestFIMRebaselinePathInScopeIsExact(t *testing.T) {
 			t.Fatalf("scope(%s)=%t, want %t", testCase.path, got, testCase.want)
 		}
 	}
+	for _, required := range []string{
+		"/etc/systemd/system/gedefense-updater.service",
+		"/etc/systemd/system/gedefense-updater.path",
+	} {
+		if !fimRebaselinePathInScope(required, root, fimRebaselineConfigPaths) {
+			t.Fatalf("production release rebaseline scope must cover %s", required)
+		}
+	}
 }

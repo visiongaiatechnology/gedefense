@@ -29,6 +29,11 @@ impl ExecInodeCore {
         for path in SYSTEM_RANSOM_PATHS {
             self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_FULL);
         }
+        // v6.3.2 AP 1: standard maintenance programs are rename/unlink-storm
+        // exempt only; a real entropy burst stays visible for them.
+        for path in MAINTENANCE_RENAME_PATHS {
+            self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_POOL_META);
+        }
         for path in POOL_SERVICE_PATHS {
             self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_POOL_META);
         }

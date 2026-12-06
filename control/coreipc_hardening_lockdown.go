@@ -115,7 +115,7 @@ func validSysctlKey(key string) bool {
 // POINT 5 / P5-T3 (docs/POINT5-LOCKDOWN.md §5, ABI-3): the privileged core owns
 // the LOCKDOWN_STATE word, the USB/Thunderbolt policy, the broker SIGSTOP and
 // the hardening allowlist. The unprivileged control plane reaches them only
-// through the authenticated VGT3 channel; everything below is additive and a
+// through the authenticated VGT4 channel; everything below is additive and a
 // core that predates the command family answers "ERR unknown command", which
 // maps onto ErrLockdownUnavailable so the caller reports a capability fact
 // instead of an XDR outage.
