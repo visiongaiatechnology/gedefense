@@ -9,6 +9,7 @@ import (
 )
 
 func TestKineticAllowlistCoversFullLoopbackRange(t *testing.T) {
+	t.Parallel()
 	engine, _ := newTestKineticEngine(t)
 	for _, raw := range []string{"127.0.0.1", "127.0.0.2", "127.42.7.9", "127.255.255.254", "::1"} {
 		ip := net.ParseIP(raw)

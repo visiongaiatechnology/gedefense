@@ -18,6 +18,7 @@ func pollSelfGuardOnce(t *testing.T, engine *XDREngine, fake *fakeSelfGuardCore,
 }
 
 func TestSelfGuardStatusProjectionRecoveryAndDegradation(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		status         CoreSelfGuardStatus
 		wantState      string
@@ -99,6 +100,7 @@ func TestSelfGuardStatusProjectionRecoveryAndDegradation(t *testing.T) {
 }
 
 func TestCoreModeMapPinsParserRobustness(t *testing.T) {
+	t.Parallel()
 	valid := "VLINUX+VGT4+titan-exec:strict+map-pins:map_pins=adopted,map_pin_fresh=0,map_pin_adopt_ok=12,map_pin_adopt_fail=0"
 	projection := parseCoreModeMapPins(valid)
 	if !projection.Present || projection.Malformed || !projection.StateKnown || projection.State != "adopted" ||
@@ -145,6 +147,7 @@ func TestCoreModeMapPinsParserRobustness(t *testing.T) {
 }
 
 func TestSelfGuardCoreModeProjectionIsDefensiveOnly(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: enabledSelfGuardStatus()}
 	engine := newSelfGuardTestEngine(fake)
 	pollSelfGuardOnce(t, engine, fake, time.Now().UTC())
@@ -179,6 +182,7 @@ func TestSelfGuardCoreModeProjectionIsDefensiveOnly(t *testing.T) {
 }
 
 func TestSelfGuardRecoveryKeepsHistoricalEvidence(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: enabledSelfGuardStatus()}
 	engine := newSelfGuardTestEngine(fake)
 	now := time.Now().UTC()
@@ -238,6 +242,7 @@ func TestSelfGuardRecoveryKeepsHistoricalEvidence(t *testing.T) {
 }
 
 func TestSelfGuardPinRestoredKindMapping(t *testing.T) {
+	t.Parallel()
 	label, edge := selfTamperKindMapping(SelfGuardKindPinRestored)
 	if label != "pin_restored" || edge != EdgeRootCause {
 		t.Fatalf("pin_restored mapping = %q/%q", label, edge)

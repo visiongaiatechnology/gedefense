@@ -28,6 +28,7 @@ func execInodeCredGuardEvent(action uint8) CoreCredGuardEvent {
 }
 
 func TestCredGuardActionValuesAreAppendOnly(t *testing.T) {
+	t.Parallel()
 	if CredGuardActionDeny != 1 || CredGuardActionAudit != 2 || CredGuardActionDenyInode != 3 {
 		t.Fatalf("credential-guard action ABI changed: %d/%d/%d",
 			CredGuardActionDeny, CredGuardActionAudit, CredGuardActionDenyInode)
@@ -43,6 +44,7 @@ func TestCredGuardActionValuesAreAppendOnly(t *testing.T) {
 }
 
 func TestCredGuardInodeDenyIncidentIsLabelled(t *testing.T) {
+	t.Parallel()
 	engine := newExecInodeCredGuardTestEngine()
 	now := time.Now().UTC()
 	engine.consumeCredGuardEvents(
@@ -74,6 +76,7 @@ func TestCredGuardInodeDenyIncidentIsLabelled(t *testing.T) {
 }
 
 func TestCredGuardCommDenyBehaviourIsUnchanged(t *testing.T) {
+	t.Parallel()
 	engine := newExecInodeCredGuardTestEngine()
 	engine.consumeCredGuardEvents(
 		[]CoreCredGuardEvent{execInodeCredGuardEvent(CredGuardActionDeny)}, 0, nil, time.Now().UTC())

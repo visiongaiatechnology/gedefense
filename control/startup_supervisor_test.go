@@ -19,6 +19,7 @@ import (
 // reason an operator has had to click "activate protection"; the test states which of them the
 // platform may now answer itself, and which it may not.
 func TestStartupReArmDecision(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_800_000_000, 0).UTC()
 	const host = "kernel=7.0.0; node=n; interface=ens6"
 	current := startupIdentity{Host: host, Release: "4.2.4"}
@@ -102,6 +103,7 @@ func TestStartupReArmDecision(t *testing.T) {
 // TestStartupIdentitySeparatesHostFromRelease pins the classification itself, because every decision
 // above rests on it: an update must not move the host part.
 func TestStartupIdentitySeparatesHostFromRelease(t *testing.T) {
+	t.Parallel()
 	const host = "kernel=7.0.0; node=n; interface=ens6"
 	before := startupIdentity{Host: host, Release: "4.2.3"}
 	after := startupIdentity{Host: host, Release: "4.2.4"}
@@ -126,6 +128,7 @@ func TestStartupIdentitySeparatesHostFromRelease(t *testing.T) {
 // TestStartupSelfCheckClassifiesModules proves the three outcomes the operator sees: repaired,
 // still broken and blocking, or an operator decision that does not block the protection.
 func TestStartupSelfCheckClassifiesModules(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_800_000_000, 0).UTC()
 	broken := errors.New("module is down")
 	var (
@@ -214,6 +217,7 @@ func TestStartupSelfCheckClassifiesModules(t *testing.T) {
 // accepting a changed system file, and rewriting forensic case history. Both are checked and
 // reported, neither blocks the platform from protecting, and neither has a repair function.
 func TestStartupModulesKeepTheTrustDecisions(t *testing.T) {
+	t.Parallel()
 	// The checklist is dependency-driven: a module whose dependencies are not wired is not checked
 	// at all, so the test provides the real release controller and settings store from the fixture
 	// and an unwired core client - it never calls a probe, it inspects the contract.
@@ -249,6 +253,7 @@ func TestStartupModulesKeepTheTrustDecisions(t *testing.T) {
 // leaving the host paused: the traffic-derived sensor is re-verified with the L7 self-test instead of
 // waiting for somebody to send a request through the path.
 func TestSensorCoverageModuleRepairsItselfWithTheCanonicalProbe(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	state := NewState("test", Config{})
 
@@ -301,6 +306,7 @@ func modulesByName(modules []startupModule) map[string]startupModule {
 // TestStartupQualificationRoundTrip keeps the fingerprint honest across restarts: a corrupt or
 // missing file means "not qualified", never "assume it was".
 func TestStartupQualificationRoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "release-qualification.json")
 	supervisor := &StartupSupervisor{qualifyPath: path, now: func() time.Time { return time.Unix(1_800_000_000, 0).UTC() }}
@@ -335,6 +341,7 @@ func TestStartupQualificationRoundTrip(t *testing.T) {
 // TestStartupRunRearmsAfterTwoCleanPasses is the behaviour the operator asked for: a restart that
 // passes its own check no longer waits for a human.
 func TestStartupRunRearmsAfterTwoCleanPasses(t *testing.T) {
+	t.Parallel()
 	const host = "kernel=7.0.0; node=n; interface=ens6"
 	identity := startupIdentity{Host: host, Release: "4.2.4"}
 	dir := t.TempDir()
@@ -406,6 +413,7 @@ func TestStartupRunRearmsAfterTwoCleanPasses(t *testing.T) {
 // invents success, and the platform is left in the state it was in - enforcing, responses paused -
 // with the module named.
 func TestStartupRunKeepsEnforcingWhenAModuleStaysBroken(t *testing.T) {
+	t.Parallel()
 	reArmed := false
 	supervisor := &StartupSupervisor{
 		modules: []startupModule{

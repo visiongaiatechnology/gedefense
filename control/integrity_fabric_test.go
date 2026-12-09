@@ -48,6 +48,7 @@ func integrityPayload(t *testing.T, settings *SettingsStore, mutate func(fabric 
 }
 
 func TestFabricIntegrityHotRevisionReachesEngines(t *testing.T) {
+	t.Parallel()
 	server, settings := integrityFixture(t)
 	dir := t.TempDir()
 
@@ -111,6 +112,7 @@ func TestFabricIntegrityHotRevisionReachesEngines(t *testing.T) {
 // and reported, never silently activated against a baseline that is bound to the
 // previous root set.
 func TestFabricIntegrityRootsAreRestartClass(t *testing.T) {
+	t.Parallel()
 	server, settings := integrityFixture(t)
 	dir := t.TempDir()
 	cipher := newTestStorageCipher(t, dir)
@@ -147,6 +149,7 @@ func TestFabricIntegrityRootsAreRestartClass(t *testing.T) {
 }
 
 func TestFabricIntegrityRejectsUnsafeConfiguration(t *testing.T) {
+	t.Parallel()
 	server, settings := integrityFixture(t)
 	cases := []struct {
 		name   string
@@ -190,6 +193,7 @@ func TestFabricIntegrityRejectsUnsafeConfiguration(t *testing.T) {
 // exist before this revision: an unbounded Walk could keep the walker busy
 // indefinitely and grow the in-memory digest map without limit.
 func TestIntegrityChronosBoundsStopTheWalk(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	for index := 0; index < 8; index++ {
 		if err := os.WriteFile(filepath.Join(dir, "file"+string(rune('a'+index))+".txt"), []byte("payload"), 0o600); err != nil {
@@ -224,6 +228,7 @@ func TestIntegrityChronosBoundsStopTheWalk(t *testing.T) {
 // TestIntegrityChronosCheckpointIsSealed covers the second finding: the digest
 // inventory used to be written as plaintext JSON.
 func TestIntegrityChronosCheckpointIsSealed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	secretName := "classified-file-name.txt"
 	if err := os.WriteFile(filepath.Join(dir, secretName), []byte("payload"), 0o600); err != nil {
@@ -262,6 +267,7 @@ func TestIntegrityChronosCheckpointIsSealed(t *testing.T) {
 }
 
 func TestIntegrityFIMDisabledRefusesScans(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cipher := newTestStorageCipher(t, dir)
 	root := filepath.Join(dir, "protected")
@@ -295,6 +301,7 @@ func TestIntegrityFIMDisabledRefusesScans(t *testing.T) {
 // TestIntegrityDocumentWithoutNamespaceStillAuthenticates guards the migration
 // path for a settings document written before the Integrity namespace existed.
 func TestIntegrityDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "runtime.key")
@@ -343,6 +350,7 @@ func TestIntegrityDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 }
 
 func TestFabricIntegritySchemaRegistryCoversEveryAdvertisedKey(t *testing.T) {
+	t.Parallel()
 	server, settings := integrityFixture(t)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/settings/schema", nil)
 	if rec.Code != http.StatusOK {

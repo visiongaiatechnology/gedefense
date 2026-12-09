@@ -85,6 +85,7 @@ func (env *workerTestEnv) enableWindowCoordination(t *testing.T, fake *fakeWindo
 }
 
 func TestWorkerApplyOpensAndFinalizesWindow(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	fake := &fakeWindowCoordinator{}
 	env.enableWindowCoordination(t, fake)
@@ -112,6 +113,7 @@ func TestWorkerApplyOpensAndFinalizesWindow(t *testing.T) {
 }
 
 func TestWorkerHealthRollbackClosesWindowAbort(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	fake := &fakeWindowCoordinator{}
 	env.enableWindowCoordination(t, fake)
@@ -138,6 +140,7 @@ func TestWorkerHealthRollbackClosesWindowAbort(t *testing.T) {
 }
 
 func TestWorkerFinalizeFailureExitCodeWindow(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	fake := &fakeWindowCoordinator{finalizeErr: errors.New("control finalize unavailable")}
 	env.enableWindowCoordination(t, fake)
@@ -155,6 +158,7 @@ func TestWorkerFinalizeFailureExitCodeWindow(t *testing.T) {
 }
 
 func TestWorkerOpenFailureDoesNotCommit(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	fake := &fakeWindowCoordinator{openErr: errors.New("control window refused")}
 	env.enableWindowCoordination(t, fake)
@@ -168,6 +172,7 @@ func TestWorkerOpenFailureDoesNotCommit(t *testing.T) {
 }
 
 func TestWorkerStatusProjectsWindow(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	fake := &fakeWindowCoordinator{status: windowStatusSummary{Active: true, Version: "6.4.0", ManifestSHA256: strings.Repeat("c", 64)}}
 	env.enableWindowCoordination(t, fake)
@@ -181,6 +186,7 @@ func TestWorkerStatusProjectsWindow(t *testing.T) {
 }
 
 func TestLoopbackWindowClientContract(t *testing.T) {
+	t.Parallel()
 	requests := make(chan *http.Request, 8)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests <- r.Clone(context.Background())
@@ -225,6 +231,7 @@ func TestLoopbackWindowClientContract(t *testing.T) {
 }
 
 func TestLoopbackWindowClientRejectsFailures(t *testing.T) {
+	t.Parallel()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/redirect" {
 			http.Redirect(w, r, "http://127.0.0.1:65535/", http.StatusFound)
@@ -248,6 +255,7 @@ func TestLoopbackWindowClientRejectsFailures(t *testing.T) {
 }
 
 func TestValidateLoopbackControlURL(t *testing.T) {
+	t.Parallel()
 	valid := []string{"http://127.0.0.1:9844", "http://[::1]:9844", "http://127.0.0.1:9844/"}
 	for _, raw := range valid {
 		if _, err := validateLoopbackControlURL(raw); err != nil {

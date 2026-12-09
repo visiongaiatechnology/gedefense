@@ -39,8 +39,39 @@ if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --verify HEAD >/de
   have_git=1
 fi
 
+# Launch long-running independent checks concurrently and collect their logs in order.
+unittest_log="$work/unittest.log"
+"$PYTHON" -m unittest discover -s "$ROOT/scripts/tests" -p 'test_*.py' -v >"$unittest_log" 2>&1 &
+unittest_pid=$!
+
+pack_log="$work/pack_verify.log"
+pack_pid=""
+if (( have_git == 1 )); then
+  (
+    "$PYTHON" "$ROOT/scripts/release-tool.py" pack-source --repo "$ROOT" --out-dir "$work/pack" --epoch 1785110400 --verify-twice --allow-dirty >"$work/pack.json"
+    "$PYTHON" "$ROOT/scripts/release-tool.py" verify-archive --archive "$work/pack/VGT_GeDefense_V6_$(tr -d '\r\n' < "$ROOT/VERSION")_Source.zip" >/dev/null
+    archive=$(find "$work/pack" -name '*_Source.zip' -print -quit)
+    "$PYTHON" - "$archive" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    names = archive.namelist()
+    assert names == sorted(names), "archive member order is not deterministic"
+    assert not any("/control/webtools/" in name for name in names), "gitignored webtools data leaked"
+    assert not any(name.endswith("/wsl-verify.sh") for name in names), "gitignored tooling leaked"
+    assert any(name.endswith("/SOURCE-MANIFEST.sha256") for name in names), "source manifest missing"
+print("PASS: archive contains tracked files only and is deterministic")
+PY
+  ) >"$pack_log" 2>&1 &
+  pack_pid=$!
+fi
+
 echo "== unit tests =="
-"$PYTHON" -m unittest discover -s "$ROOT/scripts/tests" -p 'test_*.py' -v
+unittest_rc=0
+wait "$unittest_pid" || unittest_rc=$?
+cat "$unittest_log"
+if (( unittest_rc != 0 )); then
+  exit "$unittest_rc"
+fi
 
 # CHAIN-002/FIND-NEW-01: a working tree with prebuilt artifacts must ship one
 # coherent V6.4.0/VGT4 dist tree and an updater whose --version is wired from
@@ -192,19 +223,12 @@ PY
 
 if (( have_git == 1 )); then
   echo "== deterministic packaging: two builds byte-identical =="
-  "$PYTHON" "$ROOT/scripts/release-tool.py" pack-source --repo "$ROOT" --out-dir "$work/pack" --epoch 1785110400 --verify-twice --allow-dirty >"$work/pack.json"
-  "$PYTHON" "$ROOT/scripts/release-tool.py" verify-archive --archive "$work/pack/VGT_GeDefense_V6_$(tr -d '\r\n' < "$ROOT/VERSION")_Source.zip" >/dev/null
-  archive=$(find "$work/pack" -name '*_Source.zip' -print -quit)
-  "$PYTHON" - "$archive" <<'PY'
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as archive:
-    names = archive.namelist()
-    assert names == sorted(names), "archive member order is not deterministic"
-    assert not any("/control/webtools/" in name for name in names), "gitignored webtools data leaked"
-    assert not any(name.endswith("/wsl-verify.sh") for name in names), "gitignored tooling leaked"
-    assert any(name.endswith("/SOURCE-MANIFEST.sha256") for name in names), "source manifest missing"
-print("PASS: archive contains tracked files only and is deterministic")
-PY
+  pack_rc=0
+  wait "$pack_pid" || pack_rc=$?
+  cat "$pack_log"
+  if (( pack_rc != 0 )); then
+    exit "$pack_rc"
+  fi
 else
   echo "== deterministic packaging: two builds byte-identical =="
   skip "deterministic source packaging needs the git-tracked HEAD tree (pack-source --verify-twice); no git repository at $ROOT"
@@ -284,12 +308,41 @@ done
 bash -n "$ROOT/packaging/tests/aide-canary-exclusion-test.sh"
 echo "PASS: bash -n for all shell regression scripts"
 
-run_shell_test test_verify_release_toolchains.sh bash "$ROOT/scripts/tests/test_verify_release_toolchains.sh"
-run_shell_test test_sca_gate_status.sh bash "$ROOT/scripts/tests/test_sca_gate_status.sh"
-run_shell_test check_installer_templates.sh bash "$ROOT/scripts/tests/check_installer_templates.sh"
-run_shell_test key_rotation_rehearsal.sh bash "$ROOT/scripts/tests/key_rotation_rehearsal.sh"
+shell_jobs=()
+launch_shell_test(){
+  local name=$1
+  shift
+  local log="$work/$name.log"
+  "$@" >"$log" 2>&1 &
+  shell_jobs+=("$name:$!")
+}
+collect_shell_tests(){
+  local entry name pid log rc
+  for entry in "${shell_jobs[@]}"; do
+    name=${entry%%:*}
+    pid=${entry##*:}
+    log="$work/$name.log"
+    rc=0
+    wait "$pid" || rc=$?
+    cat "$log"
+    if (( rc != 0 )); then
+      echo "FAIL: $name exited with status $rc" >&2
+      exit 1
+    fi
+    if grep -Eq '(^|[^A-Za-z])SKIPPED([^A-Za-z]|$)' "$log"; then
+      skip "$name reported a defined SKIP (nothing was verified; see output above)"
+    else
+      echo "PASS: $name (exit 0)"
+    fi
+  done
+}
+
+launch_shell_test test_verify_release_toolchains.sh bash "$ROOT/scripts/tests/test_verify_release_toolchains.sh"
+launch_shell_test test_sca_gate_status.sh bash "$ROOT/scripts/tests/test_sca_gate_status.sh"
+launch_shell_test check_installer_templates.sh bash "$ROOT/scripts/tests/check_installer_templates.sh"
+launch_shell_test key_rotation_rehearsal.sh bash "$ROOT/scripts/tests/key_rotation_rehearsal.sh"
 # AP 2: offline AIDE canary exclusion behavior (staged root, no root required).
-run_shell_test aide-canary-exclusion-test.sh bash "$ROOT/packaging/tests/aide-canary-exclusion-test.sh"
+launch_shell_test aide-canary-exclusion-test.sh bash "$ROOT/packaging/tests/aide-canary-exclusion-test.sh"
 
 # go_manifest_crosscheck.sh needs an executable control binary (CI builds it
 # with `make go`) and git metadata for its signed-index phase. Both are absent
@@ -303,9 +356,23 @@ if [[ -z $control_binary ]]; then
     fi
   done
 fi
+crosscheck_launched=0
 if [[ -n $control_binary && -x $control_binary && $have_git == 1 ]] && command -v openssl >/dev/null 2>&1; then
-  run_shell_test go_manifest_crosscheck.sh bash "$ROOT/scripts/tests/go_manifest_crosscheck.sh" --control-binary "$control_binary"
-else
+  launch_shell_test go_manifest_crosscheck.sh bash "$ROOT/scripts/tests/go_manifest_crosscheck.sh" --control-binary "$control_binary"
+  crosscheck_launched=1
+fi
+
+# tag_signing_rehearsal.sh clones the repository and therefore needs a real
+# git checkout plus ssh-keygen; a published source package cannot run it.
+tag_launched=0
+if (( have_git == 1 )) && command -v ssh-keygen >/dev/null 2>&1; then
+  launch_shell_test tag_signing_rehearsal.sh bash "$ROOT/scripts/tests/tag_signing_rehearsal.sh"
+  tag_launched=1
+fi
+
+collect_shell_tests
+
+if (( crosscheck_launched == 0 )); then
   echo "== go_manifest_crosscheck.sh =="
   if [[ -n $control_binary && -x $control_binary ]]; then
     skip "Go/Python/OpenSSL manifest interoperability needs git HEAD metadata (no git repository at $ROOT)"
@@ -316,11 +383,7 @@ else
   fi
 fi
 
-# tag_signing_rehearsal.sh clones the repository and therefore needs a real
-# git checkout plus ssh-keygen; a published source package cannot run it.
-if (( have_git == 1 )) && command -v ssh-keygen >/dev/null 2>&1; then
-  run_shell_test tag_signing_rehearsal.sh bash "$ROOT/scripts/tests/tag_signing_rehearsal.sh"
-else
+if (( tag_launched == 0 )); then
   echo "== tag_signing_rehearsal.sh =="
   skip "signed-tag rehearsal needs a real git checkout (it clones $ROOT) and ssh-keygen"
 fi

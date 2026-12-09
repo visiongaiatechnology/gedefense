@@ -6,6 +6,7 @@ import "testing"
 // engine's periodic sensor-status refresh must never downgrade an enforced
 // release back to observe in the operator-visible state.
 func TestReleaseXDRModeSurvivesSensorStatusRefresh(t *testing.T) {
+	t.Parallel()
 	cfg := Config{}
 	cfg.XDR.QueueCapacity = 16
 	state := NewState("hotfix", cfg)

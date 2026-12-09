@@ -260,9 +260,6 @@ func newWitnessHTTPClient(cfg witnessClientConfig) (*witnessHTTPClient, error) {
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	sleep := cfg.Sleep
-	if sleep == nil {
-		sleep = time.Sleep
-	}
 	transport := cfg.Transport
 	if transport == nil {
 		tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -353,12 +350,19 @@ func (c *witnessHTTPClient) doJSON(ctx context.Context, path string, body []byte
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			timer := time.NewTimer(backoff)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil, ctx.Err()
-			case <-timer.C:
+			if c.sleep != nil {
+				c.sleep(backoff)
+				if err := ctx.Err(); err != nil {
+					return nil, err
+				}
+			} else {
+				timer := time.NewTimer(backoff)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					return nil, ctx.Err()
+				case <-timer.C:
+				}
 			}
 		}
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpointURL(path), bytes.NewReader(body))

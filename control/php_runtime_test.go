@@ -25,6 +25,7 @@ func phpPostureCollector(root string) *HardeningCollector {
 }
 
 func TestPHPUploadProgressCheckProtectsExplicitOff(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writePHPFixture(t, root, "www/server/php/83/etc/php.ini", "[PHP]\n;session.upload_progress.enabled = On\nsession.upload_progress.enabled = Off\n")
 	check := phpPostureCollector(root).phpUploadProgressCheck()
@@ -37,6 +38,7 @@ func TestPHPUploadProgressCheckProtectsExplicitOff(t *testing.T) {
 }
 
 func TestPHPUploadProgressCheckFlagsPHPDefaultOn(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// The PHP default is On; an ini file that never mentions the directive is exposure.
 	writePHPFixture(t, root, "etc/php/8.3/fpm/php.ini", "[PHP]\nmemory_limit = 256M\n")
@@ -50,6 +52,7 @@ func TestPHPUploadProgressCheckFlagsPHPDefaultOn(t *testing.T) {
 }
 
 func TestPHPUploadProgressCheckFlagsPerDirectoryOverride(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writePHPFixture(t, root, "www/server/php/83/etc/php.ini", "session.upload_progress.enabled = Off\n")
 	writePHPFixture(t, root, "www/wwwroot/example.test/.user.ini", "open_basedir=/www/wwwroot/example.test/\nsession.upload_progress.enabled = On\n")
@@ -63,6 +66,7 @@ func TestPHPUploadProgressCheckFlagsPerDirectoryOverride(t *testing.T) {
 }
 
 func TestPHPUploadProgressCheckFlagsPoolAdminOverride(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writePHPFixture(t, root, "etc/php/8.3/fpm/php.ini", "session.upload_progress.enabled = Off\n")
 	writePHPFixture(t, root, "etc/php/8.3/fpm/pool.d/www.conf", "[www]\nphp_admin_value[session.upload_progress.enabled] = On\n")
@@ -73,6 +77,7 @@ func TestPHPUploadProgressCheckFlagsPoolAdminOverride(t *testing.T) {
 }
 
 func TestPHPUploadProgressCheckHonoursScanDirOrder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writePHPFixture(t, root, "etc/php/8.3/fpm/php.ini", "session.upload_progress.enabled = Off\n")
 	writePHPFixture(t, root, "etc/php/8.3/fpm/conf.d/10-upload-progress.ini", "session.upload_progress.enabled = On\n")
@@ -83,6 +88,7 @@ func TestPHPUploadProgressCheckHonoursScanDirOrder(t *testing.T) {
 }
 
 func TestPHPUploadProgressCheckUnavailableWithoutWebPHP(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	check := phpPostureCollector(root).phpUploadProgressCheck()
 	if check.State != hardeningStateUnavailable {
@@ -91,6 +97,7 @@ func TestPHPUploadProgressCheckUnavailableWithoutWebPHP(t *testing.T) {
 }
 
 func TestHardeningPostureIncludesPHPUploadProgressDomain(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writePHPFixture(t, root, "www/server/php/83/etc/php.ini", "session.upload_progress.enabled = Off\n")
 	posture := phpPostureCollector(root).Collect(Snapshot{}, BootTrustReport{})

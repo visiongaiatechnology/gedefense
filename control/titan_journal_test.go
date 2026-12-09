@@ -12,6 +12,7 @@ import (
 )
 
 func TestTitanJournalBoundsPaginationAndReload(t *testing.T) {
+	t.Parallel()
 	rig := newTitanTestRig(t, func(rig *titanTestRig) {
 		rig.cfg.MaxEvents = titanMinJournalEvents
 	})
@@ -92,15 +93,24 @@ func TestTitanJournalBoundsPaginationAndReload(t *testing.T) {
 }
 
 func TestTitanJournalByteBudgetTrimming(t *testing.T) {
+	t.Parallel()
 	rig := newTitanTestRig(t, func(rig *titanTestRig) {
 		rig.cfg.MaxEvents = 300
 		rig.cfg.JournalMaxBytes = titanMinJournalBytes
 	})
-	deep := filepath.Join("trim", strings.Repeat("d", 180), strings.Repeat("e", 180))
+	deep := filepath.Join(
+		"trim",
+		strings.Repeat("a", 200),
+		strings.Repeat("b", 200),
+		strings.Repeat("c", 200),
+		strings.Repeat("d", 200),
+		strings.Repeat("e", 200),
+		strings.Repeat("f", 200),
+	)
 	if err := os.MkdirAll(rig.path(deep), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for index := 0; index < 400; index++ {
+	for index := 0; index < 220; index++ {
 		name := "f" + threeDigits(index)
 		rig.write(filepath.Join(deep, name), "x")
 		rig.engine.observe(titanObservation{Path: rig.path(filepath.Join(deep, name)), ChangeType: TitanChangeCreated, ObservedUTC: rig.now, Sensor: "test", Live: true})
@@ -115,12 +125,13 @@ func TestTitanJournalByteBudgetTrimming(t *testing.T) {
 	rig.engine.mu.RLock()
 	retained := len(rig.engine.events)
 	rig.engine.mu.RUnlock()
-	if retained < titanMinJournalEvents || retained > 400 {
+	if retained < titanMinJournalEvents || retained >= 220 {
 		t.Fatalf("retained events = %d after byte trimming", retained)
 	}
 }
 
 func TestTitanCorruptJournalFallsBack(t *testing.T) {
+	t.Parallel()
 	rig := newTitanTestRig(t, nil)
 	rig.observe(rig.write("one.bin", "x"), TitanChangeCreated)
 	corrupt := []byte("{corrupt journal")

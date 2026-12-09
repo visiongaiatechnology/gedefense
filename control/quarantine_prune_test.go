@@ -65,6 +65,7 @@ func quarantinePruneTestFixture(t *testing.T) (*fakeQuarantinePruneCore, *fakeQu
 }
 
 func TestQuarantinePruneEvidenceFirstRefusal(t *testing.T) {
+	t.Parallel()
 	core, evidence, pruner, objectID, identity := quarantinePruneTestFixture(t)
 	evidence.failAt = 1
 	_, err := pruner.Prune(objectID, &identity, objectID)
@@ -86,6 +87,7 @@ func TestQuarantinePruneEvidenceFirstRefusal(t *testing.T) {
 }
 
 func TestQuarantinePruneConfirmMismatchRefused(t *testing.T) {
+	t.Parallel()
 	core, evidence, pruner, objectID, identity := quarantinePruneTestFixture(t)
 	if _, err := pruner.Prune(objectID, &identity, "QV-ffffffffffffffff"); err == nil {
 		t.Fatal("prune with a confirm field that does not equal the object id was accepted")
@@ -106,6 +108,7 @@ func TestQuarantinePruneConfirmMismatchRefused(t *testing.T) {
 }
 
 func TestQuarantinePruneIdentityMismatchPassesThroughCoreError(t *testing.T) {
+	t.Parallel()
 	core, evidence, pruner, objectID, identity := quarantinePruneTestFixture(t)
 	core.err = errors.New("quarantine object header binding mismatch")
 	_, err := pruner.Prune(objectID, &identity, objectID)
@@ -129,6 +132,7 @@ func TestQuarantinePruneIdentityMismatchPassesThroughCoreError(t *testing.T) {
 }
 
 func TestQuarantinePruneSuccessPathIsEvidenceBacked(t *testing.T) {
+	t.Parallel()
 	core, evidence, pruner, objectID, identity := quarantinePruneTestFixture(t)
 	core.state = "pruned"
 	result, err := pruner.Prune(objectID, &identity, objectID)
@@ -153,6 +157,7 @@ func TestQuarantinePruneSuccessPathIsEvidenceBacked(t *testing.T) {
 }
 
 func TestQuarantinePruneConfirmationEvidenceFailureIsReported(t *testing.T) {
+	t.Parallel()
 	core, evidence, pruner, objectID, identity := quarantinePruneTestFixture(t)
 	core.state = "pruned"
 	evidence.failAt = 2
@@ -169,6 +174,7 @@ func TestQuarantinePruneConfirmationEvidenceFailureIsReported(t *testing.T) {
 }
 
 func TestQuarantinePruneInvalidStatesRejected(t *testing.T) {
+	t.Parallel()
 	_, _, pruner, objectID, identity := quarantinePruneTestFixture(t)
 	pruner.core = &fakeQuarantinePruneCore{state: "restored"}
 	if _, err := pruner.Prune(objectID, &identity, objectID); err == nil {

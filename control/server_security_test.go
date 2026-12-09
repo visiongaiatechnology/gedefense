@@ -14,6 +14,7 @@ import (
 )
 
 func TestBootTrustEndpointRequiresAuthenticationAndMarksEvidenceOnly(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 	server.bootTrust = newBootTrustCollectorForTest(t.TempDir(), true, func() time.Time {
@@ -46,6 +47,7 @@ func TestBootTrustEndpointRequiresAuthenticationAndMarksEvidenceOnly(t *testing.
 }
 
 func TestMutationIntentIsCommittedBeforeHandlerAndFailureClosesGate(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	state := NewState("test", cfg)
 	ledger, path := evidenceFixture(t)
@@ -95,6 +97,7 @@ func TestMutationIntentIsCommittedBeforeHandlerAndFailureClosesGate(t *testing.T
 }
 
 func TestStatusRequiresBearerAuthentication(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	state := NewState("test", cfg)
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
@@ -123,6 +126,7 @@ func TestStatusRequiresBearerAuthentication(t *testing.T) {
 }
 
 func TestAuthenticatedMutationRequiresUniqueRequestID(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	state := NewState("test", cfg)
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
@@ -150,6 +154,7 @@ func TestAuthenticatedMutationRequiresUniqueRequestID(t *testing.T) {
 }
 
 func TestTransactionAPIRequiresPreviewAndExactConfirmation(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	state := NewState("test", cfg)
 	ledger, _ := evidenceFixture(t)
@@ -217,6 +222,7 @@ func TestTransactionAPIRequiresPreviewAndExactConfirmation(t *testing.T) {
 }
 
 func TestBoundedGuardsFailClosedAtCapacity(t *testing.T) {
+	t.Parallel()
 	limiter := NewRateLimiter(6000, 10)
 	limiter.maxVisitors = 2
 	now := time.Now()
@@ -252,6 +258,7 @@ func TestBoundedGuardsFailClosedAtCapacity(t *testing.T) {
 }
 
 func TestEmbeddedAssetsHonorETag(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 
@@ -274,6 +281,7 @@ func TestEmbeddedAssetsHonorETag(t *testing.T) {
 }
 
 func TestLocalBrandAssetIsAllowlistedAndTyped(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 
@@ -293,6 +301,7 @@ func TestLocalBrandAssetIsAllowlistedAndTyped(t *testing.T) {
 }
 
 func TestTLSMaterialRejectsUnsafeFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cert := filepath.Join(dir, "server.crt")
 	key := filepath.Join(dir, "server.key")
@@ -333,6 +342,7 @@ func TestTLSMaterialRejectsUnsafeFiles(t *testing.T) {
 }
 
 func TestBeta5SecurityHeadersAndI18nAssetAllowlist(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 
@@ -373,6 +383,7 @@ func TestBeta5SecurityHeadersAndI18nAssetAllowlist(t *testing.T) {
 }
 
 func TestAllWebAssetsAreAllowlistedAndAccessible(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 
@@ -412,6 +423,7 @@ func TestAllWebAssetsAreAllowlistedAndAccessible(t *testing.T) {
 }
 
 func TestBackendOriginAndBearerChecksCannotBeBypassed(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "0123456789abcdef0123456789abcdef")
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 

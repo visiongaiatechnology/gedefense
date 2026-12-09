@@ -41,6 +41,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -124,6 +125,7 @@ func mustHex(t testing.TB, value string) []byte {
 // TestKATSourceProvenance pins that the embedded vector file still names the
 // upstream NIST files it was extracted from.
 func TestKATSourceProvenance(t *testing.T) {
+	t.Parallel()
 	vectors := loadKATVectors(t)
 	source := vectors.Source
 	if !strings.Contains(source.Repository, "github.com/usnistgov/ACVP-Server") {
@@ -146,10 +148,12 @@ func TestKATSourceProvenance(t *testing.T) {
 // 96 seed bytes are fed through the API, and both the serialized sk and pk must
 // match.
 func TestKATKeyGen(t *testing.T) {
+	t.Parallel()
 	vectors := loadKATVectors(t)
 	for _, vector := range vectors.KeyGen {
 		vector := vector
 		t.Run(testName(vector.TgID, vector.TcID), func(t *testing.T) {
+			t.Parallel()
 			seedMaterial := make([]byte, 0, SeedSize)
 			seedMaterial = append(seedMaterial, mustHex(t, vector.SkSeed)...)
 			seedMaterial = append(seedMaterial, mustHex(t, vector.SkPrf)...)
@@ -181,10 +185,15 @@ func TestKATKeyGen(t *testing.T) {
 // generated signature, which proves that sign and verify agree on the same
 // NIST-derived message formatting.
 func TestKATSignDeterministic(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping slow NIST SLH-DSA-256s KAT signing in -short mode")
+	}
+	t.Parallel()
 	vectors := loadKATVectors(t)
 	for _, vector := range vectors.SigGen {
 		vector := vector
 		t.Run(testName(vector.TgID, vector.TcID), func(t *testing.T) {
+			t.Parallel()
 			sk, err := UnmarshalPrivateKey(mustHex(t, vector.Sk))
 			if err != nil {
 				t.Fatalf("parse private key vector: %v", err)
@@ -240,30 +249,34 @@ func TestKATSignDeterministic(t *testing.T) {
 // sigVer vectors. Negative cases include signatures that are one byte too
 // long/short and a same-length invalid signature; all must return false.
 func TestKATVerify(t *testing.T) {
+	t.Parallel()
 	vectors := loadKATVectors(t)
-	positives := 0
-	for _, vector := range vectors.SigVer {
-		vector := vector
-		t.Run(testName(vector.TgID, vector.TcID), func(t *testing.T) {
-			pk, err := UnmarshalPublicKey(mustHex(t, vector.Pk))
-			if err != nil {
-				t.Fatalf("parse public key vector: %v", err)
-			}
-			messagePrime, err := formatMessage(mustHex(t, vector.Message), mustHex(t, vector.Context), false)
-			if err != nil {
-				t.Fatalf("format message: %v", err)
-			}
-			got := verifyMessagePrime(&pk, messagePrime, mustHex(t, vector.Signature))
-			if got != vector.Expected {
-				t.Fatalf("verification result = %v, want %v", got, vector.Expected)
-			}
-			if vector.Expected {
-				positives++
-			}
-		})
-	}
-	if positives < 2 {
-		t.Fatalf("KAT verify set has %d positive vectors, want at least 2", positives)
+	var positives atomic.Int64
+	t.Run("vectors", func(t *testing.T) {
+		for _, vector := range vectors.SigVer {
+			vector := vector
+			t.Run(testName(vector.TgID, vector.TcID), func(t *testing.T) {
+				t.Parallel()
+				pk, err := UnmarshalPublicKey(mustHex(t, vector.Pk))
+				if err != nil {
+					t.Fatalf("parse public key vector: %v", err)
+				}
+				messagePrime, err := formatMessage(mustHex(t, vector.Message), mustHex(t, vector.Context), false)
+				if err != nil {
+					t.Fatalf("format message: %v", err)
+				}
+				got := verifyMessagePrime(&pk, messagePrime, mustHex(t, vector.Signature))
+				if got != vector.Expected {
+					t.Fatalf("verification result = %v, want %v", got, vector.Expected)
+				}
+				if vector.Expected {
+					positives.Add(1)
+				}
+			})
+		}
+	})
+	if positives.Load() < 2 {
+		t.Fatalf("KAT verify set has %d positive vectors, want at least 2", positives.Load())
 	}
 }
 

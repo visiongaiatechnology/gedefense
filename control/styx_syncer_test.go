@@ -240,6 +240,7 @@ func styxPolicyTestPlan(t *testing.T, settings RuntimeSettings) styxPolicyPlan {
 // ---------------------------------------------------------------- syncer
 
 func TestStyxPolicySyncerPushOrderIsFailSafe(t *testing.T) {
+	t.Parallel()
 	core, syncer, state := styxFakeCoreWithPolicy(t)
 	status := syncer.Sync(context.Background())
 	if status.State != StyxSyncStateApplied {
@@ -292,6 +293,7 @@ func TestStyxPolicySyncerPushOrderIsFailSafe(t *testing.T) {
 }
 
 func TestStyxPolicySyncerSteadyStateDoesNotRewrite(t *testing.T) {
+	t.Parallel()
 	core, syncer, _ := styxFakeCoreWithPolicy(t)
 	if got := syncer.Sync(context.Background()); got.State != StyxSyncStateApplied {
 		t.Fatalf("initial sync failed: %+v", got)
@@ -313,6 +315,7 @@ func TestStyxPolicySyncerSteadyStateDoesNotRewrite(t *testing.T) {
 }
 
 func TestStyxPolicySyncerDisableTurnsGlobalOffFirst(t *testing.T) {
+	t.Parallel()
 	core, syncer, state := styxFakeCoreWithPolicy(t)
 	if got := syncer.Sync(context.Background()); got.State != StyxSyncStateApplied {
 		t.Fatalf("initial sync failed: %+v", got)
@@ -364,6 +367,7 @@ func TestStyxPolicySyncerDisableTurnsGlobalOffFirst(t *testing.T) {
 // §12: a fresh document (enabled=false, mode=off) must only send the fail-safe
 // global off. Nothing may be enabled, logged or written per cell.
 func TestStyxPolicySyncerDefaultOffDoesNotEnableAnything(t *testing.T) {
+	t.Parallel()
 	core := newStyxPolicyFakeCore()
 	state := NewState("test", defaultConfig())
 	settings := defaultRuntimeSettings(defaultConfig())
@@ -391,6 +395,7 @@ func TestStyxPolicySyncerDefaultOffDoesNotEnableAnything(t *testing.T) {
 }
 
 func TestStyxPolicySyncerCapabilityMissingIsNotDegradation(t *testing.T) {
+	t.Parallel()
 	core, syncer, state := styxFakeCoreWithPolicy(t)
 	core.versionErr = ErrStyxUnavailable
 	status := syncer.Sync(context.Background())
@@ -421,6 +426,7 @@ func TestStyxPolicySyncerCapabilityMissingIsNotDegradation(t *testing.T) {
 }
 
 func TestStyxPolicySyncerRetriesFailureThenApplies(t *testing.T) {
+	t.Parallel()
 	core, syncer, state := styxFakeCoreWithPolicy(t)
 	clock := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
 	syncer.now = func() time.Time { return clock }
@@ -455,6 +461,7 @@ func TestStyxPolicySyncerRetriesFailureThenApplies(t *testing.T) {
 }
 
 func TestStyxPolicySyncerEpochChangeForcesFullResync(t *testing.T) {
+	t.Parallel()
 	core, syncer, _ := styxFakeCoreWithPolicy(t)
 	if got := syncer.Sync(context.Background()); got.State != StyxSyncStateApplied {
 		t.Fatalf("initial sync failed: %+v", got)

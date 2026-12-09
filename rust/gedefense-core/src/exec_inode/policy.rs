@@ -34,6 +34,9 @@ impl ExecInodeCore {
         for path in MAINTENANCE_RENAME_PATHS {
             self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_POOL_META);
         }
+        for path in SYSTEM_SERVICE_RENAME_PATHS {
+            self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_POOL_META);
+        }
         for path in POOL_SERVICE_PATHS {
             self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_POOL_META);
         }
@@ -98,10 +101,27 @@ impl ExecInodeCore {
             }
             Err(error) => {
                 self.missing_paths = self.missing_paths.saturating_add(1);
-                eprintln!("exec-inode gate: {label} skipped ({error})");
+                if symlink_skip_error(error.as_ref()) {
+                    // `/usr/local/lsws/bin/litespeed` may be a symlink on some
+                    // panels. The resolver enforces RESOLVE_NO_SYMLINKS, so this
+                    // is an expected informational skip; the real file
+                    // (`openlitespeed`/`lswsctrl.open`) remains the trusted
+                    // identity. No symlink trust is introduced.
+                    eprintln!("exec-inode gate: {label} symlink skipped (no symlink trust)");
+                } else {
+                    eprintln!("exec-inode gate: {label} skipped ({error})");
+                }
             }
         }
     }
+}
+
+/// True for the expected ELOOP-shaped failure of a symlinked candidate path.
+/// The error is intentionally treated as an informational skip, never as a
+/// reason to follow the link.
+pub(super) fn symlink_skip_error(error: &(dyn std::error::Error + 'static)) -> bool {
+    let text = error.to_string().to_ascii_lowercase();
+    text.contains("eloop") || text.contains("too many levels of symbolic links")
 }
 
 impl ExecInodeCore {

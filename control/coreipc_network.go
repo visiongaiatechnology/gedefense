@@ -31,6 +31,11 @@ type CoreIngressHealth struct {
 	EventsEmitted       uint64
 	RingDrops           uint64
 	TrackInsertFailures uint64
+	// P1 (CVE-2026-139281 mitigation): frames the IPv6 guard dropped before the
+	// kernel's stateful conntrack path saw them. Additive wire fields; an older
+	// core reports zero/absent and the parser stays compatible.
+	IPv6FragmentDrops  uint64
+	IPv6ExtHeaderDrops uint64
 	// Mode names the hook that is actually enforcing ingress: "native" for XDP in the
 	// driver path, "generic" for XDP in the generic path, and "tc-ingress" when neither
 	// was available and the kernel enforces at the traffic-control layer instead. The
@@ -133,10 +138,11 @@ func (c *CoreClient) IngressHealth() (CoreIngressHealth, error) {
 
 func parseCoreIngressHealth(response string) (CoreIngressHealth, error) {
 	fields := strings.Split(response, ":")
-	// Three fields before the enforcement mode was reported, four after. Both are
-	// accepted so a newer control plane can talk to an older core and the reverse: a
-	// version mismatch must not read as a broken kernel.
-	if len(fields) != 3 && len(fields) != 4 {
+	// Three fields before the enforcement mode was reported, four after, six
+	// after the IPv6 pre-conntrack guard counters. All widths are accepted so an
+	// independently upgraded core and control plane never read a version
+	// mismatch as a broken kernel. The mode is always field four when present.
+	if len(fields) != 3 && len(fields) != 4 && len(fields) != 6 {
 		return CoreIngressHealth{}, errors.New("core returned malformed ingress health")
 	}
 	emitted, err1 := strconv.ParseUint(fields[0], 10, 64)
@@ -146,11 +152,21 @@ func parseCoreIngressHealth(response string) (CoreIngressHealth, error) {
 		return CoreIngressHealth{}, errors.New("core returned invalid ingress health counters")
 	}
 	mode := ""
-	if len(fields) == 4 {
+	if len(fields) >= 4 {
 		mode = normalizeIngressMode(fields[3])
+	}
+	fragmentDrops, extDrops := uint64(0), uint64(0)
+	if len(fields) == 6 {
+		var err4, err5 error
+		fragmentDrops, err4 = strconv.ParseUint(fields[4], 10, 64)
+		extDrops, err5 = strconv.ParseUint(fields[5], 10, 64)
+		if err4 != nil || err5 != nil {
+			return CoreIngressHealth{}, errors.New("core returned invalid IPv6 guard counters")
+		}
 	}
 	return CoreIngressHealth{
 		EventsEmitted: emitted, RingDrops: ringDrops, TrackInsertFailures: trackFailures,
+		IPv6FragmentDrops: fragmentDrops, IPv6ExtHeaderDrops: extDrops,
 		Mode: mode,
 	}, nil
 }

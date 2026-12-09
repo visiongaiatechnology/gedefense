@@ -11,6 +11,7 @@ import (
 )
 
 func TestUnixUpstreamRejectsSymlinkAndRegularFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := DefaultConfig()
 	cfg.Upstream = "unix://" + filepath.Join(dir, "edge.sock")

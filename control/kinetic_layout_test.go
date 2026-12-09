@@ -15,6 +15,7 @@ import (
 // asserted here rather than trusted, because markup order is exactly the kind of thing
 // a later edit rearranges without noticing.
 func TestKineticStreamSitsUnderTheMapInTheLeftColumn(t *testing.T) {
+	t.Parallel()
 	document, err := webAssets.ReadFile("web/index.html")
 	if err != nil {
 		t.Fatal(err)
@@ -94,6 +95,7 @@ func matchingDivClose(t *testing.T, html string, start int) int {
 // actually styled. An unstyled wrapper would stack the two panels with no gap and no
 // height sharing, which is a different layout, not the intended one.
 func TestKineticLeftStackHasStyles(t *testing.T) {
+	t.Parallel()
 	stylesheet, err := webAssets.ReadFile("web/css/components.css")
 	if err != nil {
 		t.Fatal(err)

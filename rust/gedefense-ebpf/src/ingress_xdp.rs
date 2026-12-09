@@ -1,3 +1,13 @@
+use crate::ipv6_guard::{tc_ipv6_guard, xdp_ipv6_guard, Ipv6Guard, IPV6_NEXT_FRAGMENT};
+use crate::maps::{
+    ALLOWLIST_V4, ALLOWLIST_V6, BLOCKLIST_V4, BLOCKLIST_V6, IPV6_GUARD_EXT_HEADER_DROPS,
+    IPV6_GUARD_FRAGMENT_DROPS, LOCKDOWN_DROPS, LOCKDOWN_STATE,
+};
+use crate::net_parse::{
+    observe_ingress_v4, observe_ingress_v6, ptr_at, Ipv4Hdr, Ipv6Hdr, L2Prefix, TcpPrefix,
+    UdpPrefix,
+};
+use crate::util::increment_counter;
 use aya_ebpf::{
     bindings::{xdp_action, TC_ACT_OK, TC_ACT_SHOT},
     macros::{classifier, xdp},
@@ -6,20 +16,11 @@ use aya_ebpf::{
 };
 use core::mem;
 use gedefense_common::{
-    parse_network_header, ACTION_DROP, LOCKDOWN_FLAG_DROP_ALL, LOCKDOWN_MODE_ARMED,
+    parse_network_header, NetworkHeader, ACTION_DROP, LOCKDOWN_FLAG_DROP_ALL, LOCKDOWN_MODE_ARMED,
     LOCKDOWN_STATE_ABI, LOCKDOWN_STATE_ABI_SHIFT, LOCKDOWN_STATE_BYTE_MASK,
     LOCKDOWN_STATE_FLAGS_SHIFT, LOCKDOWN_STATE_MAGIC, LOCKDOWN_STATE_MAGIC_SHIFT,
     LOCKDOWN_STATE_MODE_SHIFT, NETWORK_FAMILY_V4, NETWORK_FAMILY_V6, NETWORK_PROTOCOL_TCP,
-    NetworkHeader,
 };
-use crate::maps::{
-    ALLOWLIST_V4, ALLOWLIST_V6, BLOCKLIST_V4, BLOCKLIST_V6, LOCKDOWN_DROPS, LOCKDOWN_STATE,
-};
-use crate::net_parse::{
-    observe_ingress_v4, observe_ingress_v6, ptr_at, Ipv4Hdr, Ipv6Hdr, L2Prefix, TcpPrefix,
-    UdpPrefix,
-};
-use crate::util::increment_counter;
 
 /// Index of the single lockdown state word in `LOCKDOWN_STATE` (§4).
 const LOCKDOWN_STATE_INDEX: u32 = 0;
@@ -144,13 +145,36 @@ fn inspect_tc_ipv6(ctx: &TcContext, offset: usize) -> Result<bool, ()> {
         return Err(());
     }
     let key = Key::new(128, header.src);
-    let (src_port, dst_port, flags) =
-        tc_transport_metadata(ctx, offset + mem::size_of::<Ipv6Hdr>(), header.next_header);
+    let (protocol, transport_offset) = match tc_ipv6_guard(ctx, offset, header.next_header) {
+        Ipv6Guard::Allow {
+            protocol,
+            transport_offset,
+        } => (protocol, transport_offset),
+        Ipv6Guard::Fragment => {
+            increment_counter(&IPV6_GUARD_FRAGMENT_DROPS);
+            observe_ingress_v6(
+                header.src,
+                header.dst,
+                IPV6_NEXT_FRAGMENT,
+                0,
+                0,
+                0,
+                ctx.len(),
+            );
+            return Ok(true);
+        }
+        Ipv6Guard::Extension { protocol } => {
+            increment_counter(&IPV6_GUARD_EXT_HEADER_DROPS);
+            observe_ingress_v6(header.src, header.dst, protocol, 0, 0, 0, ctx.len());
+            return Ok(true);
+        }
+    };
+    let (src_port, dst_port, flags) = tc_transport_metadata(ctx, transport_offset, protocol);
     // Count before the allowlist verdict; see the IPv4 path above.
     observe_ingress_v6(
         header.src,
         header.dst,
-        header.next_header,
+        protocol,
         src_port,
         dst_port,
         flags,
@@ -252,12 +276,24 @@ fn inspect_v6(ctx: &XdpContext, offset: usize) -> Result<u32, ()> {
     let dst = unsafe { (*header).dst };
     let protocol = unsafe { (*header).next_header };
     let key = Key::new(128, src);
-
-    // Only direct TCP/UDP next-headers are parsed here. Extension-header chains
-    // remain visible as IP-level telemetry and are left to userspace/L7 logic.
-    let (src_port, dst_port, flags) =
-        xdp_transport_metadata(ctx, offset + mem::size_of::<Ipv6Hdr>(), protocol);
     let packet_len = ctx.data_end().saturating_sub(ctx.data()) as u32;
+    let (protocol, transport_offset) = match xdp_ipv6_guard(ctx, offset, protocol) {
+        Ipv6Guard::Allow {
+            protocol,
+            transport_offset,
+        } => (protocol, transport_offset),
+        Ipv6Guard::Fragment => {
+            increment_counter(&IPV6_GUARD_FRAGMENT_DROPS);
+            observe_ingress_v6(src, dst, IPV6_NEXT_FRAGMENT, 0, 0, 0, packet_len);
+            return Ok(xdp_action::XDP_DROP);
+        }
+        Ipv6Guard::Extension { protocol } => {
+            increment_counter(&IPV6_GUARD_EXT_HEADER_DROPS);
+            observe_ingress_v6(src, dst, protocol, 0, 0, 0, packet_len);
+            return Ok(xdp_action::XDP_DROP);
+        }
+    };
+    let (src_port, dst_port, flags) = xdp_transport_metadata(ctx, transport_offset, protocol);
     // Count before the allowlist verdict; see the IPv4 path above.
     observe_ingress_v6(src, dst, protocol, src_port, dst_port, flags, packet_len);
     if ALLOWLIST_V6.get(&key).is_some() {

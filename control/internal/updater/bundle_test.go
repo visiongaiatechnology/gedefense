@@ -13,6 +13,7 @@ import (
 )
 
 func TestNormalizeBundlePath(t *testing.T) {
+	t.Parallel()
 	valid := []string{
 		"VERSION",
 		"bin/gedefense-control",
@@ -49,6 +50,7 @@ func TestNormalizeBundlePath(t *testing.T) {
 }
 
 func TestSafeJoinStaysInsideRoot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if _, err := safeJoin(root, "../escape"); !errors.Is(err, ErrUnsafeBundle) {
 		t.Fatalf("traversal join: got %v, want ErrUnsafeBundle", err)
@@ -63,6 +65,7 @@ func TestSafeJoinStaysInsideRoot(t *testing.T) {
 }
 
 func TestDetectSource(t *testing.T) {
+	t.Parallel()
 	directory := t.TempDir()
 	source, err := DetectSource(directory)
 	if err != nil || source.Kind != SourceDirectory {
@@ -89,6 +92,7 @@ func TestDetectSource(t *testing.T) {
 }
 
 func TestStageDirectoryRejectsSymlinksAndUnknownFiles(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	t.Run("symlink file", func(t *testing.T) {
 		directory := buildBundleMaterial(t, signer, "6.4.0").writeDir(t)
@@ -137,6 +141,7 @@ func TestStageDirectoryRejectsSymlinksAndUnknownFiles(t *testing.T) {
 }
 
 func TestStageTarGzValidArchive(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	archive := material.writeTarGz(t)
@@ -151,6 +156,7 @@ func TestStageTarGzValidArchive(t *testing.T) {
 }
 
 func TestStageTarGzRejectsMaliciousEntries(t *testing.T) {
+	t.Parallel()
 	base := buildBundleMaterial(t, newTestSigner(t), "6.4.0")
 	validEntries := sortedFileEntries(base.files)
 	updater, _ := newTestUpdater(t)
@@ -234,6 +240,7 @@ func TestStageTarGzRejectsMaliciousEntries(t *testing.T) {
 }
 
 func TestStageTarGzAllowsDirectoryHeaders(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	entries := []tarTestEntry{
@@ -256,6 +263,7 @@ func TestStageTarGzAllowsDirectoryHeaders(t *testing.T) {
 }
 
 func TestStageTarGzRejectsGzipBomb(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	archive := filepath.Join(t.TempDir(), "bomb.tar.gz")
 	writeZeroBombTarGz(t, archive, "bin/gedefense-control", 80<<20)
@@ -266,6 +274,7 @@ func TestStageTarGzRejectsGzipBomb(t *testing.T) {
 }
 
 func TestStageFailureCleansStagingDirectory(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	directory := buildBundleMaterial(t, signer, "6.4.0").writeDir(t)
 	writeTestFile(t, filepath.Join(directory, "bin", "extra"), []byte("x"), 0o644)
@@ -276,6 +285,7 @@ func TestStageFailureCleansStagingDirectory(t *testing.T) {
 }
 
 func TestMaxFileBytesBounds(t *testing.T) {
+	t.Parallel()
 	if MaxFileBytes(ManifestFileName) != MaxSignedManifestBytes {
 		t.Fatal("manifest kernel size bound mismatch")
 	}
@@ -330,6 +340,7 @@ func writeZeroBombTarGz(t *testing.T, path, name string, size int64) {
 }
 
 func TestPrepareBundleFileEnforces0755UnderStrictUmask(t *testing.T) {
+	t.Parallel()
 	oldUmask := syscall.Umask(0o077)
 	defer syscall.Umask(oldUmask)
 

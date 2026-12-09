@@ -16,6 +16,7 @@ import (
 // --------------------------------------------------- settings & validation
 
 func TestStyxFabricSettingsDefaultsKeepUpgradeBehaviour(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	defaults := defaultRuntimeSettings(cfg)
 	if defaults.Styx == nil {
@@ -64,6 +65,7 @@ func TestStyxFabricSettingsDefaultsKeepUpgradeBehaviour(t *testing.T) {
 }
 
 func TestStyxFabricSettingsCloneIsDeep(t *testing.T) {
+	t.Parallel()
 	settings := styxPolicyTestSettings()
 	clone := cloneRuntimeSettings(settings)
 	clone.Styx.PerCell[0].CgroupID = 999
@@ -75,6 +77,7 @@ func TestStyxFabricSettingsCloneIsDeep(t *testing.T) {
 }
 
 func TestStyxFabricSettingsValidationRejectsHostileInput(t *testing.T) {
+	t.Parallel()
 	valid := styxPolicyTestSettings().Styx
 	if valid == nil {
 		t.Fatal("fixture has no StyX namespace")
@@ -156,6 +159,7 @@ func TestStyxFabricSettingsValidationRejectsHostileInput(t *testing.T) {
 }
 
 func TestStyxFabricSettingsValidationCanonicalises(t *testing.T) {
+	t.Parallel()
 	settings := StyxFabricSettings{
 		Enabled:      true,
 		Mode:         " MONITOR ",
@@ -199,6 +203,7 @@ func TestStyxFabricSettingsValidationCanonicalises(t *testing.T) {
 // logging. The settings layer refuses it visibly instead of persisting an inert
 // policy the operator would believe is enforced.
 func TestStyxFabricSettingsRejectsInertModeOffPolicy(t *testing.T) {
+	t.Parallel()
 	fixture := cloneStyxFabricSettings(*styxPolicyTestSettings().Styx)
 	fixture.Mode = StyxModeOff
 	err := validateStyxFabricSettings(&fixture)
@@ -229,6 +234,7 @@ func TestStyxFabricSettingsRejectsInertModeOffPolicy(t *testing.T) {
 }
 
 func TestStyxBeaconSettingsProjectModeOffHonestly(t *testing.T) {
+	t.Parallel()
 	engine, _, _ := newStyxXDRFixture(t, activeBeaconConfig())
 	engine.setStyxBeaconCapability(true)
 	runtime := defaultRuntimeSettings(defaultConfig())
@@ -250,6 +256,7 @@ func TestStyxBeaconSettingsProjectModeOffHonestly(t *testing.T) {
 }
 
 func TestStyxPolicyPlanMapping(t *testing.T) {
+	t.Parallel()
 	plan := styxPolicyTestPlan(t, styxPolicyTestSettings())
 	if !plan.Enabled || plan.Mode != 1 || plan.GlobalFlags != styxGlobalFlagLogFlows || !plan.LogFlows {
 		t.Fatalf("enabled monitor plan is wrong: %+v", plan)

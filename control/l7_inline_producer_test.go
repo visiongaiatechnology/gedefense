@@ -55,6 +55,7 @@ func l7WireUint(t *testing.T, view map[string]any, key string) uint64 {
 // producer_attached=false because that flag was derived from the socket-producer counter
 // alone. Verified inline traffic has to count as an attached producer.
 func TestL7InlineProducerIsFirstClass(t *testing.T) {
+	t.Parallel()
 	last := time.Now().UTC()
 	status := L7Status{
 		Enabled:                 true,
@@ -104,6 +105,7 @@ func TestL7InlineProducerIsFirstClass(t *testing.T) {
 // the socket is not inspecting traffic. The path is attached, but it is not a producer
 // and it is not verified.
 func TestL7InlineListenerWithoutTrafficIsAttachedNotProducer(t *testing.T) {
+	t.Parallel()
 	status := L7Status{
 		Enabled:             true,
 		Healthy:             true,
@@ -138,6 +140,7 @@ func TestL7InlineListenerWithoutTrafficIsAttachedNotProducer(t *testing.T) {
 // listener that inspected requests and then failed must not keep claiming a verified
 // path or an attached producer just because old counters are non-zero.
 func TestL7InlineUnhealthyIsNeitherAttachedNorVerified(t *testing.T) {
+	t.Parallel()
 	status := L7Status{
 		Enabled:             true,
 		Healthy:             true,
@@ -173,6 +176,7 @@ func TestL7InlineUnhealthyIsNeitherAttachedNorVerified(t *testing.T) {
 // TestL7SocketProducerStillReportsAttachment guarantees the change does not regress the
 // envelope-producer deployment: a producer-only host must still be reported as attached.
 func TestL7SocketProducerStillReportsAttachment(t *testing.T) {
+	t.Parallel()
 	status := L7Status{
 		Enabled:       true,
 		Healthy:       true,
@@ -199,6 +203,7 @@ func TestL7SocketProducerStillReportsAttachment(t *testing.T) {
 // when a status has already folded inline traffic into the totals. This is the shape the
 // inline publisher writes, and the JSON derivation runs on top of it.
 func TestL7AggregatedCountersAreIdempotent(t *testing.T) {
+	t.Parallel()
 	status := L7Status{
 		Enabled:               true,
 		Healthy:               true,
@@ -235,6 +240,7 @@ func TestL7AggregatedCountersAreIdempotent(t *testing.T) {
 // publisher wrote last and the status still carries raw producer counters, the wire
 // format must present the aggregate including inline traffic.
 func TestL7RawCountersAreAggregated(t *testing.T) {
+	t.Parallel()
 	status := L7Status{
 		Enabled:             true,
 		Healthy:             true,
@@ -262,6 +268,7 @@ func TestL7RawCountersAreAggregated(t *testing.T) {
 // TestL7AttachmentFlagsAreDerivedFromCounters pins the pure derivation used by the
 // publisher, independent of JSON serialization.
 func TestL7AttachmentFlagsAreDerivedFromCounters(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		status   L7Status
@@ -336,6 +343,7 @@ func TestL7AttachmentFlagsAreDerivedFromCounters(t *testing.T) {
 // fields, which can be used to smuggle state past the origin in a different form than
 // the inspection layer saw it.
 func TestL7HopByHopHeadersAreStripped(t *testing.T) {
+	t.Parallel()
 	headers := l7HopByHopHeaders([]string{"X-Leak-Header, X-Other-Leak", ""})
 	index := make(map[string]bool, len(headers))
 	for _, header := range headers {

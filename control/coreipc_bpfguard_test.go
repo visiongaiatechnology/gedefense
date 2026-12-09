@@ -20,6 +20,7 @@ const (
 )
 
 func TestCoreBpfGuardStatusBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	status, err := parseCoreBpfGuardStatus(
 		"enabled=1:attached=1:lsm=1:tp=1:kprobe=0:events=12:drops=3:read_failures=1:loads=4:helper_risk=2")
 	if err != nil {
@@ -48,6 +49,7 @@ func TestCoreBpfGuardStatusBoundedAndStrict(t *testing.T) {
 }
 
 func TestCoreBpfGuardEpochValidation(t *testing.T) {
+	t.Parallel()
 	epoch, err := parseBpfGuardEpoch("0123456789abcdef")
 	if err != nil || epoch != "0123456789abcdef" {
 		t.Fatalf("valid bpf-guard epoch rejected: %q %v", epoch, err)
@@ -63,6 +65,7 @@ func TestCoreBpfGuardEpochValidation(t *testing.T) {
 }
 
 func TestCoreBpfGuardEventsBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	batch := "2|" + bpfGuardValidObserved + "," + bpfGuardValidRisk
 	events, dropped, err := parseCoreBpfGuardEvents(batch)
 	if err != nil {
@@ -139,6 +142,7 @@ func TestCoreBpfGuardEventsBoundedAndStrict(t *testing.T) {
 }
 
 func TestCoreBpfGuardHelperBitContract(t *testing.T) {
+	t.Parallel()
 	if BpfGuardHelperMaskAll != BpfGuardHelperBitProbeWriteUser|BpfGuardHelperBitOverrideReturn|BpfGuardHelperBitSendSignal {
 		t.Fatal("helper mask does not cover every defined bit")
 	}

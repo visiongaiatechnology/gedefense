@@ -15,6 +15,7 @@ import (
 // partially written archive nor the one the rotation marker references is ever touched - a start-up
 // that finds a marker without its archive refuses to run, so retention must not create that state.
 func TestArchiveRetentionKeepsTheCeilingAndTheReferencedArchive(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	ledger := &EvidenceLedger{path: filepath.Join(root, "evidence.jsonl")}
 	archiveRoot := filepath.Join(root, "archive")
@@ -99,6 +100,7 @@ func TestArchiveRetentionKeepsTheCeilingAndTheReferencedArchive(t *testing.T) {
 // so this also pins that the shared rule keeps working when the prefix is empty - and that a directory
 // without a manifest, which may be an archive still being written, is never a candidate.
 func TestIncidentArchiveRetentionUsesTheSameRuleAndKeepsIncompleteOnes(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	recoveryRoot := filepath.Join(root, "xdr-recovery")
 	if err := os.MkdirAll(recoveryRoot, 0o700); err != nil {

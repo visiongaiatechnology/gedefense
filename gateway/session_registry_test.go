@@ -34,6 +34,7 @@ func mustURL(t *testing.T, raw string) *url.URL {
 }
 
 func TestSessionRegistryRejectsExpiredIdleAndRevokedSessions(t *testing.T) {
+	t.Parallel()
 	registry := newSessionRegistry()
 	now := time.Unix(1_800_000_000, 0)
 	registry.now = func() time.Time { return now }
@@ -79,6 +80,7 @@ func TestSessionRegistryRejectsExpiredIdleAndRevokedSessions(t *testing.T) {
 }
 
 func TestSessionRotationKeepsGraceAndRevokesPrevious(t *testing.T) {
+	t.Parallel()
 	registry := newSessionRegistry()
 	now := time.Unix(1_800_000_000, 0)
 	registry.now = func() time.Time { return now }
@@ -104,6 +106,7 @@ func TestSessionRotationKeepsGraceAndRevokesPrevious(t *testing.T) {
 }
 
 func TestLoginLimiterAdmitsNewIdentitiesWhenFull(t *testing.T) {
+	t.Parallel()
 	limiter := newLimiter()
 	limiter.maxEntries = 2
 	now := time.Now()
@@ -119,6 +122,7 @@ func TestLoginLimiterAdmitsNewIdentitiesWhenFull(t *testing.T) {
 }
 
 func TestLogoutRevokesTheServerSideSession(t *testing.T) {
+	t.Parallel()
 	_, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()
@@ -188,6 +192,7 @@ func TestLogoutRevokesTheServerSideSession(t *testing.T) {
 }
 
 func TestProxyCarriesAttestedSessionIdentity(t *testing.T) {
+	t.Parallel()
 	backendToken := strings.Repeat("b", 40)
 	var seen []string
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -242,6 +247,7 @@ func TestProxyCarriesAttestedSessionIdentity(t *testing.T) {
 }
 
 func TestGatewayLivezDoesNotDiscloseVersion(t *testing.T) {
+	t.Parallel()
 	g := &gateway{}
 	rec := httptest.NewRecorder()
 	g.livez(rec, httptest.NewRequest(http.MethodGet, "/gateway/livez", nil))

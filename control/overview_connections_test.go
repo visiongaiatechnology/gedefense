@@ -11,6 +11,7 @@ import (
 )
 
 func TestBuildOverviewConnectionsPaginationAndClassification(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	var flows []flowguard.FlowEntry
 	for i := 1; i <= 15; i++ {

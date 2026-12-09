@@ -53,6 +53,7 @@ func giefTestHash(t *testing.T, value string) string {
 }
 
 func TestGIEFVersionAndJSONShape(t *testing.T) {
+	t.Parallel()
 	engine := newGIEFTestEngine(t, false, "", true)
 	incident := XDRIncident{
 		ID: "inc-gief-1", Time: time.Unix(1_700_000_000, 0).UTC(), Severity: "high",
@@ -93,6 +94,7 @@ func TestGIEFVersionAndJSONShape(t *testing.T) {
 }
 
 func TestGIEFAttachmentIsMetadataOnly(t *testing.T) {
+	t.Parallel()
 	engine := newGIEFTestEngine(t, false, "", true)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	executable := sbcTestExecutable(t, "gief-agent")
@@ -155,6 +157,7 @@ func TestGIEFAttachmentIsMetadataOnly(t *testing.T) {
 }
 
 func TestGIEFAttachmentIsNilSafe(t *testing.T) {
+	t.Parallel()
 	var nilEngine *XDREngine
 	incident := XDRIncident{ID: "nil-safe", RuleIDs: []string{"XDR.TEMP_EXEC"}}
 	if got := nilEngine.attachGIEFEnvelope(incident); got.GIEF != nil {

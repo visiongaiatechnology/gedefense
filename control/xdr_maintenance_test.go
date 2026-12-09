@@ -328,3 +328,122 @@ func TestRansomKillPathStillRunsWithoutMaintenanceExemption(t *testing.T) {
 		t.Fatalf("the non-maintenance kill path also released the group: %v", fake.resumed)
 	}
 }
+
+// ------------------------------------------------------- P0 systemd infrastructure
+
+func coreSystemdProcFixture(unit, path string, euid uint32) maintenanceProc {
+	return maintenanceProc{
+		PID: 4242, PPID: 1, Comm: "systemd-networkd", EUID: euid,
+		CgroupUnit: unit, CgroupPath: path,
+	}
+}
+
+func TestCoreSystemdServiceRequiresKernelCgroupAndUnitAccount(t *testing.T) {
+	if !coreSystemdServiceVerified(coreSystemdProcFixture(
+		"systemd-networkd.service", "/system.slice/systemd-networkd.service", 998)) {
+		t.Fatal("verified systemd-networkd cgroup was not accepted")
+	}
+	if !coreSystemdServiceVerified(coreSystemdProcFixture(
+		"systemd-journald.service", "/system.slice/systemd-journald.service/init.scope", 0)) {
+		t.Fatal("nested journald scope was not accepted")
+	}
+	// The spoofable comm is not an input; only the cgroup/euid shape matters.
+	entry := coreSystemdProcFixture("systemd-networkd.service", "/system.slice/systemd-networkd.service", 1000)
+	if coreSystemdServiceVerified(entry) {
+		t.Fatal("a login UID inside a system slice was accepted")
+	}
+	entry = coreSystemdProcFixture("systemd-networkd.service", "/user.slice/user-1000.slice/session-1.scope", 998)
+	if coreSystemdServiceVerified(entry) {
+		t.Fatal("a user-slice cgroup was accepted as systemd infrastructure")
+	}
+	entry = coreSystemdProcFixture("systemd-networkd.service", "/system.slice/evil.service/systemd-networkd.service", 0)
+	if coreSystemdServiceVerified(entry) {
+		t.Fatal("a non-system-slice path containing the unit name was accepted")
+	}
+	entry = coreSystemdProcFixture("systemd-networkd.service", "/system.slice/../systemd-networkd.service", 0)
+	if coreSystemdServiceVerified(entry) {
+		t.Fatal("a traversal cgroup path was accepted")
+	}
+	entry = coreSystemdProcFixture("systemd-udevd.service", "/system.slice/systemd-udevd.service", 998)
+	if coreSystemdServiceVerified(entry) {
+		t.Fatal("systemd-udevd accepted a non-root euid")
+	}
+}
+
+func TestMaintenanceUnitFromNestedCgroupPath(t *testing.T) {
+	for path, want := range map[string]string{
+		"/system.slice/apt-daily.service":                "apt-daily.service",
+		"/system.slice/systemd-udevd.service/init.scope": "systemd-udevd.service",
+		"/user.slice/user-1000.slice/session-1.scope":    "",
+		"": "",
+	} {
+		if got := maintenanceUnitFromCgroupPath(path); got != want {
+			t.Fatalf("unit for %q = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func withCoreSystemdProbe(t *testing.T, reason string, exempt bool) {
+	t.Helper()
+	previous := coreSystemdServiceProbe
+	coreSystemdServiceProbe = func(int) (string, bool) { return reason, exempt }
+	t.Cleanup(func() { coreSystemdServiceProbe = previous })
+}
+
+func TestRansomRenameStormReleasesSystemdInfrastructureWithoutExe(t *testing.T) {
+	withMaintenanceProbe(t, "", false)
+	withCoreSystemdProbe(t, "verified systemd infrastructure service systemd-networkd.service (pid=4242)", true)
+	previousExe := ransomProcExeHook
+	ransomProcExeHook = func(int) (string, error) { return "", errors.New("ptrace denied") }
+	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	fake := &fakeRansomCore{killCount: 3}
+	engine := newRansomTestEngine(fake)
+	engine.handleRansomEvents([]CoreRansomEvent{syntheticRansomEvent(RansomReasonRenameStorm)}, time.Now().UTC(), true)
+	if len(fake.killed) != 0 {
+		t.Fatalf("a verified systemd infrastructure service was tree-killed: %v", fake.killed)
+	}
+	if len(fake.resumed) != 1 || fake.resumed[0] != 4242 {
+		t.Fatalf("the systemd infrastructure freeze was not released: %v", fake.resumed)
+	}
+	incidents := engine.state.Snapshot().Incidents
+	if len(incidents) != 1 || incidents[0].Action != "resume" ||
+		!strings.Contains(incidents[0].Outcome, "systemd infrastructure") {
+		t.Fatalf("the systemd infrastructure release was not explained: %+v", incidents)
+	}
+}
+
+func TestRansomEntropyBurstDoesNotUseSystemdRenameExemption(t *testing.T) {
+	withMaintenanceProbe(t, "", false)
+	withCoreSystemdProbe(t, "verified systemd infrastructure service systemd-journald.service (pid=4242)", true)
+	previousExe := ransomProcExeHook
+	ransomProcExeHook = func(int) (string, error) { return "", errors.New("ptrace denied") }
+	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	previousHook := ransomStartTicksHook
+	ransomStartTicksHook = func(int) (uint64, error) { return 9911, nil }
+	t.Cleanup(func() { ransomStartTicksHook = previousHook })
+	fake := &fakeRansomCore{killCount: 2}
+	engine := newRansomTestEngine(fake)
+	engine.handleRansomEvents([]CoreRansomEvent{syntheticRansomEvent(RansomReasonEntropyBurst)}, time.Now().UTC(), true)
+	if len(fake.killed) != 1 || len(fake.resumed) != 0 {
+		t.Fatalf("entropy burst was suppressed by the rename-storm exemption: killed=%v resumed=%v", fake.killed, fake.resumed)
+	}
+}
+
+func TestRansomUserSliceStillKillsDespiteCommsPooflikeName(t *testing.T) {
+	withMaintenanceProbe(t, "", false)
+	withCoreSystemdProbe(t, "", false)
+	previousExe := ransomProcExeHook
+	ransomProcExeHook = func(int) (string, error) { return "", errors.New("ptrace denied") }
+	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	previousHook := ransomStartTicksHook
+	ransomStartTicksHook = func(int) (uint64, error) { return 9911, nil }
+	t.Cleanup(func() { ransomStartTicksHook = previousHook })
+	event := syntheticRansomEvent(RansomReasonRenameStorm)
+	event.Comm = "systemd-networkd" // spoofed comm must not help
+	fake := &fakeRansomCore{killCount: 2}
+	engine := newRansomTestEngine(fake)
+	engine.handleRansomEvents([]CoreRansomEvent{event}, time.Now().UTC(), true)
+	if len(fake.killed) != 1 || len(fake.resumed) != 0 {
+		t.Fatalf("spoofed comm bypassed the kill path: killed=%v resumed=%v", fake.killed, fake.resumed)
+	}
+}

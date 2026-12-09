@@ -42,6 +42,7 @@ func deriveTestMaterial(t *testing.T, index uint32) *Material {
 }
 
 func TestDeriveCrossLanguagePublicFixture(t *testing.T) {
+	t.Parallel()
 	material := deriveTestMaterial(t, 0)
 	if got := hex.EncodeToString(material.Ed25519Public); got != fixtureEd25519PublicHex {
 		t.Fatalf("ed25519 public drifted: got %s want %s", got, fixtureEd25519PublicHex)
@@ -84,6 +85,7 @@ func HexSHA256ForTest(parts ...[]byte) string {
 }
 
 func TestDeriveDeterministicAndIndexScoped(t *testing.T) {
+	t.Parallel()
 	first := deriveTestMaterial(t, 0)
 	second := deriveTestMaterial(t, 0)
 	if !strings.EqualFold(hex.EncodeToString(first.Ed25519Public), hex.EncodeToString(second.Ed25519Public)) {
@@ -111,6 +113,7 @@ func TestDeriveDeterministicAndIndexScoped(t *testing.T) {
 }
 
 func TestDeriveKeySizesAndPublicHalves(t *testing.T) {
+	t.Parallel()
 	material := deriveTestMaterial(t, 0)
 	if len(material.Ed25519Private) != 64 || len(material.Ed25519Seed) != 32 {
 		t.Fatalf("ed25519 sizes: private=%d seed=%d", len(material.Ed25519Private), len(material.Ed25519Seed))
@@ -131,6 +134,7 @@ func TestDeriveKeySizesAndPublicHalves(t *testing.T) {
 }
 
 func TestMasterInputParsing(t *testing.T) {
+	t.Parallel()
 	passphrase, err := ParsePassphrase([]byte(TestCrossLanguagePassphrase + "\n"))
 	if err != nil || string(passphrase) != TestCrossLanguagePassphrase {
 		t.Fatalf("passphrase parse: %q err=%v", passphrase, err)

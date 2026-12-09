@@ -100,6 +100,7 @@ func betaReleaseFixtureWithCore(t *testing.T) (Config, *State, *PolicyStore, *Re
 }
 
 func TestReleaseRequiresStagedPromotion(t *testing.T) {
+	t.Parallel()
 	_, state, _, release := betaReleaseFixture(t)
 	if _, err := release.Transition(ReleasePhaseEnforce, "PROMOTE:ENFORCE", "attempt direct enforce promotion"); err == nil {
 		t.Fatal("direct enforce promotion unexpectedly succeeded")
@@ -129,6 +130,7 @@ func TestReleaseRequiresStagedPromotion(t *testing.T) {
 }
 
 func TestReleaseCoreFailuresAutoDegradeRetainsEnforcement(t *testing.T) {
+	t.Parallel()
 	cfg, state, _, release, core := betaReleaseFixtureWithCore(t)
 	if _, err := release.Transition(ReleasePhaseCanary, "PROMOTE:CANARY", "start controlled canary phase"); err != nil {
 		t.Fatal(err)
@@ -162,6 +164,7 @@ func TestReleaseCoreFailuresAutoDegradeRetainsEnforcement(t *testing.T) {
 // kernel enforcement path into a degraded mandatory sensor during the burst that path is
 // supposed to survive.
 func TestRingPressureKeepsTheVerifiedEnforcementGateArmed(t *testing.T) {
+	t.Parallel()
 	cfg, state, _, release, _ := betaReleaseFixtureWithCore(t)
 	if _, err := release.Transition(ReleasePhaseCanary, "PROMOTE:CANARY", "enter canary before ingress pressure"); err != nil {
 		t.Fatal(err)
@@ -181,6 +184,7 @@ func TestRingPressureKeepsTheVerifiedEnforcementGateArmed(t *testing.T) {
 }
 
 func TestEmergencyStopPersistsAndBlocksPromotion(t *testing.T) {
+	t.Parallel()
 	cfg, _, _, release := betaReleaseFixture(t)
 	status, err := release.EmergencyStop("operator detected unsafe response behavior")
 	if err != nil {
@@ -207,6 +211,7 @@ func TestEmergencyStopPersistsAndBlocksPromotion(t *testing.T) {
 }
 
 func TestReleaseReadinessRejectsKernelStateDrift(t *testing.T) {
+	t.Parallel()
 	cfg, state, _, release := betaReleaseFixture(t)
 	if _, err := state.AddBlock("198.51.100.7/32", "drift test", "test", time.Hour, true, cfg.Defense.MaxBlockEntries); err != nil {
 		t.Fatal(err)
@@ -221,6 +226,7 @@ func TestReleaseReadinessRejectsKernelStateDrift(t *testing.T) {
 }
 
 func TestEnforceRequiresSynchronizedManagementAllowlist(t *testing.T) {
+	t.Parallel()
 	_, state, _, release := betaReleaseFixture(t)
 	state.SetAllowlistReady(false)
 	if _, err := release.Transition(ReleasePhaseCanary, "PROMOTE:CANARY", "enter canary before allowlist verification"); err != nil {
@@ -245,6 +251,7 @@ func TestEnforceRequiresSynchronizedManagementAllowlist(t *testing.T) {
 }
 
 func TestEmergencyStopReportsUnverifiedRetainedKernelState(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, _ := betaReleaseFixture(t)
 	if _, err := state.AddBlock("198.51.100.44/32", "rule the kernel has not confirmed", "test", time.Hour, false, cfg.Defense.MaxBlockEntries); err != nil {
 		t.Fatal(err)
@@ -275,6 +282,7 @@ func TestEmergencyStopReportsUnverifiedRetainedKernelState(t *testing.T) {
 // verified when the kernel said so in this pass. Re-applying is also what restores a block the
 // kernel lost without telling anyone.
 func TestRetentionConfirmsEveryBlockWithTheKernel(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, _ := betaReleaseFixture(t)
 	targets := []string{"198.51.100.51/32", "198.51.100.52/32"}
 	for _, target := range targets {
@@ -303,6 +311,7 @@ func TestRetentionConfirmsEveryBlockWithTheKernel(t *testing.T) {
 }
 
 func TestRecoveredCoreRetriesUnverifiedRetention(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, _ := betaReleaseFixture(t)
 	if _, err := state.AddBlock("198.51.100.61/32", "block the kernel had not confirmed", "test", time.Hour, false, cfg.Defense.MaxBlockEntries); err != nil {
 		t.Fatal(err)
@@ -327,6 +336,7 @@ func TestRecoveredCoreRetriesUnverifiedRetention(t *testing.T) {
 // blocked source released, twenty hours later. The degradation must pause automatic decisions
 // and leave the enforcement exactly where it was.
 func TestAKineticSensorDegradationRetainsTheKernelEnforcement(t *testing.T) {
+	t.Parallel()
 	cfg, state, _, release, core := betaReleaseFixtureWithCore(t)
 	cfg.Kinetic.EnforcementMode = "block"
 	if _, err := release.Transition(ReleasePhaseCanary, "PROMOTE:CANARY", "enter canary before sensor degradation test"); err != nil {
@@ -372,6 +382,7 @@ func TestAKineticSensorDegradationRetainsTheKernelEnforcement(t *testing.T) {
 }
 
 func TestReleaseEnforceRejectsRequiredL7CoverageGap(t *testing.T) {
+	t.Parallel()
 	_, state, _, release := betaReleaseFixture(t)
 	if _, err := release.Transition(ReleasePhaseCanary, "PROMOTE:CANARY", "start controlled canary phase"); err != nil {
 		t.Fatal(err)

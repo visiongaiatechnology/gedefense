@@ -64,6 +64,7 @@ func surfaceRequest(t *testing.T, server *APIServer, method, path string, body [
 // keys across modules, results carry the current effective value, and the reason
 // for a hit is reported instead of being guessed by the client.
 func TestFabricSearchFindsKeysAndReportsWhy(t *testing.T) {
+	t.Parallel()
 	server, _, _ := surfaceFixture(t)
 
 	rec := surfaceRequest(t, server, http.MethodGet, "/api/v1/settings/search?q=ttl", nil)
@@ -111,6 +112,7 @@ func TestFabricSearchFindsKeysAndReportsWhy(t *testing.T) {
 // TestFabricSearchIsDeterministic guards the ordering contract: the same query
 // must always produce the same sequence.
 func TestFabricSearchIsDeterministic(t *testing.T) {
+	t.Parallel()
 	server, _, _ := surfaceFixture(t)
 	first := surfaceRequest(t, server, http.MethodGet, "/api/v1/settings/search?q=limit", nil)
 	if first.Code != http.StatusOK {
@@ -127,6 +129,7 @@ func TestFabricSearchIsDeterministic(t *testing.T) {
 // TestFabricExportIsSignedAndSecretFree proves the two properties the plan
 // requires of an export bundle: it is signed, and it carries no key material.
 func TestFabricExportIsSignedAndSecretFree(t *testing.T) {
+	t.Parallel()
 	server, _, policy := surfaceFixture(t)
 	rec := surfaceRequest(t, server, http.MethodPost, "/api/v1/settings/export", nil)
 	if rec.Code != http.StatusOK {
@@ -187,6 +190,7 @@ func TestFabricExportIsSignedAndSecretFree(t *testing.T) {
 // TestFabricImportRejectsTamperedBundle covers the integrity gate: a single byte
 // change must invalidate the bundle.
 func TestFabricImportRejectsTamperedBundle(t *testing.T) {
+	t.Parallel()
 	server, settings, _ := surfaceFixture(t)
 	exported := surfaceRequest(t, server, http.MethodPost, "/api/v1/settings/export", nil)
 	if exported.Code != http.StatusOK {
@@ -226,6 +230,7 @@ func TestFabricImportRejectsTamperedBundle(t *testing.T) {
 // TestFabricImportIsTwoStageAndSingleUse covers the plan's explicit rule that
 // there is never an import-to-apply shortcut.
 func TestFabricImportIsTwoStageAndSingleUse(t *testing.T) {
+	t.Parallel()
 	server, settings, _ := surfaceFixture(t)
 
 	// Apply without a preview is impossible.
@@ -292,6 +297,7 @@ func TestFabricImportIsTwoStageAndSingleUse(t *testing.T) {
 // TestFabricImportRequiresMatchingRevision proves that a preview cannot be applied
 // onto a revision that changed after it was reviewed.
 func TestFabricImportRequiresMatchingRevision(t *testing.T) {
+	t.Parallel()
 	server, settings, _ := surfaceFixture(t)
 	current := settings.Get()
 	fabric := effectiveIntegritySettings(current)
@@ -334,6 +340,7 @@ func TestFabricImportRequiresMatchingRevision(t *testing.T) {
 // TestFabricDriftReportsConfigDrift covers the plan's rule that a stored revision
 // which has not reached the engine reports CONFIG_DRIFT and never SYSTEM NOMINAL.
 func TestFabricDriftReportsConfigDrift(t *testing.T) {
+	t.Parallel()
 	server, settings, _ := surfaceFixture(t)
 	changed := settings.Get()
 	changed.XDRFabric.WorkerCount++
@@ -387,6 +394,7 @@ func TestFabricDriftReportsConfigDrift(t *testing.T) {
 // canonical payload, so a re-serialised bundle with a different key order still
 // verifies while any content change does not.
 func TestSettingsBundlePayloadIsOrderIndependent(t *testing.T) {
+	t.Parallel()
 	server, _, policy := surfaceFixture(t)
 	exported := surfaceRequest(t, server, http.MethodPost, "/api/v1/settings/export", nil)
 	if exported.Code != http.StatusOK {

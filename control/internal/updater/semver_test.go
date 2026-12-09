@@ -6,6 +6,7 @@ import (
 )
 
 func TestParseVersionAcceptsStrictReleases(t *testing.T) {
+	t.Parallel()
 	valid := []string{
 		"0.0.1",
 		"6.4.0",
@@ -27,6 +28,7 @@ func TestParseVersionAcceptsStrictReleases(t *testing.T) {
 }
 
 func TestParseVersionRejectsInvalidReleases(t *testing.T) {
+	t.Parallel()
 	invalid := []string{
 		"",
 		" 6.4.0",
@@ -58,6 +60,7 @@ func TestParseVersionRejectsInvalidReleases(t *testing.T) {
 }
 
 func TestVersionCompareSemverPrecedence(t *testing.T) {
+	t.Parallel()
 	ordered := []string{
 		"1.0.0-alpha",
 		"1.0.0-alpha.1",
@@ -87,6 +90,7 @@ func TestVersionCompareSemverPrecedence(t *testing.T) {
 }
 
 func TestChannelForVersion(t *testing.T) {
+	t.Parallel()
 	if got := ChannelForVersion(MustParseVersion("6.4.0")); got != "stable" {
 		t.Fatalf("stable channel: got %q", got)
 	}

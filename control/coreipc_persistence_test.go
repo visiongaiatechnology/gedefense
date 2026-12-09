@@ -27,6 +27,7 @@ const (
 )
 
 func TestCorePersistenceStatusBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	status, err := parseCorePersistenceStatus(persistenceValidStatus)
 	if err != nil {
 		t.Fatalf("valid persistence status rejected: %v", err)
@@ -77,6 +78,7 @@ func TestCorePersistenceStatusBoundedAndStrict(t *testing.T) {
 }
 
 func TestCorePersistenceBaselineStrict(t *testing.T) {
+	t.Parallel()
 	baseline, err := parsePersistenceBaseline("roots=5:verified=5:drifted=1:at_ms=1700000000000")
 	if err != nil {
 		t.Fatalf("valid persistence baseline rejected: %v", err)
@@ -98,6 +100,7 @@ func TestCorePersistenceBaselineStrict(t *testing.T) {
 }
 
 func TestCorePersistenceEventsBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	batch := "2|" + strings.Join([]string{
 		persistenceValidIntegrity,
 		persistenceValidMmap,
@@ -187,6 +190,7 @@ func TestCorePersistenceEventsBoundedAndStrict(t *testing.T) {
 }
 
 func TestCorePersistenceClassKindContract(t *testing.T) {
+	t.Parallel()
 	cases := map[uint8][]uint8{
 		PersistenceKindIntegrityWrite: {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11},
 		PersistenceKindLibraryMmap:    {3},

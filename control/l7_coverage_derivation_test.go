@@ -19,6 +19,7 @@ import (
 // screen, with a passing self-test recorded minutes earlier. The verdict was a stored copy
 // of a past computation, and nothing recomputed it.
 func TestCoverageVerdictIsDerivedAndCannotGoStale(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.L7.Enabled = true
 	cfg.L7.InlineEnabled = true
@@ -67,6 +68,7 @@ func TestCoverageVerdictIsDerivedAndCannotGoStale(t *testing.T) {
 // must not have become a way to report a healthy path regardless; a genuinely cleared flag
 // with no recent measurement still degrades.
 func TestDerivedVerdictStillDegradesWhenThePathIsUnproven(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.L7.Enabled = true
 	cfg.L7.InlineEnabled = true
@@ -97,6 +99,7 @@ func TestDerivedVerdictStillDegradesWhenThePathIsUnproven(t *testing.T) {
 
 // TestCoverageReasonIsAPureFunctionOfTheVerdict keeps the two derivations from drifting.
 func TestCoverageReasonIsAPureFunctionOfTheVerdict(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, verdict := range []string{
 		"OFFLINE", "INLINE_DEGRADED", "NO_TRAFFIC_WARNING", "TLS_NOT_IN_PATH",
@@ -121,6 +124,7 @@ func TestCoverageReasonIsAPureFunctionOfTheVerdict(t *testing.T) {
 // host was found serving coverage "HEALTHY_AWAITING_TRAFFIC" from the L7 status while the
 // Kinetic summary in the same response still read "inline L7 listener is degraded".
 func TestKineticSensorEntryFollowsTheL7Verdict(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.L7.Enabled = true
 	cfg.L7.InlineEnabled = true
@@ -188,6 +192,7 @@ func TestKineticSensorEntryFollowsTheL7Verdict(t *testing.T) {
 // must not have become a way to report a healthy sensor regardless: an attached path that
 // is required and silent is a real fault and has to keep saying so.
 func TestL7SensorEntryStillDegradesAnIdleRequiredPath(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.L7.Enabled = true
 	cfg.L7.InlineEnabled = true
@@ -233,6 +238,7 @@ func TestL7SensorEntryStillDegradesAnIdleRequiredPath(t *testing.T) {
 // interface reads the overall one. On a live host this showed as a sidebar reporting the
 // platform degraded while the sensor list beside it said every sensor was online.
 func TestTopLevelCoverageCarriesTheDerivedVerdict(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.L7.Enabled = true
 	cfg.L7.InlineEnabled = true

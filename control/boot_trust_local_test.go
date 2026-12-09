@@ -60,6 +60,7 @@ func provisionLocalBootBaseline(t *testing.T, root, kernel, cmdline, lockdown st
 }
 
 func TestBootTrustLocalBaselineVerifiesSignedBootArtifacts(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	root := newLocalBootTestRoot(t)
 
@@ -97,6 +98,7 @@ func TestBootTrustLocalBaselineVerifiesSignedBootArtifacts(t *testing.T) {
 }
 
 func TestBootTrustLocalBaselineRejectsTamperedBootArtifacts(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	root := newLocalBootTestRoot(t)
 	provisionLocalBootBaseline(t, root, "operator-signed-kernel-image", localBootTestCmdline, "none")
@@ -117,6 +119,7 @@ func TestBootTrustLocalBaselineRejectsTamperedBootArtifacts(t *testing.T) {
 }
 
 func TestBootTrustLocalBaselineRejectsInvalidSignature(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	root := newLocalBootTestRoot(t)
 	provisionLocalBootBaseline(t, root, "operator-signed-kernel-image", localBootTestCmdline, "none")
@@ -131,6 +134,7 @@ func TestBootTrustLocalBaselineRejectsInvalidSignature(t *testing.T) {
 }
 
 func TestBootTrustLocalBaselineAcceptsOpenSSHPublicKey(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	root := newLocalBootTestRoot(t)
 	provisionLocalBootBaseline(t, root, "operator-signed-kernel-image", localBootTestCmdline, "none")

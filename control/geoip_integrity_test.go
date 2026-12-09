@@ -15,6 +15,7 @@ import (
 // F-24 / CHAIN-009: the GeoIP sidecar must be verified at load and a signed
 // update gate must fail closed when keys are pinned.
 func TestGeoIPLoadVerifiesSidecarAndFailsClosed(t *testing.T) {
+	t.Parallel()
 	body := "network,country_code,country_name,latitude,longitude\n8.8.8.0/24,US,United States,37.751,-97.822\n"
 	path := writeGeoFixture(t, body)
 	resolver := NewGeoResolver(path)
@@ -45,6 +46,7 @@ func TestGeoIPLoadVerifiesSidecarAndFailsClosed(t *testing.T) {
 }
 
 func TestGeoIPSignedUpdateGate(t *testing.T) {
+	t.Parallel()
 	body := "network,country_code,country_name,latitude,longitude\n8.8.8.0/24,US,United States,37.751,-97.822\n"
 	path := writeGeoFixture(t, body)
 	sidecar, err := os.ReadFile(path + ".sha256")
@@ -85,6 +87,7 @@ func TestGeoIPSignedUpdateGate(t *testing.T) {
 }
 
 func TestGeoIPSidecarUsesParsedBytesOnly(t *testing.T) {
+	t.Parallel()
 	body := "network,country_code,country_name,latitude,longitude\n8.8.8.0/24,US,United States,37.751,-97.822\n"
 	path := writeGeoFixture(t, body)
 	// Replace only the sidecar: the dataset must not be trusted.

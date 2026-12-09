@@ -25,6 +25,7 @@ func l7BlockEngine(t *testing.T) *L7Engine {
 }
 
 func TestL7SQLCommentObfuscationIsCanonicalizedAndBlocked(t *testing.T) {
+	t.Parallel()
 	engine := l7BlockEngine(t)
 	response, err := engine.Inspect(context.Background(), l7Request("/?id=1/**/oR/**/1=1--"))
 	if err != nil {
@@ -39,6 +40,7 @@ func TestL7SQLCommentObfuscationIsCanonicalizedAndBlocked(t *testing.T) {
 }
 
 func TestL7SQLSchemaProbeIsDetectedWithoutTrailingComment(t *testing.T) {
+	t.Parallel()
 	engine := l7BlockEngine(t)
 	response, err := engine.Inspect(context.Background(), l7Request("/?q=(select+group_concat(table_name)+from+information_schema.tables)"))
 	if err != nil {
@@ -50,6 +52,7 @@ func TestL7SQLSchemaProbeIsDetectedWithoutTrailingComment(t *testing.T) {
 }
 
 func TestL7SecretFileProbeBlocksOnItsOwn(t *testing.T) {
+	t.Parallel()
 	engine := l7BlockEngine(t)
 	for _, uri := range []string{"/.env", "/.env.local", "/.git/config", "/wp-config.php.bak"} {
 		response, err := engine.Inspect(context.Background(), l7Request(uri))
@@ -66,6 +69,7 @@ func TestL7SecretFileProbeBlocksOnItsOwn(t *testing.T) {
 }
 
 func TestL7SemicolonQueryChainIsInspectedNotRejected(t *testing.T) {
+	t.Parallel()
 	engine := l7BlockEngine(t)
 	response, err := engine.Inspect(context.Background(), l7Request("/?cmd=;cat%20/etc/passwd%23"))
 	if err != nil {
@@ -80,6 +84,7 @@ func TestL7SemicolonQueryChainIsInspectedNotRejected(t *testing.T) {
 }
 
 func TestL7EnglishSQLProseStaysClean(t *testing.T) {
+	t.Parallel()
 	engine := l7BlockEngine(t)
 	for _, uri := range []string{
 		"/?q=Please+select+a+union+contract+from+our+table",
@@ -144,6 +149,7 @@ func TestL7LargeBenignBodyIsInspectedWithinBudget(t *testing.T) {
 }
 
 func TestL7RateLimitDecisionIsDeterministicAndSeparatedFromSecurityBlock(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.Mode = "block"
 	cfg.ClientRatePerMinute = 1
@@ -183,6 +189,7 @@ func TestL7RateLimitDecisionIsDeterministicAndSeparatedFromSecurityBlock(t *test
 }
 
 func TestL7ScannerUserAgentIsSignalled(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)

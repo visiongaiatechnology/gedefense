@@ -26,6 +26,7 @@ func fabricRequest(t *testing.T, server *APIServer, method, path string, body []
 }
 
 func TestFabricSettingsKineticPreviewAndApply(t *testing.T) {
+	t.Parallel()
 	server, store, _ := settingsAPIFixture(t)
 	current := store.Get()
 	kinetic := current.Kinetic
@@ -63,6 +64,7 @@ func TestFabricSettingsKineticPreviewAndApply(t *testing.T) {
 }
 
 func TestFabricSettingsRejectsInvalidKineticThreshold(t *testing.T) {
+	t.Parallel()
 	server, store, _ := settingsAPIFixture(t)
 	current := store.Get()
 	kinetic := current.Kinetic
@@ -75,6 +77,7 @@ func TestFabricSettingsRejectsInvalidKineticThreshold(t *testing.T) {
 }
 
 func TestFabricSettingsHistoryAndRollback(t *testing.T) {
+	t.Parallel()
 	server, store, _ := settingsAPIFixture(t)
 	original := store.Get()
 	kinetic := original.Kinetic
@@ -97,6 +100,7 @@ func TestFabricSettingsHistoryAndRollback(t *testing.T) {
 }
 
 func TestReleaseReadinessSerializesEmptyBlockersAsArray(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, fabricTestToken)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/release/readiness?target=canary", nil)
@@ -112,6 +116,7 @@ func TestReleaseReadinessSerializesEmptyBlockersAsArray(t *testing.T) {
 }
 
 func TestFabricNetworkSettingsRejectEmptyManagementAllowlist(t *testing.T) {
+	t.Parallel()
 	server, store, _ := settingsAPIFixture(t)
 	current := store.Get()
 	payload, _ := json.Marshal(map[string]interface{}{
@@ -125,6 +130,7 @@ func TestFabricNetworkSettingsRejectEmptyManagementAllowlist(t *testing.T) {
 }
 
 func TestFabricNetworkAllowlistRemovalRestrictedOutsideObserve(t *testing.T) {
+	t.Parallel()
 	server, store, release := settingsAPIFixture(t)
 	current := store.Get()
 	current.ManagementAllowlist = []string{"192.0.2.10/32", "198.51.100.10/32"}
@@ -158,6 +164,7 @@ func currentXDRModuleSettings(settings RuntimeSettings) XDRModuleSettings {
 }
 
 func TestFabricXDRPreviewMarksRestartSettings(t *testing.T) {
+	t.Parallel()
 	server, store, _ := settingsAPIFixture(t)
 	current := store.Get()
 	xdr := currentXDRModuleSettings(current)
@@ -197,6 +204,7 @@ func TestFabricXDRPreviewMarksRestartSettings(t *testing.T) {
 }
 
 func TestFabricXDRRuleWiringRestrictedOutsideObserve(t *testing.T) {
+	t.Parallel()
 	server, store, release := settingsAPIFixture(t)
 	if _, err := release.Transition(ReleasePhaseCanary, "PROMOTE:CANARY", "exercise XDR Fabric rule boundary"); err != nil {
 		t.Fatal(err)

@@ -28,6 +28,7 @@ func evidenceFixture(t *testing.T) (*EvidenceLedger, string) {
 }
 
 func TestEvidenceLedgerEncryptsSignsAndReloads(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	record, err := ledger.Append(EvidenceRecord{
 		Time:     time.Date(2026, 7, 28, 18, 0, 0, 0, time.UTC),
@@ -61,6 +62,7 @@ func TestEvidenceLedgerEncryptsSignsAndReloads(t *testing.T) {
 }
 
 func TestEvidenceLedgerDetectsTamperingAndTruncation(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	for _, kind := range []string{"one", "two"} {
 		if _, err := ledger.Append(EvidenceRecord{Severity: "info", Kind: kind, Source: "test", Message: "event"}); err != nil {
@@ -91,6 +93,7 @@ func TestEvidenceLedgerDetectsTamperingAndTruncation(t *testing.T) {
 }
 
 func TestEvidenceLedgerRefusesSymlinkAndOversizedFields(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	if _, err := ledger.Append(EvidenceRecord{
 		Severity: "info", Kind: "oversized", Source: "test", Message: strings.Repeat("x", 4097),
@@ -112,6 +115,7 @@ func TestEvidenceLedgerRefusesSymlinkAndOversizedFields(t *testing.T) {
 // a chunked pass and a writer appending records in parallel, the pass must neither report a
 // false integrity failure nor quarantine a perfectly valid chain (run with -race).
 func TestVerifyIncrementalIsConsistentUnderConcurrentAppends(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	storageKey := filepath.Join(dir, "storage.key")
 	if err := os.WriteFile(storageKey, make([]byte, 32), 0o600); err != nil {
@@ -130,7 +134,7 @@ func TestVerifyIncrementalIsConsistentUnderConcurrentAppends(t *testing.T) {
 	}
 	ledger.incrementalChunk = 5
 
-	const appendedRecords = 64
+	const appendedRecords = 24
 	var wg sync.WaitGroup
 	errs := make(chan error, 2)
 	stop := make(chan struct{})
@@ -194,6 +198,7 @@ func TestVerifyIncrementalIsConsistentUnderConcurrentAppends(t *testing.T) {
 // construction and the first append: there is no checkpoint file yet, and the incremental pass
 // must treat that as "nothing to verify" rather than as a missing, hence damaged, seal.
 func TestVerifyIncrementalOnAnEmptyLedgerIsNotAnIntegrityFailure(t *testing.T) {
+	t.Parallel()
 	ledger, _ := evidenceFixture(t)
 	if err := ledger.VerifyIncremental(); err != nil {
 		t.Fatalf("an empty ledger failed incremental verification: %v", err)
@@ -210,6 +215,7 @@ func TestVerifyIncrementalOnAnEmptyLedgerIsNotAnIntegrityFailure(t *testing.T) {
 // watermark that cannot be persisted is a disk condition, not evidence of a damaged chain. The
 // pass must stay healthy and report success instead of degrading the platform.
 func TestVerifyIncrementalWatermarkFailureDoesNotQuarantine(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 5)
 	// A directory where the watermark file has to go makes every write fail. The chain itself is

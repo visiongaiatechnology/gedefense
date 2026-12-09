@@ -180,6 +180,7 @@ func decodeTitanExecJSON(t *testing.T, raw []byte, destination any) {
 // ------------------------------------------------------------------ status
 
 func TestTitanExecAPIStatusAndEventsAreReadOnlyAndBounded(t *testing.T) {
+	t.Parallel()
 	server, _, _ := titanExecAPIActiveFixture(t)
 
 	status := fabricRequest(t, server, http.MethodGet, "/api/v1/titan/exec/status", nil)
@@ -264,6 +265,7 @@ func TestTitanExecAPIStatusAndEventsAreReadOnlyAndBounded(t *testing.T) {
 }
 
 func TestTitanExecAPIStatusWithoutEngineIsHonest(t *testing.T) {
+	t.Parallel()
 	server, _, _ := settingsAPIFixture(t)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/titan/exec/status", nil)
 	if rec.Code != http.StatusOK {
@@ -290,6 +292,7 @@ func TestTitanExecAPIStatusWithoutEngineIsHonest(t *testing.T) {
 // a kernel without an active BPF-LSM hook, reported by the core as path=none and
 // lsm=inactive, must never surface as an applied/bpf-lsm-cell/enforced state.
 func TestTitanExecAPIStatusNeverClaimsInactiveEnforcement(t *testing.T) {
+	t.Parallel()
 	server, fake, engine := titanExecAPIFixture(t, TitanExecCoreStatus{
 		State: "inactive", Mode: 0, Path: titanExecPathNone, LSM: titanExecLSMInactive,
 		Offsets: titanExecOffsetsValid, Epoch: "0123456789abcdef",
@@ -344,6 +347,7 @@ func TestTitanExecAPIStatusNeverClaimsInactiveEnforcement(t *testing.T) {
 }
 
 func TestTitanExecAPIFailedSyncNeverClaimsEnforcement(t *testing.T) {
+	t.Parallel()
 	server, _, engine := titanExecAPIFixture(t, TitanExecCoreStatus{
 		State: "applied", Mode: 0, Path: titanExecPathBPFLSM, LSM: titanExecLSMActive,
 		Offsets: titanExecOffsetsValid, Epoch: "0123456789abcdef",
@@ -371,6 +375,7 @@ func TestTitanExecAPIFailedSyncNeverClaimsEnforcement(t *testing.T) {
 }
 
 func TestTitanExecAPICapabilityMissingIsHonest(t *testing.T) {
+	t.Parallel()
 	server, _, _ := titanExecAPIFixture(t, TitanExecCoreStatus{}, true)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/titan/exec/status", nil)
 	if rec.Code != http.StatusOK {
@@ -410,6 +415,7 @@ func TestTitanExecAPICapabilityMissingIsHonest(t *testing.T) {
 // ------------------------------------------ ingestion projection and bounds
 
 func TestTitanExecCapabilityMissingIsNotDegradation(t *testing.T) {
+	t.Parallel()
 	engine, state := newTitanExecTestEngine(t, true)
 	now := time.Now().UTC()
 	if delay := engine.consumeTitanExecDrain("", ErrTitanExecUnavailable, now); delay != titanExecDrainBackoff {
@@ -431,6 +437,7 @@ func TestTitanExecCapabilityMissingIsNotDegradation(t *testing.T) {
 }
 
 func TestTitanExecDrainRejectsMalformedBatchWithoutPartialState(t *testing.T) {
+	t.Parallel()
 	engine, state := newTitanExecTestEngine(t, true)
 	now := time.Now().UTC()
 	if delay := engine.consumeTitanExecDrain("0|broken", nil, now); delay != titanExecDrainBackoff {
@@ -446,6 +453,7 @@ func TestTitanExecDrainRejectsMalformedBatchWithoutPartialState(t *testing.T) {
 }
 
 func TestTitanExecEventHistoryIsBoundedAndNewestFirst(t *testing.T) {
+	t.Parallel()
 	engine, _ := newTitanExecTestEngine(t, false)
 	for batch := 0; batch < 10; batch++ {
 		records := make([][]string, 0, 8)
@@ -470,6 +478,7 @@ func TestTitanExecEventHistoryIsBoundedAndNewestFirst(t *testing.T) {
 }
 
 func TestTitanExecPathEnrichmentIsBoundedAndHonest(t *testing.T) {
+	t.Parallel()
 	if got := titanExecProcessPath(0); got != "unknown" {
 		t.Fatalf("pid 0 resolved to %q", got)
 	}

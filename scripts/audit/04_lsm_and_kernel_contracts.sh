@@ -316,6 +316,65 @@ if missing:
     raise SystemExit('AP-F-01 socket_create LSM argument-slot regression:\n'+'\n'.join(missing))
 PYSOCKETCREATE
 pass 'AP-F-01: every socket_create LSM hook reads the trailing previous verdict (ctx.arg(4))'
+# P0/P1 incident regression (2026-12-08): systemd infrastructure must be protected
+# from rename-storm escalation without relying on the spoofable comm, and IPv6
+# fragments/overlong extension chains must be dropped before conntrack.
+python3 - "$ROOT" <<'PYP0P1'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+missing=[]
+def read(relative):
+    return (root/relative).read_text(encoding='utf-8')
+def need(component, text, anchor):
+    if anchor not in text:
+        missing.append(f'{component}: {anchor}')
+
+systemd=read('rust/gedefense-core/src/process_tree/systemd_services.rs')+read('rust/gedefense-core/src/process_tree/maintenance.rs')
+need('rust-systemd', systemd, 'pub(crate) const CORE_SYSTEMD_INFRASTRUCTURE_UNITS')
+need('rust-systemd', systemd, 'pub(crate) fn protected_systemd_service(pid: i32) -> bool {')
+need('rust-systemd', systemd, 'pub(crate) fn protected_systemd_service_from(cgroup: &str, euid: u32) -> bool {')
+need('rust-systemd', systemd, '/system.slice/')
+signals=read('rust/gedefense-core/src/process_tree/signals.rs')
+need('rust-signals', signals, 'rule == "XDR.RANSOM_RENAME_STORM" && crate::process_tree::protected_systemd_service(root_pid)')
+watcher=read('rust/gedefense-core/src/ransom/watcher.rs')
+need('rust-watcher', watcher, 'event.signal == RANSOM_SIGNAL_RENAME_STORM')
+need('rust-watcher', watcher, 'process_tree::protected_systemd_service(event.tgid as i32)')
+exec_inode=read('rust/gedefense-core/src/exec_inode.rs')
+need('rust-exec-inode', exec_inode, 'const SYSTEM_SERVICE_RENAME_PATHS')
+need('rust-exec-inode', exec_inode, '"/usr/lib/systemd/systemd-networkd"')
+policy=read('rust/gedefense-core/src/exec_inode/policy.rs')
+need('rust-exec-inode-policy', policy, 'SYSTEM_SERVICE_RENAME_PATHS')
+guard=read('rust/gedefense-common/src/ipv6_guard.rs')
+need('rust-ipv6-guard', guard, 'pub fn walk_ipv6_guard(')
+need('rust-ipv6-guard', guard, 'IPV6_NEXT_FRAGMENT')
+need('rust-ipv6-guard', guard, 'IPV6_EXT_HEADER_HOPS: u8 = 4')
+ebpf=read('rust/gedefense-ebpf/src/ingress_xdp.rs')
+need('rust-ebpf', ebpf, 'xdp_ipv6_guard(ctx, offset, protocol)')
+need('rust-ebpf', ebpf, 'tc_ipv6_guard(ctx, offset, header.next_header)')
+need('rust-ebpf', ebpf, 'IPV6_GUARD_FRAGMENT_DROPS')
+need('rust-ebpf', ebpf, 'IPV6_GUARD_EXT_HEADER_DROPS')
+maps=read('rust/gedefense-ebpf/src/maps.rs')
+need('rust-ebpf-maps', maps, 'IPV6_GUARD_FRAGMENT_DROPS')
+need('rust-ebpf-maps', maps, 'IPV6_GUARD_EXT_HEADER_DROPS')
+poller=read('rust/gedefense-core/src/poller.rs')
+need('rust-poller', poller, 'ipv6_fragment_drops')
+go_sys=read('control/xdr_systemd_services.go')
+need('go-systemd', go_sys, 'func verifiedCoreSystemdService(pid int) (string, bool) {')
+need('go-systemd', go_sys, 'func coreSystemdServiceVerified(entry maintenanceProc) bool {')
+need('go-systemd', go_sys, '"/system.slice/"')
+if '.Comm ==' in go_sys or 'entry.Comm' in go_sys:
+    missing.append('go-systemd: comm must not be a protection input')
+go_maint=read('control/xdr_ransom.go')
+need('go-maintenance', go_maint, 'if event.Reason == RansomReasonRenameStorm {')
+need('go-maintenance', go_maint, 'coreSystemdServiceProbe(event.TGID)')
+go_ingress=read('control/coreipc_network.go')
+need('go-ingress', go_ingress, 'IPv6FragmentDrops')
+need('go-ingress', go_ingress, 'IPv6ExtHeaderDrops')
+if missing:
+    raise SystemExit('P0/P1 incident anchors missing:\n'+'\n'.join(missing))
+PYP0P1
+pass 'P0/P1: systemd rename-storm protection is cgroup/unit verified (not comm), IPv6 fragment/extension guard drops pre-conntrack with counters'
 
 # POINT 2 (docs/POINT2-PARSER-CELLS.md): ephemeral "parser-ephemeral" Gaia cells.
 # Additive gate only - every pre-existing Point 1/Point 3 anchor above stays

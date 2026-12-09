@@ -54,6 +54,7 @@ func allowlistContains(server *APIServer, target string) bool {
 // removal handler decoded the body twice, so the second decoder always saw EOF
 // and removal failed with HTTP 400 forever.
 func TestAllowlistAddRemoveRoundtripDecodesBodyOnce(t *testing.T) {
+	t.Parallel()
 	server, _, release := settingsAPIFixture(t)
 	if phase := release.Status().Phase; phase != ReleasePhaseObserve && phase != ReleasePhaseDegraded {
 		t.Fatalf("fixture is not in an allowlist-removable phase: %s", phase)
@@ -88,6 +89,7 @@ func TestAllowlistAddRemoveRoundtripDecodesBodyOnce(t *testing.T) {
 // that motivated the typed confirmation: removal still needs the exact phrase
 // and a plausible reason, decoded from the same single body read.
 func TestAllowlistRemovalRequiresConfirmationFromTheSameBody(t *testing.T) {
+	t.Parallel()
 	server, _, _ := settingsAPIFixture(t)
 	server.state.SetCore(false, "")
 	const target = "198.51.100.7/32"
@@ -128,6 +130,7 @@ func replayTestID(index int) string {
 // all further mutations nor allow an identifier that was displaced inside its
 // replay window to be claimed twice.
 func TestReplayGuardStaysAvailableButNeverForgetsReplay(t *testing.T) {
+	t.Parallel()
 	const capacity = 256
 	guard := NewReplayGuard(10 * time.Minute)
 	guard.maxEntries = capacity
@@ -168,6 +171,7 @@ func TestReplayGuardStaysAvailableButNeverForgetsReplay(t *testing.T) {
 // one claiming identity cannot fill (and thereby displace) the bounded cache,
 // while another identity keeps its own budget.
 func TestReplayGuardPerScopeQuotaBoundsOneCredential(t *testing.T) {
+	t.Parallel()
 	guard := NewReplayGuard(time.Hour)
 	guard.maxPerScope = 4
 	now := time.Now()
@@ -199,6 +203,7 @@ func TestReplayGuardPerScopeQuotaBoundsOneCredential(t *testing.T) {
 // it. Run with -race; before the snapshot publishing this tripped the race
 // detector on p.trust.
 func TestTrustFabricPolicyStoreTrustSettingsAreRaceFree(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	store, err := NewPolicyStore(PolicyConfig{
 		StateFile:      filepath.Join(dir, "policy.json"),
@@ -288,6 +293,7 @@ func TestTrustFabricPolicyStoreTrustSettingsAreRaceFree(t *testing.T) {
 // configuration finding instead of a false "foreign" accusation, and the
 // degraded policy state is published in the L7 status.
 func TestTLSAllowlistUnconfiguredIsVisibleNotSilent(t *testing.T) {
+	t.Parallel()
 	if allowedTLSHostname(nil, "example.com") {
 		t.Fatal("an empty allowlist must not match every hostname")
 	}
@@ -350,6 +356,7 @@ func tlsStatusFixture(t *testing.T, cfg L7Config) *State {
 // UNCONFIGURED_DEGRADED state is operator-visible in the status instead of being
 // an implicit "allow everything".
 func TestL7StatusPublishesTLSUnconfiguredDegradedState(t *testing.T) {
+	t.Parallel()
 	unconfiguredCfg := l7TestConfig()
 	unconfiguredCfg.TLSEnabled = true
 	unconfiguredCfg.TLSAllowedDomains = nil
@@ -373,6 +380,7 @@ func TestL7StatusPublishesTLSUnconfiguredDegradedState(t *testing.T) {
 // bypass: the reserved self-test path may only be used by this very process,
 // with a random per-process token, and only on the reserved paths.
 func TestL7SelfTestAuthorizationRequiresEphemeralToken(t *testing.T) {
+	t.Parallel()
 	token := l7SelfTestHeaderValue()
 	if len(token) < 32 {
 		t.Fatalf("self-test token is not a long random value: %q", token)

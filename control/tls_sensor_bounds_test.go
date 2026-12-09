@@ -9,6 +9,7 @@ import (
 // FIND-002 (VGT-AUDIT-2026-11-19): untrusted ClientHello data must not grow the
 // ALPN counter map or the tracked-peer set without a bound.
 func TestBoundedALPNRejectsHostileValues(t *testing.T) {
+	t.Parallel()
 	protocols := []string{
 		"h2", "http/1.1", "h2", "", strings.Repeat("a", tlsSensorMaxALPNBytes+1),
 		"bad\x00value", "ok", "h3", "spdy/3", "quic", "http/1.0", "x", "y", "z",
@@ -35,6 +36,7 @@ func TestBoundedALPNRejectsHostileValues(t *testing.T) {
 }
 
 func TestALPNCounterMapIsBoundedAndAggregatesTheRest(t *testing.T) {
+	t.Parallel()
 	engine := NewTLSSensorEngine(nil, nil, nil)
 	protocols := make([]string, 0, 1000)
 	for index := 0; index < 1000; index++ {
@@ -57,6 +59,7 @@ func TestALPNCounterMapIsBoundedAndAggregatesTheRest(t *testing.T) {
 }
 
 func TestTrackedPeerSetIsBounded(t *testing.T) {
+	t.Parallel()
 	engine := NewTLSSensorEngine(nil, nil, nil)
 	for index := 0; index < tlsSensorMaxTrackedPeers+500; index++ {
 		engine.trackPeerLocked(fmt.Sprintf("198.51.%d.%d", (index/256)%256, index%256))

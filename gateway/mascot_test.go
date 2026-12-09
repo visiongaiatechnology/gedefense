@@ -10,6 +10,7 @@ import (
 )
 
 func TestEmbeddedMascotIsServedAndIsARealPNG(t *testing.T) {
+	t.Parallel()
 	if len(mascotImage) == 0 {
 		t.Fatal("the mascot was not embedded; the login page would show a broken image")
 	}
@@ -48,6 +49,7 @@ func TestEmbeddedMascotIsServedAndIsARealPNG(t *testing.T) {
 }
 
 func TestLoginPageReferencesTheMascot(t *testing.T) {
+	t.Parallel()
 	document := renderLoginForTest(t, "en", true, false)
 	if !strings.Contains(document, `src="/gateway/sirdu.png"`) {
 		t.Fatal("the login page does not reference the embedded mascot")

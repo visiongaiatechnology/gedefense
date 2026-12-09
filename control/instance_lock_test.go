@@ -12,6 +12,7 @@ import (
 // TestControlPlaneInstanceLockIsExclusive is G-STATE-08: two control planes pointed at the
 // same state directory must not both open the revision-bound stores.
 func TestControlPlaneInstanceLockIsExclusive(t *testing.T) {
+	t.Parallel()
 	stateFile := filepath.Join(t.TempDir(), "policy.json")
 	first, err := acquireInstanceLock(stateFile)
 	if err != nil {

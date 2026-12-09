@@ -50,6 +50,7 @@ func forensicsFabricPayload(t *testing.T, settings *SettingsStore, mutate func(f
 // Fabric revision can add restrictions but can never remove the compiled-in
 // boundary that protects the host and the control plane itself.
 func TestForensicsQuarantinePolicyOnlyRestricts(t *testing.T) {
+	t.Parallel()
 	builtin := quarantinePolicy{}
 	for _, path := range []string{
 		"/proc/self/mem", "/sys/kernel/security/lockdown", "/dev/sda",
@@ -89,6 +90,7 @@ func TestForensicsQuarantinePolicyOnlyRestricts(t *testing.T) {
 }
 
 func TestForensicsRejectsContradictoryQuarantineRoots(t *testing.T) {
+	t.Parallel()
 	server, settings := forensicsFixture(t)
 	cases := []struct {
 		name   string
@@ -134,6 +136,7 @@ func TestForensicsRejectsContradictoryQuarantineRoots(t *testing.T) {
 // TestForensicsCasePolicyGatesCreation covers the two switches that decide
 // whether a case exists at all.
 func TestForensicsCasePolicyGatesCreation(t *testing.T) {
+	t.Parallel()
 	engine := &CaseEngine{}
 	engine.ApplyPolicy(defaultForensicsFabricSettings().Cases)
 	policy := engine.policySnapshot()
@@ -155,6 +158,7 @@ func TestForensicsCasePolicyGatesCreation(t *testing.T) {
 // TestForensicsCorrelationWindowSplitsRecurrences proves the window bounds case
 // accumulation instead of letting one target grow a case forever.
 func TestForensicsCorrelationWindowSplitsRecurrences(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1700000000, 0).UTC()
 	policy := defaultForensicsFabricSettings().Cases.policy()
 	record := SecurityCase{Status: "open", UpdatedAt: now.Add(-30 * time.Minute)}
@@ -176,6 +180,7 @@ func TestForensicsCorrelationWindowSplitsRecurrences(t *testing.T) {
 }
 
 func TestForensicsAutoCloseIsOptIn(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1700000000, 0).UTC()
 	policy := defaultForensicsFabricSettings().Cases.policy()
 	record := SecurityCase{Status: "open", UpdatedAt: now.Add(-100 * time.Hour)}
@@ -204,6 +209,7 @@ func TestForensicsAutoCloseIsOptIn(t *testing.T) {
 // precise: it removes internal addressing and keeps the public indicators the
 // export exists for.
 func TestForensicsRedactionCoversInternalAddressesOnly(t *testing.T) {
+	t.Parallel()
 	input := `{"target":"10.1.2.3","peer":"192.168.4.5","loop":"127.0.0.1",` +
 		`"link":"fe80::1","cgnat":"100.64.9.9","public":"203.0.113.7","v6":"2001:db8::1"}`
 	output := redactInternalIPs(input)
@@ -238,6 +244,7 @@ func TestForensicsRedactionCoversInternalAddressesOnly(t *testing.T) {
 // TestForensicsExportShapingIsHonest covers the section switches, the boundary
 // and the signing contract.
 func TestForensicsExportShapingIsHonest(t *testing.T) {
+	t.Parallel()
 	snapshot := Snapshot{
 		Version: "4.2", NodeName: "node-a",
 		Events:    []Event{{ID: "e1", Message: "blocked 10.0.0.9"}},
@@ -297,6 +304,7 @@ func TestForensicsExportShapingIsHonest(t *testing.T) {
 // TestForensicsExportRouteHonoursPolicy proves the shaping is on the served path,
 // not only in the helper.
 func TestForensicsExportRouteHonoursPolicy(t *testing.T) {
+	t.Parallel()
 	server, settings := forensicsFixture(t)
 
 	// Redaction on: the served document must not contain the internal address.
@@ -341,6 +349,7 @@ func TestForensicsExportRouteHonoursPolicy(t *testing.T) {
 // TestForensicsDocumentWithoutNamespaceStillAuthenticates guards the migration
 // path for a settings document written before the Forensics namespace existed.
 func TestForensicsDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "runtime.key")
@@ -392,6 +401,7 @@ func TestForensicsDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 }
 
 func TestFabricForensicsSchemaRegistryCoversEveryAdvertisedKey(t *testing.T) {
+	t.Parallel()
 	server, settings := forensicsFixture(t)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/settings/schema", nil)
 	if rec.Code != http.StatusOK {

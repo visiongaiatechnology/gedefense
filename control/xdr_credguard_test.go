@@ -11,6 +11,7 @@ import (
 )
 
 func TestParseCoreCredGuardEventsBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	valid := "2|4242:4242:1000:8:123456:1:1700000000000000000:6375726c,77:77:0:2049:99:2:1700000000000000001:707764"
 	events, dropped, err := parseCoreCredGuardEvents(valid)
 	if err != nil {
@@ -59,6 +60,7 @@ func TestParseCoreCredGuardEventsBoundedAndStrict(t *testing.T) {
 }
 
 func TestParseCoreCredGuardStatusBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	status, err := parseCoreCredGuardStatus("1:1:1:12:3:400:0:7:1")
 	if err != nil {
 		t.Fatalf("valid credential guard status rejected: %v", err)
@@ -108,6 +110,7 @@ func syntheticCredGuardEvent(action uint8) CoreCredGuardEvent {
 }
 
 func TestCredentialGuardDenyBecomesAlertOnlyIncident(t *testing.T) {
+	t.Parallel()
 	engine := newCredGuardTestEngine(&fakeCredGuardCore{})
 	now := time.Now().UTC()
 	engine.consumeCredGuardEvents([]CoreCredGuardEvent{syntheticCredGuardEvent(CredGuardActionDeny)}, 0, nil, now)
@@ -136,6 +139,7 @@ func TestCredentialGuardDenyBecomesAlertOnlyIncident(t *testing.T) {
 }
 
 func TestCredentialGuardAuditDoesNotCreateAnIncident(t *testing.T) {
+	t.Parallel()
 	engine := newCredGuardTestEngine(&fakeCredGuardCore{})
 	engine.consumeCredGuardEvents([]CoreCredGuardEvent{syntheticCredGuardEvent(CredGuardActionAudit)}, 0, nil, time.Now().UTC())
 	if incidents := engine.state.Snapshot().Incidents; len(incidents) != 0 {
@@ -153,6 +157,7 @@ func TestCredentialGuardAuditDoesNotCreateAnIncident(t *testing.T) {
 }
 
 func TestCredentialGuardDenyCorrelatesWithPriorProcessIncident(t *testing.T) {
+	t.Parallel()
 	engine := newCredGuardTestEngine(&fakeCredGuardCore{})
 	now := time.Now().UTC()
 	prior := XDRIncident{
@@ -177,6 +182,7 @@ func TestCredentialGuardDenyCorrelatesWithPriorProcessIncident(t *testing.T) {
 }
 
 func TestCredentialGuardReportOnlyActiveWhenArmedAttachedAndWatching(t *testing.T) {
+	t.Parallel()
 	engine := newCredGuardTestEngine(&fakeCredGuardCore{})
 	if got := engine.CredentialGuardReport(); got.State != "unavailable" || got.Capability != "missing" {
 		t.Fatalf("missing capability reported as %+v", got)
@@ -206,6 +212,7 @@ func TestCredentialGuardReportOnlyActiveWhenArmedAttachedAndWatching(t *testing.
 }
 
 func TestCredentialGuardRuleTokenIsClosedEvidence(t *testing.T) {
+	t.Parallel()
 	if !validXDRRuleToken("XDR.CREDENTIAL_READ_BLOCKED") {
 		t.Fatal("credential guard rule token rejected")
 	}

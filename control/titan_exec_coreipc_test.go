@@ -26,6 +26,7 @@ func titanExecClientCall(t *testing.T, respond func([]string) (string, string), 
 }
 
 func TestTitanExecClientRoundTrips(t *testing.T) {
+	t.Parallel()
 	version, err := func() (string, error) {
 		var got string
 		err := titanExecClientCall(t, func(fields []string) (string, string) {
@@ -114,6 +115,7 @@ func TestTitanExecClientRoundTrips(t *testing.T) {
 }
 
 func TestTitanExecClientCapabilityAndMalformedReplies(t *testing.T) {
+	t.Parallel()
 	if err := titanExecClientCall(t, func([]string) (string, string) { return "ERR", "unknown command" }, func(c *CoreClient) error {
 		_, callErr := c.TitanExecVersion()
 		return callErr
@@ -166,6 +168,7 @@ func TestTitanExecClientCapabilityAndMalformedReplies(t *testing.T) {
 }
 
 func TestTitanExecClientValidatesArgumentsBeforeDial(t *testing.T) {
+	t.Parallel()
 	client, _ := newStyxFakeClient(t)
 	cases := map[string]error{
 		"set-global-mode":    client.TitanExecSetGlobal(4, 0),

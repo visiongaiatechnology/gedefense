@@ -16,6 +16,7 @@ import (
 // before this, the measurement was thrown away, so a passing test could not correct the
 // flag it was taken to check.
 func TestRecentSelfTestClearsAStaleInlineDegradation(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	recent := now.Add(-2 * time.Minute)
 
@@ -59,6 +60,7 @@ func TestRecentSelfTestClearsAStaleInlineDegradation(t *testing.T) {
 // path only while it is recent; otherwise a test run an hour ago would keep a path that
 // has since broken reported as verified.
 func TestSelfTestEvidenceExpires(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 
 	fresh := now.Add(-l7SelfTestEvidenceWindow + time.Minute)
@@ -93,6 +95,7 @@ func TestSelfTestEvidenceExpires(t *testing.T) {
 // TestSelfTestRecordsItsVerdict proves the measurement is actually stored. It was
 // returned and discarded before, which is why it could never correct anything.
 func TestSelfTestRecordsItsVerdict(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 	l7cfg := cfg.L7
@@ -129,6 +132,7 @@ func TestSelfTestRecordsItsVerdict(t *testing.T) {
 // release gate. The gate must still stop promotion when the inline path is unverified;
 // only the case where a recent measurement contradicts the flag is relaxed.
 func TestInlineFailureStillBlocksPromotionWithoutEvidence(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.L7.Enabled = true
 	cfg.L7.InlineEnabled = true

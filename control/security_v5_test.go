@@ -13,6 +13,7 @@ import (
 )
 
 func TestCoreClientAuthenticatedRoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "core.key")
 	socketPath := filepath.Join(dir, "core.sock")
@@ -66,6 +67,7 @@ func TestCoreClientAuthenticatedRoundTrip(t *testing.T) {
 }
 
 func TestPolicySignatureRejectsTampering(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := PolicyConfig{
 		StateFile: filepath.Join(dir, "policy.json"), SigningKeyFile: filepath.Join(dir, "policy.key"),
@@ -101,6 +103,7 @@ func TestPolicySignatureRejectsTampering(t *testing.T) {
 }
 
 func TestBehaviorProfileMACRejectsTampering(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := defaultConfig().XDR
 	cfg.StorageKeyFile = ""
@@ -136,6 +139,7 @@ func TestBehaviorProfileMACRejectsTampering(t *testing.T) {
 }
 
 func TestBehaviorAnomalyIsNotKillEligible(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := defaultConfig().XDR
 	cfg.StorageKeyFile = ""
@@ -169,6 +173,7 @@ func TestBehaviorAnomalyIsNotKillEligible(t *testing.T) {
 }
 
 func TestReplayGuardRejectsDuplicateAndMalformedIDs(t *testing.T) {
+	t.Parallel()
 	guard := NewReplayGuard(time.Minute)
 	now := time.Now()
 	if guard.Claim("short", now) {
@@ -184,6 +189,7 @@ func TestReplayGuardRejectsDuplicateAndMalformedIDs(t *testing.T) {
 }
 
 func TestPolicyLoadFailureMarksStatusUnverified(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := PolicyConfig{
 		StateFile: filepath.Join(dir, "policy.json"), SigningKeyFile: filepath.Join(dir, "policy.key"),
@@ -206,6 +212,7 @@ func TestPolicyLoadFailureMarksStatusUnverified(t *testing.T) {
 }
 
 func TestPolicyPersistSerializesGeneration(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := PolicyConfig{
 		StateFile: filepath.Join(dir, "policy.json"), SigningKeyFile: filepath.Join(dir, "policy.key"),
@@ -244,6 +251,7 @@ func TestPolicyPersistSerializesGeneration(t *testing.T) {
 }
 
 func TestBehaviorModelBudgetsBoundUntrustedCardinality(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cfg := defaultConfig().XDR
 	cfg.StorageKeyFile = ""
@@ -280,6 +288,7 @@ func TestBehaviorModelBudgetsBoundUntrustedCardinality(t *testing.T) {
 }
 
 func TestSignedStateDocumentsRejectTrailingJSON(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	policyCfg := PolicyConfig{
 		StateFile: filepath.Join(dir, "policy.json"), SigningKeyFile: filepath.Join(dir, "policy.key"),
@@ -341,6 +350,7 @@ func TestSignedStateDocumentsRejectTrailingJSON(t *testing.T) {
 }
 
 func TestCoreClientAuthenticatesAllowlistCommand(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "core.key")
 	socketPath := filepath.Join(dir, "core.sock")

@@ -15,6 +15,7 @@ import (
 
 // TestVerifyRejectsWrongPinnedKey proves the pinned anchor is enforced.
 func TestVerifyRejectsWrongPinnedKey(t *testing.T) {
+	t.Parallel()
 	signer := newTestSigner(t)
 	other := newTestSigner(t)
 	updater, err := New(Config{RootDir: t.TempDir(), PinnedReleasePublicKey: other.publicKey(), Now: testFixedTime})
@@ -29,6 +30,7 @@ func TestVerifyRejectsWrongPinnedKey(t *testing.T) {
 
 // TestVerifyRejectsTamperedSignature covers a modified signature field.
 func TestVerifyRejectsTamperedSignature(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	material.document.Signature = base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 64))
@@ -40,6 +42,7 @@ func TestVerifyRejectsTamperedSignature(t *testing.T) {
 
 // TestVerifyRejectsTamperedArtifactBytes covers bytes changed after signing.
 func TestVerifyRejectsTamperedArtifactBytes(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	material.files["bin/gedefense-control"] = []byte("tampered payload\n")
@@ -51,6 +54,7 @@ func TestVerifyRejectsTamperedArtifactBytes(t *testing.T) {
 // TestVerifyRejectsResignedManifestDigestMismatch covers a validly signed
 // manifest whose digest and SHA256SUMS disagree with the artifact bytes.
 func TestVerifyRejectsResignedManifestDigestMismatch(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	resignMaterial(t, signer, material, func(envelope *releaseManifestEnvelope) {
@@ -65,6 +69,7 @@ func TestVerifyRejectsResignedManifestDigestMismatch(t *testing.T) {
 
 // TestVerifyRejectsMalformedChecksums covers all strict SHA256SUMS violations.
 func TestVerifyRejectsMalformedChecksums(t *testing.T) {
+	t.Parallel()
 	cases := map[string][]byte{
 		"empty":            []byte("\n"),
 		"comment":          []byte("# comment\n"),
@@ -88,6 +93,7 @@ func TestVerifyRejectsMalformedChecksums(t *testing.T) {
 
 // TestVerifyManifestPolicyRejections covers the manifest/envelope policy.
 func TestVerifyManifestPolicyRejections(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		mutate  func(*releaseManifestEnvelope)
@@ -184,6 +190,7 @@ func TestVerifyManifestPolicyRejections(t *testing.T) {
 
 // TestVerifyRejectsManifestTrailingData and unknown fields.
 func TestVerifyRejectsManifestDocumentAbuse(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	t.Run("trailing data", func(t *testing.T) {
 		material := buildBundleMaterial(t, signer, "6.4.0")
@@ -212,6 +219,7 @@ func TestVerifyRejectsManifestDocumentAbuse(t *testing.T) {
 
 // TestVerifyMissingBundleFiles covers mandatory file enforcement.
 func TestVerifyMissingBundleFiles(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	t.Run("missing manifest", func(t *testing.T) {
 		material := buildBundleMaterial(t, signer, "6.4.0")
@@ -250,6 +258,7 @@ func TestVerifyMissingBundleFiles(t *testing.T) {
 // TestVerifyVERSIONMismatch covers a bundle whose VERSION does not match the
 // signed manifest version.
 func TestVerifyVERSIONMismatch(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	material.files[VersionFileName] = []byte("6.4.1\n")
@@ -260,6 +269,7 @@ func TestVerifyVERSIONMismatch(t *testing.T) {
 
 // TestVerifyRejectsExtraBundleFile proves the strict allowlist.
 func TestVerifyRejectsExtraBundleFile(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	material.files["bin/extra-binary"] = []byte("not allowed")
@@ -270,6 +280,7 @@ func TestVerifyRejectsExtraBundleFile(t *testing.T) {
 
 // TestHybridVerification covers the post-quantum hybrid envelope paths.
 func TestHybridVerification(t *testing.T) {
+	t.Parallel()
 	t.Run("optional hybrid verified", func(t *testing.T) {
 		signer := newTestSigner(t)
 		material := buildBundleMaterial(t, signer, "6.4.0")
@@ -390,6 +401,7 @@ func TestHybridVerification(t *testing.T) {
 // staged inventory digest check rejects the modified file before manifest
 // verification.
 func TestVerifyStageThenTamper(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	staged, err := updater.Stage(DirectorySource(material.writeDir(t)))

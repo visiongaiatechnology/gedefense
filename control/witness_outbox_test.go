@@ -51,6 +51,7 @@ func witnessOutboxFixture(t *testing.T, maxBytes int64, maxEntries int) (*witnes
 }
 
 func TestWitnessOutboxEnqueueAckPruneAndRestart(t *testing.T) {
+	t.Parallel()
 	outbox, path := witnessOutboxFixture(t, 4<<20, 1024)
 	first, err := outbox.enqueue(witnessOutboxCheckpoint(t, "ab"))
 	if err != nil || first != 1 {
@@ -89,6 +90,7 @@ func TestWitnessOutboxEnqueueAckPruneAndRestart(t *testing.T) {
 }
 
 func TestWitnessOutboxBoundsAndFailClosedCondition(t *testing.T) {
+	t.Parallel()
 	entried, _ := witnessOutboxFixture(t, 4<<20, 1024)
 	if err := entried.ack(99); err == nil {
 		t.Fatal("acking an unknown entry was accepted")
@@ -117,6 +119,7 @@ func TestWitnessOutboxBoundsAndFailClosedCondition(t *testing.T) {
 }
 
 func TestWitnessOutboxCorruptionFailsClosed(t *testing.T) {
+	t.Parallel()
 	outbox, path := witnessOutboxFixture(t, 4<<20, 1024)
 	if _, err := outbox.enqueue(witnessOutboxCheckpoint(t, "ab")); err != nil {
 		t.Fatal(err)
@@ -156,6 +159,7 @@ func TestWitnessOutboxCorruptionFailsClosed(t *testing.T) {
 }
 
 func TestWitnessOutboxSurvivesCrashTempAndPersistsAttempts(t *testing.T) {
+	t.Parallel()
 	outbox, path := witnessOutboxFixture(t, 4<<20, 1024)
 	// A crash leaves a .tmp staging file behind; the authenticated document is the
 	// authority and a new write removes the stale staging file.

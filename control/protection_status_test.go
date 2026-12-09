@@ -15,6 +15,7 @@ func protectionFixture() Snapshot {
 }
 
 func TestProtectionStatusRequiresEveryLayer(t *testing.T) {
+	t.Parallel()
 	if got := deriveProtectionStatus(protectionFixture(), "enforce"); !got.Effective || got.Level != "full" {
 		t.Fatalf("full fixture is not effective: %+v", got)
 	}

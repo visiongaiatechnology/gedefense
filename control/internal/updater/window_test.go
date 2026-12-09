@@ -19,6 +19,7 @@ func newTestWindow(t *testing.T) (*UpdateWindow, string) {
 }
 
 func TestUpdateWindowRoundTrip(t *testing.T) {
+	t.Parallel()
 	window, directory := newTestWindow(t)
 	version := MustParseVersion("6.4.0")
 	manifestHash := digits(64)
@@ -69,6 +70,7 @@ func TestUpdateWindowRoundTrip(t *testing.T) {
 }
 
 func TestUpdateWindowBeginIsIdempotentForSameRelease(t *testing.T) {
+	t.Parallel()
 	window, _ := newTestWindow(t)
 	version := MustParseVersion("6.4.0")
 	hash := digits(64)
@@ -86,6 +88,7 @@ func TestUpdateWindowBeginIsIdempotentForSameRelease(t *testing.T) {
 }
 
 func TestUpdateWindowConflictForOtherRelease(t *testing.T) {
+	t.Parallel()
 	window, _ := newTestWindow(t)
 	if _, err := window.Begin(MustParseVersion("6.4.0"), digits(64)); err != nil {
 		t.Fatalf("Begin: %v", err)
@@ -100,6 +103,7 @@ func TestUpdateWindowConflictForOtherRelease(t *testing.T) {
 }
 
 func TestUpdateWindowRejectsInvalidInput(t *testing.T) {
+	t.Parallel()
 	window, _ := newTestWindow(t)
 	version := MustParseVersion("6.4.0")
 	if _, err := window.Begin(version, "not-a-hash"); !errors.Is(err, ErrUpdateWindow) {
@@ -111,6 +115,7 @@ func TestUpdateWindowRejectsInvalidInput(t *testing.T) {
 }
 
 func TestUpdateWindowNeverTouchesForeignMarker(t *testing.T) {
+	t.Parallel()
 	window, directory := newTestWindow(t)
 	markerPath := filepath.Join(directory, UpdateWindowFileName)
 	foreign := []byte(`{"schema":"other.v1","version":"1.2.3"}`)
@@ -130,6 +135,7 @@ func TestUpdateWindowNeverTouchesForeignMarker(t *testing.T) {
 }
 
 func TestUpdateWindowRejectsInsecureMarkerPermissions(t *testing.T) {
+	t.Parallel()
 	window, directory := newTestWindow(t)
 	markerPath := filepath.Join(directory, UpdateWindowFileName)
 	record := UpdateWindowRecord{
@@ -156,6 +162,7 @@ func TestUpdateWindowRejectsInsecureMarkerPermissions(t *testing.T) {
 }
 
 func TestUpdateWindowRejectsSymlinkMarker(t *testing.T) {
+	t.Parallel()
 	window, directory := newTestWindow(t)
 	target := filepath.Join(t.TempDir(), "target.json")
 	writeTestFile(t, target, []byte("{}"), 0o600)
@@ -171,6 +178,7 @@ func TestUpdateWindowRejectsSymlinkMarker(t *testing.T) {
 }
 
 func TestNewUpdateWindowRejectsInsecureDirectories(t *testing.T) {
+	t.Parallel()
 	if _, err := NewUpdateWindow(filepath.Join(t.TempDir(), "missing"), testFixedTime); !errors.Is(err, ErrUpdateWindow) {
 		t.Fatalf("missing directory: got %v, want ErrUpdateWindow", err)
 	}
@@ -195,6 +203,7 @@ func TestNewUpdateWindowRejectsInsecureDirectories(t *testing.T) {
 }
 
 func TestUpdateWindowNoTemporaryFilesLeftBehind(t *testing.T) {
+	t.Parallel()
 	window, directory := newTestWindow(t)
 	version := MustParseVersion("6.4.0")
 	if _, err := window.Begin(version, digits(64)); err != nil {
@@ -213,6 +222,7 @@ func TestUpdateWindowNoTemporaryFilesLeftBehind(t *testing.T) {
 }
 
 func TestUpdateWindowBeginAfterEndWorks(t *testing.T) {
+	t.Parallel()
 	window, _ := newTestWindow(t)
 	version := MustParseVersion("6.4.0")
 	if _, err := window.Begin(version, digits(64)); err != nil {

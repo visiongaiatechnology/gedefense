@@ -17,6 +17,7 @@ import (
 )
 
 func TestTitanExecPolicySyncerDefaultOffDoesNotEnableAnything(t *testing.T) {
+	t.Parallel()
 	core := newTitanExecFakeCore()
 	state := NewState("test", defaultConfig())
 	syncer := NewTitanExecPolicySyncer(core, state, defaultRuntimeSettings(defaultConfig()), titanExecPlanDeps{Packages: newFakeTitanPackages()})
@@ -37,6 +38,7 @@ func TestTitanExecPolicySyncerDefaultOffDoesNotEnableAnything(t *testing.T) {
 }
 
 func TestTitanExecPolicySyncerCapabilityMissingIsNotDegradation(t *testing.T) {
+	t.Parallel()
 	core, syncer, state, _, _ := titanExecSyncerFixture(t, "tool-a")
 	core.versionErr = ErrTitanExecUnavailable
 	status := syncer.Sync(context.Background())
@@ -61,6 +63,7 @@ func TestTitanExecPolicySyncerCapabilityMissingIsNotDegradation(t *testing.T) {
 }
 
 func TestTitanExecPolicySyncerRetriesFailureThenApplies(t *testing.T) {
+	t.Parallel()
 	core, syncer, state, _, _ := titanExecSyncerFixture(t, "tool-a")
 	clock := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
 	syncer.now = func() time.Time { return clock }
@@ -90,6 +93,7 @@ func TestTitanExecPolicySyncerRetriesFailureThenApplies(t *testing.T) {
 }
 
 func TestTitanExecPolicySyncerInactiveEnforcementIsHonest(t *testing.T) {
+	t.Parallel()
 	core, syncer, state, settings, _ := titanExecSyncerFixture(t, "tool-a")
 	settings.TitanExec.Mode = TitanExecModeContain
 	syncer.Configure(settings)
@@ -122,6 +126,7 @@ func TestTitanExecPolicySyncerInactiveEnforcementIsHonest(t *testing.T) {
 }
 
 func TestTitanExecPolicySyncerBatchRejectionFails(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	names := make([]string, 20)
 	for index := range names {
@@ -149,6 +154,7 @@ func TestTitanExecPolicySyncerBatchRejectionFails(t *testing.T) {
 }
 
 func TestTitanExecPolicySyncerSurgicalDeleteForKnownIdentities(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	paths := titanExecSyncerWriteExecutables(t, root, "tool-a", "tool-b")
 	packages := newFakeTitanPackages()
@@ -189,6 +195,7 @@ func TestTitanExecPolicySyncerSurgicalDeleteForKnownIdentities(t *testing.T) {
 }
 
 func TestTitanExecPlanAddBatchesAreBounded(t *testing.T) {
+	t.Parallel()
 	if batches, singles := titanExecPlanAddBatches(nil); len(batches) != 0 || len(singles) != 0 {
 		t.Fatal("an empty plan produced batches")
 	}
@@ -225,6 +232,7 @@ func TestTitanExecPlanAddBatchesAreBounded(t *testing.T) {
 // ready. The control plane must never turn that into `applied`; the honest status is
 // `failed` (retried) or `inactive` (reported from the probed LSM/offset/attach facts).
 func TestTitanExecPolicySyncerRejectedEnforcementIsNeverApplied(t *testing.T) {
+	t.Parallel()
 	core, syncer, state, settings, _ := titanExecSyncerFixture(t, "tool-a")
 	settings.TitanExec.Mode = TitanExecModeContain
 	syncer.Configure(settings)

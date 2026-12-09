@@ -263,6 +263,7 @@ func titanExecDisabledSettings() RuntimeSettings {
 // ---------------------------------------------------------------- syncer
 
 func TestTitanExecPolicySyncerPushOrderIsFailSafe(t *testing.T) {
+	t.Parallel()
 	core, syncer, state, _, paths := titanExecSyncerFixture(t, "tool-a", "tool-b")
 	status := syncer.Sync(context.Background())
 	if status.State != TitanExecSyncStateApplied {
@@ -303,6 +304,7 @@ func TestTitanExecPolicySyncerPushOrderIsFailSafe(t *testing.T) {
 }
 
 func TestTitanExecPolicySyncerSteadyStateAndEpochResync(t *testing.T) {
+	t.Parallel()
 	core, syncer, _, _, _ := titanExecSyncerFixture(t, "tool-a")
 	if got := syncer.Sync(context.Background()); got.State != TitanExecSyncStateApplied {
 		t.Fatalf("initial sync failed: %+v", got)
@@ -329,6 +331,7 @@ func TestTitanExecPolicySyncerSteadyStateAndEpochResync(t *testing.T) {
 }
 
 func TestTitanExecPolicySyncerDisableTurnsGlobalOffFirst(t *testing.T) {
+	t.Parallel()
 	core, syncer, state, settings, _ := titanExecSyncerFixture(t, "tool-a")
 	settings.TitanExec.StrictCgroups = []uint64{77}
 	syncer.Configure(settings)

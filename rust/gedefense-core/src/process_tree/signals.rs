@@ -222,6 +222,21 @@ pub(crate) fn signal_process_tree(
     if crate::process_tree::maintenance_chain_verified(root_pid).unwrap_or(false) {
         return Err("kill tree root is protected: verified system maintenance chain".into());
     }
+    // P0 (2026-12-08): the kernel's rename-storm sensor can fire for packaged
+    // systemd infrastructure daemons while `/proc/<pid>/exe` is unreadable
+    // without CAP_SYS_PTRACE. Their `/proc/<pid>/cgroup` path is kernel-owned and
+    // cannot be forged by an unprivileged process, so a verified system-slice
+    // service is protected from *rename-storm* escalation only. Entropy and
+    // memfd-exec rules keep their full response path.
+    if rule == "XDR.RANSOM_RENAME_STORM" && crate::process_tree::protected_systemd_service(root_pid)
+    {
+        return Err("kill tree root is protected: verified systemd infrastructure service".into());
+    }
+    if rule == "XDR.RANSOM_RENAME_STORM"
+        && crate::process_tree::panel_maintenance_verified(root_pid).unwrap_or(false)
+    {
+        return Err("kill tree root is protected: verified panel maintenance chain".into());
+    }
     if !crate::process_control::objective_kill_evidence_for_root(root_pid, rule) {
         return Err("kill rejected: objective evidence missing".into());
     }

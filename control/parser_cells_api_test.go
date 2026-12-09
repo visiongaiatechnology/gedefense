@@ -67,6 +67,7 @@ func parserCellManualRequest(t *testing.T, server *APIServer, method, path, cont
 }
 
 func TestParserCellsAPIStatusAndAuth(t *testing.T) {
+	t.Parallel()
 	// Without any manager the surface is honest and inert.
 	server, _, _ := settingsAPIFixture(t)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/parser-cells/status", nil)
@@ -98,6 +99,7 @@ func TestParserCellsAPIStatusAndAuth(t *testing.T) {
 }
 
 func TestParserCellsAPIDefaultOffContactsNoHelper(t *testing.T) {
+	t.Parallel()
 	server, _, helper, _ := newParserCellAPIFixture(t, false)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/parser-cells/status", nil)
 	var status ParserCellsStatus
@@ -115,6 +117,7 @@ func TestParserCellsAPIDefaultOffContactsNoHelper(t *testing.T) {
 }
 
 func TestParserCellsAPIStrictInputBounds(t *testing.T) {
+	t.Parallel()
 	server, store, _, manager := newParserCellAPIFixture(t, true)
 	valid := base64.StdEncoding.EncodeToString([]byte("parser document"))
 	rec := fabricRequest(t, server, http.MethodPost, "/api/v1/parser-cells/inputs", []byte(`{"data_base64":"`+valid+`"}`))
@@ -156,6 +159,7 @@ func TestParserCellsAPIStrictInputBounds(t *testing.T) {
 }
 
 func TestParserCellsAPIReplayGuardRejectsSecondRequest(t *testing.T) {
+	t.Parallel()
 	server, _, _, _ := newParserCellAPIFixture(t, true)
 	body := []byte(`{"data_base64":"` + base64.StdEncoding.EncodeToString([]byte("doc")) + `"}`)
 	requestID := strings.Repeat("r", 32)
@@ -170,6 +174,7 @@ func TestParserCellsAPIReplayGuardRejectsSecondRequest(t *testing.T) {
 }
 
 func TestParserCellsAPILifecycleBurnAndExport(t *testing.T) {
+	t.Parallel()
 	server, _, helper, _ := newParserCellAPIFixture(t, true)
 	helper.set(func(h *parserCellFakeHelper) { h.export = []byte("untrusted parser export") })
 	inputBody := `{"data_base64":"` + base64.StdEncoding.EncodeToString([]byte("parser document")) + `"}`
@@ -253,6 +258,7 @@ func TestParserCellsAPILifecycleBurnAndExport(t *testing.T) {
 }
 
 func TestParserCellsAPIInputBodyLimitIsRouteScoped(t *testing.T) {
+	t.Parallel()
 	server, _, _, _ := newParserCellAPIFixture(t, true)
 	// 8 MiB decoded (the documented hard maximum) must pass the route's own 12 MiB
 	// base64 body bound although the global mutation ceiling is 1 MiB.
@@ -289,6 +295,7 @@ func TestParserCellsAPIInputBodyLimitIsRouteScoped(t *testing.T) {
 }
 
 func TestParserCellsAPIHelperMissingIs503(t *testing.T) {
+	t.Parallel()
 	server, store, _ := settingsAPIFixture(t)
 	current := store.Get()
 	cells := defaultParserCellsFabricSettings()

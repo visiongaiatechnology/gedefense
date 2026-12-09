@@ -10,6 +10,7 @@ import (
 )
 
 func TestCoreExecInodeStatusBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	status, err := parseCoreExecInodeStatus(
 		"enabled=1:offsets=1:trusted=4:missing=2:allowed=10:denied=3:events=13:drops=0:fallbacks=1:locks=2:expired=1")
 	if err != nil {
@@ -48,6 +49,7 @@ func TestCoreExecInodeStatusBoundedAndStrict(t *testing.T) {
 }
 
 func TestCoreExecInodeEventsBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	valid := "2|1700000000000000000:4242:4242:1000:8:123456:1:1:73736864," +
 		"1700000000000000001:77:77:0:2049:99:0:3:6375726c"
 	events, dropped, err := parseCoreExecInodeEvents(valid)

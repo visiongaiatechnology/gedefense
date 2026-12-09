@@ -107,6 +107,7 @@ func hasCallWithPrefix(calls []string, prefix string) bool {
 // --------------------------------------------------------- path normaliser
 
 func TestNormalizeStyxCgroupPath(t *testing.T) {
+	t.Parallel()
 	valid := map[string]string{
 		"/system.slice/php8.3-fpm.service":                "/system.slice/php8.3-fpm.service",
 		"/sys/fs/cgroup/system.slice/nginx.service":       "/system.slice/nginx.service",
@@ -149,6 +150,7 @@ func TestNormalizeStyxCgroupPath(t *testing.T) {
 // ------------------------------------------------------------- plan builder
 
 func TestStyxPolicyPlanCarriesPathBackedIdentities(t *testing.T) {
+	t.Parallel()
 	settings := styxPathBackedSettings(t)
 	// The settings store drops a stale numeric id when a durable path is present.
 	if id := settings.Styx.PerCell[0].CgroupID; id != 0 {
@@ -185,6 +187,7 @@ func TestStyxPolicyPlanCarriesPathBackedIdentities(t *testing.T) {
 }
 
 func TestStyxPolicyPlanRejectsDuplicateResolvedCgroupIDs(t *testing.T) {
+	t.Parallel()
 	settings := &StyxFabricSettings{
 		Enabled: true, Mode: StyxModeMonitor, LogFlows: true,
 		PerCell: []StyxCellMode{
@@ -200,6 +203,7 @@ func TestStyxPolicyPlanRejectsDuplicateResolvedCgroupIDs(t *testing.T) {
 // ------------------------------------------------------------------- syncer
 
 func TestStyxPolicySyncerResolvesPathIdentities(t *testing.T) {
+	t.Parallel()
 	settings := styxPathBackedSettings(t)
 	resolver := newStyxFakeCgroupResolver(map[string]uint64{styxTestUnitPath: 3149})
 	core, syncer, _ := styxFakeSyncerWithResolver(t, settings, resolver)
@@ -243,6 +247,7 @@ func TestStyxPolicySyncerResolvesPathIdentities(t *testing.T) {
 }
 
 func TestStyxPolicySyncerHandlesCgroupIDDriftAfterRestart(t *testing.T) {
+	t.Parallel()
 	settings := styxPathBackedSettings(t)
 	resolver := newStyxFakeCgroupResolver(map[string]uint64{styxTestUnitPath: 3149})
 	core, syncer, _ := styxFakeSyncerWithResolver(t, settings, resolver)
@@ -296,6 +301,7 @@ func TestStyxPolicySyncerHandlesCgroupIDDriftAfterRestart(t *testing.T) {
 // inspected (a real defect of a running/configured cell) still degrades the
 // identity layer and is never replaced by a stale persisted numeric id.
 func TestStyxPolicySyncerDegradesInsteadOfWritingStaleCgroupID(t *testing.T) {
+	t.Parallel()
 	settings := styxPathBackedSettings(t)
 	resolver := newStyxFakeCgroupResolver(map[string]uint64{})
 	// A stopped unit is only "inactive"; this fixture injects a genuine
@@ -347,6 +353,7 @@ func TestStyxPolicySyncerDegradesInsteadOfWritingStaleCgroupID(t *testing.T) {
 // the global sync state stays applied - one dormant optional service must not
 // declare the whole StyX subsystem degraded.
 func TestStyxPolicySyncerStoppedOptionalCellIsInactiveNotDegraded(t *testing.T) {
+	t.Parallel()
 	settings := styxPathBackedSettings(t)
 	// An empty resolver map answers every path with errStyxCgroupPathMissing, the
 	// same error a stopped systemd unit produces.
@@ -408,6 +415,7 @@ func TestStyxPolicySyncerStoppedOptionalCellIsInactiveNotDegraded(t *testing.T) 
 }
 
 func TestStyxPolicySyncerLegacyNumericIDsStayBackwardCompatible(t *testing.T) {
+	t.Parallel()
 	core, syncer, _ := styxFakeSyncerWithResolver(t, styxPolicyTestSettings(), nil)
 	status := syncer.Sync(context.Background())
 	if status.State != StyxSyncStateApplied || status.Degraded {
@@ -424,6 +432,7 @@ func TestStyxPolicySyncerLegacyNumericIDsStayBackwardCompatible(t *testing.T) {
 }
 
 func TestStyxPolicySyncerInactiveNamespaceDoesNotResolve(t *testing.T) {
+	t.Parallel()
 	settings := styxPathBackedSettings(t)
 	settings.Styx.Enabled = false
 	settings.Styx.Mode = StyxModeOff
@@ -442,6 +451,7 @@ func TestStyxPolicySyncerInactiveNamespaceDoesNotResolve(t *testing.T) {
 // -------------------------------------------------------------- settings JSON
 
 func TestStyxSettingsJSONCarriesCgroupPathBackwardCompatibly(t *testing.T) {
+	t.Parallel()
 	var legacy StyxCellMode
 	if err := json.Unmarshal([]byte(`{"cgroup_id":3149,"mode":"enforce"}`), &legacy); err != nil {
 		t.Fatal(err)

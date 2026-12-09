@@ -21,6 +21,7 @@ import (
 )
 
 func TestHardeningIoUringAndMemfdCatalogueEntriesAreOptIn(t *testing.T) {
+	t.Parallel()
 	ioUring, ok := sysctlControlDefinitions["kernel.io-uring"]
 	if !ok {
 		t.Fatal("the kernel.io-uring control is missing")
@@ -77,6 +78,7 @@ func TestHardeningIoUringAndMemfdCatalogueEntriesAreOptIn(t *testing.T) {
 }
 
 func TestHardeningMaskSpaceKeepsTheCompatibilityReservation(t *testing.T) {
+	t.Parallel()
 	ceiling := sysctlControlMaskCeiling()
 	if ceiling != 0x00df_ffff {
 		t.Fatalf("control mask ceiling is %#x, want 0x00df_ffff", ceiling)
@@ -128,6 +130,7 @@ func TestHardeningMaskSpaceKeepsTheCompatibilityReservation(t *testing.T) {
 }
 
 func TestHardeningRecommendationSchedule(t *testing.T) {
+	t.Parallel()
 	ioUring, ok := sysctlHardeningRecommendationFor("kernel.io_uring_disabled")
 	if !ok {
 		t.Fatal("the io_uring recommendation is missing")
@@ -200,6 +203,7 @@ func TestHardeningRecommendationSchedule(t *testing.T) {
 }
 
 func TestHardeningRecommendationValueDomain(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"kernel.io_uring_disabled", "vm.memfd_noexec"} {
 		for _, allowed := range []string{"0", "1", "2"} {
 			if !sysctlHardeningValueAllowed(key, allowed) {
@@ -221,6 +225,7 @@ func TestHardeningRecommendationValueDomain(t *testing.T) {
 }
 
 func TestHardeningIoUringMemfdTypedPreviewApplyVerifyReverse(t *testing.T) {
+	t.Parallel()
 	core := &memorySysctlCore{values: map[string]string{
 		"kernel.io_uring_disabled": "0",
 		"vm.memfd_noexec":          "0",
@@ -270,6 +275,7 @@ func TestHardeningIoUringMemfdTypedPreviewApplyVerifyReverse(t *testing.T) {
 }
 
 func TestHardeningIoUringMemfdTypedRollbackOnInjectedFailure(t *testing.T) {
+	t.Parallel()
 	core := &memorySysctlCore{values: map[string]string{
 		"kernel.io_uring_disabled": "0",
 		"vm.memfd_noexec":          "0",
@@ -292,6 +298,7 @@ func TestHardeningIoUringMemfdTypedRollbackOnInjectedFailure(t *testing.T) {
 }
 
 func TestHardeningOptInSelectionRemainsTyped(t *testing.T) {
+	t.Parallel()
 	applier := NewSysctlTransactionApplier(nil)
 	profiles, defaultProfile, allowAdHoc := applier.profileSet()
 	for _, invalid := range []string{

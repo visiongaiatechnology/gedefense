@@ -87,6 +87,7 @@ func beaconRuleIDsContain(incident XDRIncident, want string) bool {
 }
 
 func TestStyxBeaconPeriodicityCVBoundaries(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		events []CoreStyxFlowEvent
 		fires  bool
@@ -139,6 +140,7 @@ func jitteredBeaconEvents() []CoreStyxFlowEvent {
 }
 
 func TestStyxBeaconModeOffIsNotActive(t *testing.T) {
+	t.Parallel()
 	event := beaconEvent(1, 10, 1_000_000_000, 1<<20, 65536, 64, "198.51.100.61", 443, 4, 6)
 	cases := map[string]struct {
 		mode     string
@@ -190,6 +192,7 @@ func assertBeaconStoryNode(t *testing.T, incident XDRIncident, wantEventType str
 }
 
 func TestStyxBeaconDirectIPRequiresKnownDNS(t *testing.T) {
+	t.Parallel()
 	event := beaconEvent(1, 10, 1_000_000_000, 1<<20, 1<<20, 64, "203.0.113.88", 443, 4, 6)
 
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), nil, nil)
@@ -220,6 +223,7 @@ func TestStyxBeaconDirectIPRequiresKnownDNS(t *testing.T) {
 }
 
 func TestStyxBeaconCombinationEmitsContainIncident(t *testing.T) {
+	t.Parallel()
 	var captured []XDRIncident
 	var capturedMu sync.Mutex
 	config := activeBeaconConfig()
@@ -264,6 +268,7 @@ func TestStyxBeaconCombinationEmitsContainIncident(t *testing.T) {
 }
 
 func TestStyxBeaconDedupeWindow(t *testing.T) {
+	t.Parallel()
 	clock := newBeaconTestClock()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), clock, nil)
 	first := beaconEvent(1, 10, 1_000_000_000, 1<<20, 65536, 100, "203.0.113.9", 443, 4, 6)
@@ -288,6 +293,7 @@ func TestStyxBeaconDedupeWindow(t *testing.T) {
 }
 
 func TestStyxBeaconEscalationEmitsNewIncident(t *testing.T) {
+	t.Parallel()
 	config := activeBeaconConfig()
 	config.DNSObservationAvailable = true
 	clock := newBeaconTestClock()
@@ -308,6 +314,7 @@ func TestStyxBeaconEscalationEmitsNewIncident(t *testing.T) {
 }
 
 func TestStyxBeaconTTLPrune(t *testing.T) {
+	t.Parallel()
 	clock := newBeaconTestClock()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), clock, nil)
 	engine.RecordFlows([]CoreStyxFlowEvent{beaconEvent(1, 10, 1_000_000_000, 100, 100, 1, "203.0.113.5", 443, 4, 6)})
@@ -327,6 +334,7 @@ func TestStyxBeaconTTLPrune(t *testing.T) {
 }
 
 func TestStyxBeaconCardinalityBoundsUnderConcurrency(t *testing.T) {
+	t.Parallel()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), nil, nil)
 	const writers, perWriter = 8, 1250
 	var waitGroup sync.WaitGroup
@@ -357,6 +365,7 @@ func TestStyxBeaconCardinalityBoundsUnderConcurrency(t *testing.T) {
 }
 
 func TestStyxBeaconPerCgroupCap(t *testing.T) {
+	t.Parallel()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), nil, nil)
 	for port := 0; port < MaxFlowsPerCgroup+1; port++ {
 		engine.RecordFlows([]CoreStyxFlowEvent{beaconEvent(9, 10, uint64(1_000_000_000+port), 1, 1, 1, "198.51.100.8", uint16(2000+port), 4, 6)})
@@ -371,6 +380,7 @@ func TestStyxBeaconPerCgroupCap(t *testing.T) {
 }
 
 func TestStyxBeaconIncidentRateLimit(t *testing.T) {
+	t.Parallel()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), nil, nil)
 	emitted := 0
 	for flow := 0; flow < MaxIncidentsPerMinute+1; flow++ {
@@ -386,6 +396,7 @@ func TestStyxBeaconIncidentRateLimit(t *testing.T) {
 }
 
 func TestStyxBeaconDegradedSensorSuppressesEmission(t *testing.T) {
+	t.Parallel()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), nil, nil)
 	for poll := 0; poll < 3; poll++ {
 		engine.RecordFlowPoll(5)
@@ -413,6 +424,7 @@ func TestStyxBeaconDegradedSensorSuppressesEmission(t *testing.T) {
 }
 
 func TestStyxBeaconUnavailableWithoutCapability(t *testing.T) {
+	t.Parallel()
 	engine := newBeaconTestEngine(t, StyxBeaconConfig{}, nil, nil)
 	if state := engine.SensorState(); state != "unavailable" {
 		t.Fatalf("unconfigured sensor state = %q", state)
@@ -438,6 +450,7 @@ func TestStyxBeaconUnavailableWithoutCapability(t *testing.T) {
 }
 
 func TestStyxBeaconMalformedEventsAreDroppedNotCrashed(t *testing.T) {
+	t.Parallel()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), nil, nil)
 	badEvents := []CoreStyxFlowEvent{
 		beaconEvent(1, 10, 1_000_000_000, 100, 0, 1, "203.0.113.5", 443, 5, 6),
@@ -461,6 +474,7 @@ func TestStyxBeaconMalformedEventsAreDroppedNotCrashed(t *testing.T) {
 // The operator projection is the only place the detector learns about settings;
 // it must keep the Phase-1 capabilities false so signal 2 never claims a ratio.
 func TestStyxBeaconProductionSettingsKeepPhase1CapabilitiesOff(t *testing.T) {
+	t.Parallel()
 	engine := &XDREngine{styxBeacon: NewStyxBeaconEngine(activeBeaconConfig(), NewIncidentCorrelator(0), nil)}
 	engine.setStyxBeaconCapability(true)
 	runtime := defaultRuntimeSettings(defaultConfig())
@@ -482,6 +496,7 @@ func TestStyxBeaconProductionSettingsKeepPhase1CapabilitiesOff(t *testing.T) {
 }
 
 func TestStyxBeaconIgnoresLoopbackLinkLocalAndKernelSwapperFlows(t *testing.T) {
+	t.Parallel()
 	clock := newBeaconTestClock()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), clock, nil)
 	noiseTemplates := []struct {
@@ -513,6 +528,7 @@ func TestStyxBeaconIgnoresLoopbackLinkLocalAndKernelSwapperFlows(t *testing.T) {
 }
 
 func TestStyxBeaconIgnoresManagementAndDefenseAllowlistFlows(t *testing.T) {
+	t.Parallel()
 	engine := &XDREngine{
 		cfg:        Config{Defense: DefenseConfig{Allowlist: []string{"198.51.100.42"}}},
 		styxBeacon: NewStyxBeaconEngine(activeBeaconConfig(), NewIncidentCorrelator(0), nil),
@@ -543,6 +559,7 @@ func TestStyxBeaconIgnoresManagementAndDefenseAllowlistFlows(t *testing.T) {
 }
 
 func TestStyxBeaconLocalHostAddressSuppressesDirectIPWithoutDisablingOtherSignals(t *testing.T) {
+	t.Parallel()
 	config := activeBeaconConfig()
 	config.DNSObservationAvailable = true
 	config.LocalPrefixes = []netip.Prefix{netip.MustParsePrefix("198.51.100.10/32")}
@@ -583,6 +600,7 @@ func TestStyxBeaconLocalHostAddressSuppressesDirectIPWithoutDisablingOtherSignal
 }
 
 func TestStyxBeaconDynamicLocalPrefixRefreshAndKernelSoftirqAntiSpoof(t *testing.T) {
+	t.Parallel()
 	clock := newBeaconTestClock()
 	hostIP := "198.51.100.50"
 	config := activeBeaconConfig()
@@ -622,6 +640,7 @@ func TestStyxBeaconDynamicLocalPrefixRefreshAndKernelSoftirqAntiSpoof(t *testing
 }
 
 func TestLocalHostInterfacePrefixesProduceHostOnlyMasks(t *testing.T) {
+	t.Parallel()
 	prefixes := localHostInterfacePrefixes()
 	for _, prefix := range prefixes {
 		if !prefix.IsValid() || !prefix.IsSingleIP() {

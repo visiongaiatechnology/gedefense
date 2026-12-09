@@ -39,6 +39,7 @@ func observeSomeBehavior(model *BehaviorModel) {
 // cycle destroyed the evidence of the manipulation and restored a clean status. Now Persist is
 // fail-closed until an operator explicitly resets the model.
 func TestBehaviorManipulatedProfileIsNeverOverwritten(t *testing.T) {
+	t.Parallel()
 	cfg := behaviorIntegrityConfig(t)
 	model, err := NewBehaviorModel(cfg)
 	if err != nil {
@@ -131,6 +132,7 @@ func TestBehaviorManipulatedProfileIsNeverOverwritten(t *testing.T) {
 // TestBehaviorProfileRejectsNegativeVarianceWithAValidMAC reaches the bounds validation through
 // a document whose MAC really is current, so the rejection is not just the authentication check.
 func TestBehaviorProfileRejectsNegativeVarianceWithAValidMAC(t *testing.T) {
+	t.Parallel()
 	cfg := behaviorIntegrityConfig(t)
 	model, err := NewBehaviorModel(cfg)
 	if err != nil {
@@ -166,6 +168,7 @@ func TestBehaviorProfileRejectsNegativeVarianceWithAValidMAC(t *testing.T) {
 // migration path introduced with the strict storage decoder. A pre-key plaintext profile is
 // only adopted because its payload carries its own HMAC; it is then immediately re-encrypted.
 func TestBehaviorLegacyPlaintextDocumentIsMigratedToAnEncryptedEnvelope(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "storage.key")
 	if err := os.WriteFile(keyPath, bytes32(t), 0o600); err != nil {
@@ -227,6 +230,7 @@ func bytes32(t *testing.T) []byte {
 // Every comparison against NaN is false, so "M2 < 0" accepted NaN and +Inf and let a poisoned
 // statistic reach the z-score calculation, where it silently disabled anomaly detection.
 func TestBehaviorStatisticValidationRejectsNonFiniteSpread(t *testing.T) {
+	t.Parallel()
 	if !validRunningStat(runningStat{Samples: 3, Mean: 2.5, M2: 4}) {
 		t.Fatal("a plausible statistic was rejected")
 	}

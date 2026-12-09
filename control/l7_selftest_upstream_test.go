@@ -48,6 +48,7 @@ func freeLoopbackPort(t *testing.T) string {
 // said nothing about whether an inspected request could go anywhere - and a host with
 // nothing listening on its configured upstream reported PASS throughout.
 func TestSelfTestReportsAnUnreachableUpstream(t *testing.T) {
+	t.Parallel()
 	service := selfTestService(t, "http://"+freeLoopbackPort(t))
 
 	result := service.probeInlineUpstream(context.Background(), L7SelfTestResult{
@@ -76,6 +77,7 @@ func TestSelfTestReportsAnUnreachableUpstream(t *testing.T) {
 // TestSelfTestKeepsPassWhenTheUpstreamAnswers is the counter-case: the probe must not
 // turn a working deployment into a warning.
 func TestSelfTestKeepsPassWhenTheUpstreamAnswers(t *testing.T) {
+	t.Parallel()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +113,7 @@ func TestSelfTestKeepsPassWhenTheUpstreamAnswers(t *testing.T) {
 // itself failed, the upstream is not the interesting fact, and replacing the reason would
 // point the operator at the wrong subsystem.
 func TestUpstreamProbeDoesNotMaskABrokenInspection(t *testing.T) {
+	t.Parallel()
 	service := selfTestService(t, "http://"+freeLoopbackPort(t))
 
 	original := L7SelfTestResult{
@@ -134,6 +137,7 @@ func TestUpstreamProbeDoesNotMaskABrokenInspection(t *testing.T) {
 // TestUpstreamProbeRejectsAnUnusableValue covers configuration that cannot be dialled at
 // all. Saying so is more useful than a connection error against a nonsense address.
 func TestUpstreamProbeRejectsAnUnusableValue(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"", "   ", "not a url", "http://10.0.0.1:8080", "http://127.0.0.1"} {
 		service := selfTestService(t, raw)
 		result := service.probeInlineUpstream(context.Background(), L7SelfTestResult{
@@ -155,6 +159,7 @@ func TestUpstreamProbeRejectsAnUnusableValue(t *testing.T) {
 // with the self-test deadline and opens one connection; a probe that could be made to
 // wait is a denial-of-service primitive aimed at the operator's own console.
 func TestUpstreamProbeIsBounded(t *testing.T) {
+	t.Parallel()
 	// A listener that accepts and never answers. The probe only connects, so it must
 	// return promptly rather than waiting for a response that is never sent.
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -179,6 +184,7 @@ func TestUpstreamProbeIsBounded(t *testing.T) {
 // TestUpstreamProbeNamesTheTargetItChecked keeps the evidence auditable: an operator has
 // to be able to see which address was verified, not only that something was.
 func TestUpstreamProbeNamesTheTargetItChecked(t *testing.T) {
+	t.Parallel()
 	target := freeLoopbackPort(t)
 	service := selfTestService(t, "http://"+target)
 	result := service.probeInlineUpstream(context.Background(), L7SelfTestResult{

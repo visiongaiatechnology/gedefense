@@ -153,6 +153,7 @@ func dnsEvaluateSignals(t *testing.T, engine *XDREngine, domain string, aggregat
 // ------------------------------------------------------------------ math tests
 
 func TestDnsShannonEntropyKnownStrings(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		text    string
 		entropy float64
@@ -184,6 +185,7 @@ func TestDnsShannonEntropyKnownStrings(t *testing.T) {
 }
 
 func TestDnsZipfEstimatorCases(t *testing.T) {
+	t.Parallel()
 	if got := dnsZipfExpectedDistinct(0); got != 1 {
 		t.Fatalf("expected distinct for 0 observations = %v, want 1", got)
 	}
@@ -215,6 +217,7 @@ func TestDnsZipfEstimatorCases(t *testing.T) {
 }
 
 func TestDnsRegistrableDomainHeuristic(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		qname  string
 		domain string
@@ -250,6 +253,7 @@ func TestDnsRegistrableDomainHeuristic(t *testing.T) {
 // ------------------------------------------------------- signal boundary tests
 
 func TestDnsTunnelTXTNULLShareBoundary(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	domain := "example.com"
@@ -281,6 +285,7 @@ func TestDnsTunnelTXTNULLShareBoundary(t *testing.T) {
 }
 
 func TestDnsTunnelHourlyDistinctBoundary(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	domain := "example.com"
@@ -318,6 +323,7 @@ func TestDnsTunnelHourlyDistinctBoundary(t *testing.T) {
 }
 
 func TestDnsTunnelRequiresThreeSimultaneousSignals(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	domain := "example.com"
@@ -360,6 +366,7 @@ func TestDnsTunnelRequiresThreeSimultaneousSignals(t *testing.T) {
 // ------------------------------------------------------------ corpus level tests
 
 func TestDnsTunnelDetectsMultiSignalTunnel(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	// 48 distinct high-entropy FQDNs (59 chars), half of them TXT: entropy,
@@ -423,6 +430,7 @@ func TestDnsTunnelDetectsMultiSignalTunnel(t *testing.T) {
 }
 
 func TestDnsTunnelBenignDomainsDoNotFire(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 
@@ -459,6 +467,7 @@ func TestDnsTunnelBenignDomainsDoNotFire(t *testing.T) {
 }
 
 func TestDnsTunnelDedupeAndRecoveryAfterHour(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	start := time.Unix(1_700_000_000, 0).UTC()
 
@@ -482,6 +491,7 @@ func TestDnsTunnelDedupeAndRecoveryAfterHour(t *testing.T) {
 }
 
 func TestDnsTunnelOverflowRateLimited(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 
@@ -503,6 +513,7 @@ func TestDnsTunnelOverflowRateLimited(t *testing.T) {
 }
 
 func TestDnsTunnelObservationBounds(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	events := make([]CoreDnsEvent, 0, 5000)
@@ -550,6 +561,7 @@ func TestDnsTunnelObservationBounds(t *testing.T) {
 // ---------------------------------------------------------- capability honesty
 
 func TestDnsTunnelCapabilityAbsentIsHonest(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	fake := &fakeDnsCaptureCore{statusErr: ErrDnsUnavailable, eventsErr: ErrDnsUnavailable}
 	engine.dnsTunnel.bindCore(fake)
@@ -607,6 +619,7 @@ func TestDnsTunnelCapabilityAbsentIsHonest(t *testing.T) {
 }
 
 func TestDnsTunnelArmsOnceAndReportsPartialLadder(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	fake := &fakeDnsCaptureCore{status: CoreDnsStatus{Enabled: false, Attached: true, AttachMask: 1}}
 	engine.dnsTunnel.bindCore(fake)
@@ -627,6 +640,7 @@ func TestDnsTunnelArmsOnceAndReportsPartialLadder(t *testing.T) {
 }
 
 func TestDnsTunnelPollIgnoresDisabledXDR(t *testing.T) {
+	t.Parallel()
 	engine := newDnsTestEngine(t)
 	fake := &fakeDnsCaptureCore{status: CoreDnsStatus{Enabled: true, Attached: true, AttachMask: 3}}
 	engine.dnsTunnel.bindCore(fake)

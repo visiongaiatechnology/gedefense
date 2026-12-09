@@ -10,6 +10,7 @@ import (
 )
 
 func TestPreflightStaticFailureBlocksSuite(t *testing.T) {
+	t.Parallel()
 	opts := defaultOptions()
 	checks, err := runPreflightSuite(t.TempDir(), opts, nil, func() int { return 1000 }, func() bool { return false }, func(string) updater.PreflightReport {
 		report := updater.PreflightReport{}
@@ -25,6 +26,7 @@ func TestPreflightStaticFailureBlocksSuite(t *testing.T) {
 }
 
 func TestPreflightCandidateFailure(t *testing.T) {
+	t.Parallel()
 	opts := defaultOptions()
 	runner := func(timeout time.Duration, name string, args ...string) (int, []byte, error) {
 		return 1, []byte("configuration invalid\n"), nil
@@ -47,6 +49,7 @@ func TestPreflightCandidateFailure(t *testing.T) {
 }
 
 func TestPreflightSuccessWithoutEBPFLiveProbe(t *testing.T) {
+	t.Parallel()
 	opts := defaultOptions()
 	runnerCalled := 0
 	runner := func(timeout time.Duration, name string, args ...string) (int, []byte, error) {
@@ -77,6 +80,7 @@ func TestPreflightSuccessWithoutEBPFLiveProbe(t *testing.T) {
 }
 
 func TestPreflightEBPFLiveProbePolicy(t *testing.T) {
+	t.Parallel()
 	opts := defaultOptions()
 	opts.ebpfLiveProbe = true
 	staticPass := func(string) updater.PreflightReport { return updater.PreflightReport{} }
@@ -123,6 +127,7 @@ func TestPreflightEBPFLiveProbePolicy(t *testing.T) {
 }
 
 func TestExecCommandRunner(t *testing.T) {
+	t.Parallel()
 	if code, _, err := execCommandRunner(5*time.Second, "/bin/true"); err != nil || code != 0 {
 		t.Fatalf("/bin/true: code=%d err=%v", code, err)
 	}
@@ -135,6 +140,7 @@ func TestExecCommandRunner(t *testing.T) {
 }
 
 func TestBoundedPreflightOutput(t *testing.T) {
+	t.Parallel()
 	raw := []byte("line one\nline two\x00with control")
 	sanitized := boundedPreflightOutput(raw)
 	if strings.ContainsAny(sanitized, "\n\x00") {
@@ -160,6 +166,7 @@ func assertCheckStatus(t *testing.T, checks []updater.PreflightCheck, name strin
 }
 
 func TestPreflightCommandEnvSetsReleaseRootForControlCandidate(t *testing.T) {
+	t.Parallel()
 	env := preflightCommandEnv("/opt/vgt/gedefense/releases/6.4.1.staging-123/bin/gedefense-control", []string{"--preflight", "--config", "/etc/vgt/gedefense/gedefense.toml"})
 	found := false
 	for _, entry := range env {

@@ -18,6 +18,7 @@ import (
 // the kernel at open time, so a substituted parent redirects the write while the
 // exclusive create still succeeds.
 func TestOpenBeneathRefusesASymlinkedParentComponent(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	inside := filepath.Join(root, "inside")
 	if err := os.MkdirAll(inside, 0o700); err != nil {
@@ -75,6 +76,7 @@ func TestOpenBeneathRefusesASymlinkedParentComponent(t *testing.T) {
 // TestOpenBeneathRejectsEscapingNames proves a name that is not a plain relative
 // path never reaches the walk.
 func TestOpenBeneathRejectsEscapingNames(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	for _, name := range []string{
 		"", ".", "..", "../outside", "inside/../../outside", "/etc/shadow",
@@ -90,6 +92,7 @@ func TestOpenBeneathRejectsEscapingNames(t *testing.T) {
 // TestRemoveAndRenameStayInsideTheJail covers the two companion operations: a
 // removal or a replace must not be redirectable either.
 func TestRemoveAndRenameStayInsideTheJail(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := t.TempDir()
 	outsideFile := filepath.Join(outside, "keep")
@@ -158,6 +161,7 @@ func TestRemoveAndRenameStayInsideTheJail(t *testing.T) {
 // break the feature: the decoy still appears, still has the right mode, and the
 // staging file is gone.
 func TestCanaryDeploymentSurvivesTheJailRewrite(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "decoy.env")
 	if err := DeployCanaryFile(target, CanaryDotEnv); err != nil {
@@ -190,6 +194,7 @@ func TestCanaryDeploymentSurvivesTheJailRewrite(t *testing.T) {
 // TestCanaryDeploymentRefusesASymlinkedDirectory proves a link placed where the
 // decoy directory should be cannot redirect the deployment.
 func TestCanaryDeploymentRefusesASymlinkedDirectory(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := t.TempDir()
 	linkedDir := filepath.Join(root, "decoys")
@@ -210,6 +215,7 @@ func TestCanaryDeploymentRefusesASymlinkedDirectory(t *testing.T) {
 // identifier and a capability: no route that carries an identifier may rely on it
 // for authority, and every such route must be behind the token check.
 func TestIdentifiersAreCorrelationOnly(t *testing.T) {
+	t.Parallel()
 	source := moduleSource(t, "server.go")
 	routePattern := regexp.MustCompile(`mux\.HandleFunc\("([A-Z]+ [^"]+)"\s*,\s*([^)]*)\)`)
 	// The asset route is the single documented exception. It carries a name, not an
@@ -251,6 +257,7 @@ func TestIdentifiersAreCorrelationOnly(t *testing.T) {
 // correlation handle, and a future feature that needs an unguessable value must
 // not reuse it.
 func TestIdentifiersAreNotSecretLength(t *testing.T) {
+	t.Parallel()
 	id := randomID()
 	if len(id) != 16 {
 		t.Fatalf("identifier width changed to %d characters", len(id))
@@ -272,6 +279,7 @@ func TestIdentifiersAreNotSecretLength(t *testing.T) {
 // an authority check. If this ever stops being true, the constant-time comparison
 // becomes load-bearing and the identifier's entropy becomes a security property.
 func TestDeliberateActionGuardsAreNotCapabilities(t *testing.T) {
+	t.Parallel()
 	source := moduleSource(t, "transactions.go")
 	if !strings.Contains(source, `expectedConfirmation := "APPLY " + record.ID`) {
 		t.Fatal("the apply confirmation is no longer derived from the identifier; review whether it became a capability")
@@ -287,6 +295,7 @@ func TestDeliberateActionGuardsAreNotCapabilities(t *testing.T) {
 // TestAtomicWriterStatesItsScope proves the shared atomic writer documents what it
 // does and does not cover, so its guarantee is not read as broader than it is.
 func TestAtomicWriterStatesItsScope(t *testing.T) {
+	t.Parallel()
 	source := moduleSource(t, "policy.go")
 	if !strings.Contains(source, "Scope of the symlink guarantee") {
 		t.Fatal("the atomic writer no longer states the scope of its symlink guarantee")

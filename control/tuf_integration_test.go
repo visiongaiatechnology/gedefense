@@ -171,6 +171,7 @@ func (env *tufIntegrationEnv) highWater(t *testing.T) TUFHighWaterRegister {
 }
 
 func TestTufFeedBoundaryRejectsPoisonedValidlySignedUpdate(t *testing.T) {
+	t.Parallel()
 	env := newTufIntegrationEnv(t)
 
 	// Legitimate generation: 3-of-3 source set promoted, epoch 1 committed.
@@ -271,6 +272,7 @@ func TestTufFeedBoundaryRejectsPoisonedValidlySignedUpdate(t *testing.T) {
 }
 
 func TestTufFeedBoundaryCorruptHighWaterFailsClosed(t *testing.T) {
+	t.Parallel()
 	env := newTufIntegrationEnv(t)
 	manifest := env.publishFeedManifest(t, 1)
 	env.publishThresholdEnvelope(t, 1, manifest, tufRoleContent, tufRoleSnapshot)
@@ -323,6 +325,7 @@ func TestTufFeedBoundaryCorruptHighWaterFailsClosed(t *testing.T) {
 }
 
 func TestTufFeedBoundaryCapabilityUnavailableIsHonest(t *testing.T) {
+	t.Parallel()
 	// The pre-existing single-key local-signing deployment has no role-separated
 	// key set. The capability must be reported unavailable, the semantic guard
 	// must still run, and the legacy signed-manifest pipeline must be unchanged.
@@ -344,6 +347,7 @@ func TestTufFeedBoundaryCapabilityUnavailableIsHonest(t *testing.T) {
 }
 
 func TestTufFeedBoundaryEnvelopeSchemaIsBounded(t *testing.T) {
+	t.Parallel()
 	env := newTufIntegrationEnv(t)
 	if !strings.Contains(tufEnvelopeSchema, "vgt-gedefense-tuf-manifest") {
 		t.Fatalf("envelope schema token changed: %q", tufEnvelopeSchema)

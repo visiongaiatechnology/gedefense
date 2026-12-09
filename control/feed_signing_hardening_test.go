@@ -98,6 +98,7 @@ func writeFeedManifest(t *testing.T, path string, raw []byte) {
 }
 
 func TestSignedFeedManifestVerifyBeforeApply(t *testing.T) {
+	t.Parallel()
 	publicKey, privateKey := testFeedSigningKeypair(t)
 	manifestPath := filepath.Join(t.TempDir(), "threat-feed-manifest.json")
 	manager := newSignedFeedManager(t, publicKey, manifestPath)
@@ -133,6 +134,7 @@ func TestSignedFeedManifestVerifyBeforeApply(t *testing.T) {
 }
 
 func TestSignedFeedManifestNegativeCases(t *testing.T) {
+	t.Parallel()
 	publicKey, privateKey := testFeedSigningKeypair(t)
 	manifestPath := filepath.Join(t.TempDir(), "threat-feed-manifest.json")
 	manager := newSignedFeedManager(t, publicKey, manifestPath)
@@ -186,6 +188,7 @@ func TestSignedFeedManifestNegativeCases(t *testing.T) {
 }
 
 func TestSignedFeedManifestAntiRollback(t *testing.T) {
+	t.Parallel()
 	publicKey, privateKey := testFeedSigningKeypair(t)
 	manifestPath := filepath.Join(t.TempDir(), "threat-feed-manifest.json")
 	manager := newSignedFeedManager(t, publicKey, manifestPath)
@@ -213,6 +216,7 @@ func TestSignedFeedManifestAntiRollback(t *testing.T) {
 }
 
 func TestFeedAuthenticityDefaultsFailClosed(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	if cfg.Feeds.AutoApply {
 		t.Fatal("feeds.auto_apply must default to false")
@@ -260,6 +264,7 @@ func TestFeedAuthenticityDefaultsFailClosed(t *testing.T) {
 }
 
 func TestKernelApplyRefusesUnverifiedOrExpiredSignedGeneration(t *testing.T) {
+	t.Parallel()
 	publicKey, privateKey := testFeedSigningKeypair(t)
 	manifestPath := filepath.Join(t.TempDir(), "threat-feed-manifest.json")
 	manager := newSignedFeedManager(t, publicKey, manifestPath)
@@ -295,6 +300,7 @@ func TestKernelApplyRefusesUnverifiedOrExpiredSignedGeneration(t *testing.T) {
 }
 
 func TestSharedEgressClassifierRejectsMetadataAndSpecialUse(t *testing.T) {
+	t.Parallel()
 	forbidden := []string{
 		"100.100.100.200", "168.63.129.16", "169.254.169.254", "192.0.0.192",
 		"fd00:ec2::254", "127.0.0.1", "::1", "10.1.2.3", "169.254.1.1", "100.64.0.1",
@@ -340,6 +346,7 @@ func parseIPForTest(t *testing.T, raw string) net.IP {
 }
 
 func TestThreatIndexIPv4MappedNormalization(t *testing.T) {
+	t.Parallel()
 	canonical, ok := parseThreatToken("::ffff:203.0.113.7/128")
 	if !ok || canonical != "203.0.113.7/32" {
 		t.Fatalf("mapped IOC was not normalised: value=%q ok=%v", canonical, ok)

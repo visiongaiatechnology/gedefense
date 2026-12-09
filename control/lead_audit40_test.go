@@ -9,6 +9,7 @@ import (
 )
 
 func TestXDRTargetInManagementAllowlistMatchesAddressesAndNetworks(t *testing.T) {
+	t.Parallel()
 	ip := net.ParseIP("203.0.113.10")
 	if ip == nil {
 		t.Fatal("test IP does not parse")

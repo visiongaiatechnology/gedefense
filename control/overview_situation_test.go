@@ -7,6 +7,7 @@ import (
 )
 
 func TestBuildOverviewSituationTrafficLights(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	baseSnap := Snapshot{
 		CoreConnected: true,

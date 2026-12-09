@@ -18,6 +18,7 @@ import (
 // thing the platform does on its own, and it was leaving no trace an operator could
 // investigate.
 func TestFailSafeKeepsItsReasonAndLeavesForensicEvidence(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Release.AutoDegrade = true
 	state := NewState("test", cfg)
@@ -102,6 +103,7 @@ func TestFailSafeKeepsItsReasonAndLeavesForensicEvidence(t *testing.T) {
 // live detail must not say so. The cause itself is carried separately in FailSafeReason
 // because the detail describes the present while the cause describes an event.
 func TestDegradedStateIsNeverReportedAsSatisfied(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 	dir := t.TempDir()

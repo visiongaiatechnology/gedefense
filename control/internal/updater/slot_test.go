@@ -8,6 +8,7 @@ import (
 )
 
 func TestSlotActivateAndCurrent(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	first := MustParseVersion("6.4.0")
 	createSlotDirectory(t, updater, first)
@@ -42,6 +43,7 @@ func TestSlotActivateAndCurrent(t *testing.T) {
 }
 
 func TestSlotActivateRejectsMissingSlot(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	if _, err := updater.Activate(MustParseVersion("6.4.0")); !errors.Is(err, ErrSlotMissing) {
 		t.Fatalf("missing slot: got %v, want ErrSlotMissing", err)
@@ -49,6 +51,7 @@ func TestSlotActivateRejectsMissingSlot(t *testing.T) {
 }
 
 func TestSlotRollbackSwapsCurrentAndPrevious(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	first, second := MustParseVersion("6.4.0"), MustParseVersion("6.4.1")
 	createSlotDirectory(t, updater, first)
@@ -80,6 +83,7 @@ func TestSlotRollbackSwapsCurrentAndPrevious(t *testing.T) {
 }
 
 func TestSlotRollbackWithoutPreviousFailsClosed(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	version := MustParseVersion("6.4.0")
 	createSlotDirectory(t, updater, version)
@@ -92,6 +96,7 @@ func TestSlotRollbackWithoutPreviousFailsClosed(t *testing.T) {
 }
 
 func TestSlotCurrentWithoutCurrentFailsClosed(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	if _, err := updater.Rollback(); !errors.Is(err, ErrNoCurrentSlot) && !errors.Is(err, ErrNoPreviousSlot) {
 		t.Fatalf("rollback on empty root: got %v", err)
@@ -99,6 +104,7 @@ func TestSlotCurrentWithoutCurrentFailsClosed(t *testing.T) {
 }
 
 func TestSlotRejectsSymlinkEscapes(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	// Absolute target outside the releases directory.
 	if err := os.Symlink("/etc", updater.currentLink); err != nil {
@@ -120,6 +126,7 @@ func TestSlotRejectsSymlinkEscapes(t *testing.T) {
 }
 
 func TestSlotRejectsNonSymlinkCurrent(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	if err := os.MkdirAll(updater.currentLink, 0o755); err != nil {
 		t.Fatalf("mkdir current: %v", err)
@@ -139,6 +146,7 @@ func TestSlotRejectsNonSymlinkCurrent(t *testing.T) {
 }
 
 func TestSlotRejectsSymlinkedSlotDirectory(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	version := MustParseVersion("6.4.0")
 	outside := t.TempDir()
@@ -151,6 +159,7 @@ func TestSlotRejectsSymlinkedSlotDirectory(t *testing.T) {
 }
 
 func TestSlotRejectsSymlinkedRoot(t *testing.T) {
+	t.Parallel()
 	realRoot := t.TempDir()
 	link := filepath.Join(t.TempDir(), "root-link")
 	if err := os.Symlink(realRoot, link); err != nil {
@@ -163,6 +172,7 @@ func TestSlotRejectsSymlinkedRoot(t *testing.T) {
 }
 
 func TestSlotRejectsSymlinkedReleasesDirectory(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	realReleases := t.TempDir()
 	if err := os.Symlink(realReleases, filepath.Join(root, "releases")); err != nil {
@@ -175,6 +185,7 @@ func TestSlotRejectsSymlinkedReleasesDirectory(t *testing.T) {
 }
 
 func TestSlotLinkTargetMustMatchSlotDirectory(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	if err := os.Symlink(filepath.Join("releases", "9.9.9"), updater.currentLink); err != nil {
 		t.Fatalf("symlink current: %v", err)
@@ -185,6 +196,7 @@ func TestSlotLinkTargetMustMatchSlotDirectory(t *testing.T) {
 }
 
 func TestSlotNoTemporaryLinksLeftBehind(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	first, second := MustParseVersion("6.4.0"), MustParseVersion("6.4.1")
 	createSlotDirectory(t, updater, first)
@@ -214,6 +226,7 @@ func TestSlotNoTemporaryLinksLeftBehind(t *testing.T) {
 // the next successful activation overwrites previous correctly. The state is
 // deliberately not "repaired" by guessing an older directory here.
 func TestSlotActivateCrashConsistency(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	old := MustParseVersion("6.4.0")
 	newer := MustParseVersion("6.4.1")

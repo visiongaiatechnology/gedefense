@@ -32,6 +32,7 @@ func libraryClassIncident(incidents []XDRIncident, class string) (XDRIncident, b
 // XDR.LIBRARY_CROSSVIEW flood: a condition that persists must not become a new
 // incident just because the next verifier scan carries a fresh TsNS.
 func TestCrossViewDedupeIgnoresObservationTimestamp(t *testing.T) {
+	t.Parallel()
 	engine := newCrossViewTestEngine(&fakeCrossViewCore{})
 	now := time.Now().UTC()
 	first := syntheticCrossViewEvent(CrossViewKindHiddenMap, CrossViewDomainEBPFIDGap,
@@ -68,6 +69,7 @@ func TestCrossViewDedupeIgnoresObservationTimestamp(t *testing.T) {
 // the live cross-view dedupe map: once the map reaches its bound, the next claim
 // after the TTL rebuilds it instead of retaining the expired peak layout.
 func TestCrossViewSeenCompactsAtItsBound(t *testing.T) {
+	t.Parallel()
 	engine := newCrossViewTestEngine(&fakeCrossViewCore{})
 	base := time.Now().UTC()
 	for index := 0; index < crossViewSeenLimit; index++ {
@@ -97,6 +99,7 @@ func TestCrossViewSeenCompactsAtItsBound(t *testing.T) {
 // its high severity. Neither class can suppress the other, and a new ino is a new
 // finding in both.
 func TestCrossViewLibraryMaintenanceClassesAreSeparate(t *testing.T) {
+	t.Parallel()
 	engine := newCrossViewTestEngine(&fakeCrossViewCore{})
 	now := time.Now().UTC()
 	deleted := syntheticCrossViewEvent(CrossViewKindLibraryMismatch, CrossViewDomainLibraryView,

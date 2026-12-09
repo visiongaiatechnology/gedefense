@@ -142,6 +142,7 @@ func applySysctlProfile(t *testing.T, engine *TransactionEngine, applier *Sysctl
 // recovery_required. While the core channel is offline the comparison is deferred;
 // once it answers, the unchanged applied state verifies without any rewrite.
 func TestCleanRestartDoesNotReclassifyAppliedTransactions(t *testing.T) {
+	t.Parallel()
 	core := &startupReconcileSysctlCore{online: true, values: map[string]string{}, persistent: "absent"}
 	engine, applier, path, storage := startupReconcileFixture(t, core)
 	for key := range applier.profiles["linux-server-balanced"].Values {
@@ -200,6 +201,7 @@ func TestCleanRestartDoesNotReclassifyAppliedTransactions(t *testing.T) {
 // inconsistency (the kernel no longer holds the applied profile) is still detected
 // and quarantined, even when it is discovered during the startup reconcile.
 func TestStartupReconcileStillFailsClosedForRealDrift(t *testing.T) {
+	t.Parallel()
 	core := &startupReconcileSysctlCore{online: true, values: map[string]string{}, persistent: "absent"}
 	engine, applier, path, storage := startupReconcileFixture(t, core)
 	profile := applier.profiles["linux-server-balanced"]
@@ -236,6 +238,7 @@ func TestStartupReconcileStillFailsClosedForRealDrift(t *testing.T) {
 // core restart is not runtime drift. Only a comparison that actually ran against
 // the live core may quarantine an applied transaction.
 func TestRuntimeDriftVerificationDefersWhileCoreOffline(t *testing.T) {
+	t.Parallel()
 	core := &startupReconcileSysctlCore{online: true, values: map[string]string{}, persistent: "absent"}
 	engine, applier, path, storage := startupReconcileFixture(t, core)
 	for key := range applier.profiles["linux-server-balanced"].Values {
@@ -270,6 +273,7 @@ func TestRuntimeDriftVerificationDefersWhileCoreOffline(t *testing.T) {
 // TestStartupReconcileEventContract pins the operator-visible classification: a
 // deferred comparison is a warning, a real inconsistency stays critical.
 func TestStartupReconcileEventContract(t *testing.T) {
+	t.Parallel()
 	applier := &memoryTransactionApplier{value: "before"}
 	engine, _, _ := newTestTransactionEngine(t, applier, func(EvidenceRecord) error { return nil })
 	preview, err := engine.Preview(
@@ -325,6 +329,7 @@ func hasTransactionEventOfKind(events []Event, kind string) bool {
 // store that already requires operator recovery must not keep the deferred retry
 // loop alive (which would repeat the critical event every few seconds).
 func TestDeferredReconcileStopsWhenRecoveryIsRequired(t *testing.T) {
+	t.Parallel()
 	applier := &memoryTransactionApplier{value: "before"}
 	engine, _, _ := newTestTransactionEngine(t, applier, func(EvidenceRecord) error { return nil })
 	preview, err := engine.Preview(
@@ -362,6 +367,7 @@ func TestDeferredReconcileStopsWhenRecoveryIsRequired(t *testing.T) {
 // transaction engine without a restart, and the compiled-in seed catalogue is not
 // the authority.
 func TestSysctlProfileSourceMatchesPersistedRevision(t *testing.T) {
+	t.Parallel()
 	core := &startupReconcileSysctlCore{online: true, values: map[string]string{}, persistent: "absent"}
 	applier := NewSysctlTransactionApplier(core)
 	persisted := HardeningSysctlSettings{

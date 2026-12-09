@@ -20,6 +20,7 @@ import (
 )
 
 func TestLockdownTriggerLatchesAndSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, true, nil)
 	view, err := fixture.trigger(lockdownTriggerCandidate{Source: lockdownSourcePolicy, Reason: lockdownReasonTamper, Incident: "inc-1", Fingerprint: "fp-1"})
 	if err != nil {
@@ -52,6 +53,7 @@ func TestLockdownTriggerLatchesAndSurvivesRestart(t *testing.T) {
 }
 
 func TestLockdownCorruptStateFailsClosed(t *testing.T) {
+	t.Parallel()
 	for name, payload := range map[string]string{
 		"garbage":          "not-json-at-all",
 		"wrong-schema":     `{"schema":"v1","revision":1,"state":"disarmed","updated_at":"2026-01-01T00:00:00Z"}`,
@@ -89,6 +91,7 @@ func TestLockdownCorruptStateFailsClosed(t *testing.T) {
 // ------------------------------------------------------------- trigger matrix
 
 func TestLockdownIncidentTriggerMatrix(t *testing.T) {
+	t.Parallel()
 	settings := defaultLockdownFabricSettings()
 	settings.Enabled = true
 	morpheus := XDRIncident{ID: "m", Severity: "CRITICAL", RuleIDs: []string{"MORPHEUS.RASP.MEM_SCRAPE"}, PID: 42, StartTicks: 7, UID: 1000}
@@ -134,6 +137,7 @@ func TestLockdownIncidentTriggerMatrix(t *testing.T) {
 }
 
 func TestLockdownRequireSourcesAndCooldownAndDedupe(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, true, func(settings *LockdownFabricSettings) {
 		settings.RequireSources = 2
 		settings.CooldownSeconds = 0
@@ -183,6 +187,7 @@ func TestLockdownRequireSourcesAndCooldownAndDedupe(t *testing.T) {
 // ------------------------------------------------------------- clear contract
 
 func TestLockdownClearRequiresMatchingEpochAndStaysLatched(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, true, nil)
 	view, err := fixture.trigger(lockdownTriggerCandidate{Source: lockdownSourcePolicy, Reason: lockdownReasonTamper})
 	if err != nil {
@@ -231,6 +236,7 @@ func TestLockdownClearRequiresMatchingEpochAndStaysLatched(t *testing.T) {
 // ------------------------------------------------------------ phase results
 
 func TestLockdownPhasesReportPartialAndHonestUnavailable(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, true, nil)
 	view, err := fixture.trigger(lockdownTriggerCandidate{Source: lockdownSourcePolicy, Reason: lockdownReasonTamper})
 	if err != nil {
@@ -258,6 +264,7 @@ func TestLockdownPhasesReportPartialAndHonestUnavailable(t *testing.T) {
 }
 
 func TestLockdownEvidenceIntentFailureBlocksPhases(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, true, nil)
 	// Detach the ledger: §9 says phases without intent evidence must not run.
 	fixture.state.mu.Lock()
@@ -284,6 +291,7 @@ func TestLockdownEvidenceIntentFailureBlocksPhases(t *testing.T) {
 // -------------------------------------------------- duress and boot-trust
 
 func TestLockdownDuressAndBootTrustTriggers(t *testing.T) {
+	t.Parallel()
 	duressDir := t.TempDir()
 	duressPath := filepath.Join(duressDir, "duress.token")
 	fixture := newLockdownFixture(t, true, func(settings *LockdownFabricSettings) {
@@ -331,6 +339,7 @@ func TestLockdownDuressAndBootTrustTriggers(t *testing.T) {
 // ------------------------------------------------------------- max targets
 
 func TestLockdownParserCellPhaseRespectsMaxTargets(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, true, func(settings *LockdownFabricSettings) { settings.MaxTargets = 2 })
 	// A manager with four live cells and no helper: every burn is refused, the
 	// phase must report the bound instead of walking the whole inventory.
@@ -386,6 +395,7 @@ func lockdownMustJSON(t *testing.T, value any) string {
 // TestLockdownStateCipherSealsTheDocument proves the persisted latch is an
 // authenticated envelope and a tampered document fails closed.
 func TestLockdownStateCipherSealsTheDocument(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, true, nil)
 	keyPath := filepath.Join(fixture.dir, "storage.key")
 	if err := os.WriteFile(keyPath, make([]byte, 32), 0o600); err != nil {
@@ -430,6 +440,7 @@ func TestLockdownStateCipherSealsTheDocument(t *testing.T) {
 // persisted in the latch document, and the authenticated clear (even after a
 // restart) resumes exactly that process.
 func TestLockdownClearResumesTheFrozenProcess(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, true, nil)
 	view, err := fixture.trigger(lockdownTriggerCandidate{
 		Source: lockdownSourcePolicy, Reason: lockdownReasonTamper, Fingerprint: "process-target",

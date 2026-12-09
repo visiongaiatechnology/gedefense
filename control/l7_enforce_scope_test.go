@@ -24,6 +24,7 @@ func l7ScopeEngine(t *testing.T, rules []string) *L7Engine {
 // A deployment may run mode=block while only the validated mitigation rule is allowed to block.
 // The XSS finding must remain visible and raise the alert score, but it must not authorise a block.
 func TestL7EnforceScopeLimitsBlockingToNamedRules(t *testing.T) {
+	t.Parallel()
 	engine := l7ScopeEngine(t, []string{"L7.PHP.SESSION_UPLOAD_PROGRESS"})
 
 	xss := l7Request("/search?q=%3Cscript%3Ealert(1)%3C/script%3E")
@@ -52,6 +53,7 @@ func TestL7EnforceScopeLimitsBlockingToNamedRules(t *testing.T) {
 }
 
 func TestL7EnforceScopeEmptyKeepsHistoricalBlocking(t *testing.T) {
+	t.Parallel()
 	engine := l7ScopeEngine(t, nil)
 	response, err := engine.Inspect(context.Background(), l7Request("/search?q=%3Cscript%3Ealert(1)%3C/script%3E"))
 	if err != nil {
@@ -63,6 +65,7 @@ func TestL7EnforceScopeEmptyKeepsHistoricalBlocking(t *testing.T) {
 }
 
 func TestL7EnforceScopeSupportsFamilies(t *testing.T) {
+	t.Parallel()
 	settings := defaultL7FabricSettings(l7TestConfig())
 	settings.EnforceRules = []string{"L7.UPLOAD"}
 	if err := validateL7FabricSettings(&settings); err != nil {
@@ -90,6 +93,7 @@ func TestL7EnforceScopeSupportsFamilies(t *testing.T) {
 }
 
 func TestL7EnforceRulesValidation(t *testing.T) {
+	t.Parallel()
 	settings := defaultL7FabricSettings(l7TestConfig())
 	settings.EnforceRules = []string{"l7.php.session_upload_progress", "L7.php.session_upload_progress", "L7.UPLOAD"}
 	if err := validateL7FabricSettings(&settings); err != nil {
@@ -113,6 +117,7 @@ func TestL7EnforceRulesValidation(t *testing.T) {
 // plane then refuses to start with "runtime settings authentication failed". The empty scope must
 // therefore stay absent from the JSON while a populated scope must be covered.
 func TestL7EnforceRulesJSONStaysCompatibleWithExistingDocuments(t *testing.T) {
+	t.Parallel()
 	legacy := defaultL7FabricSettings(l7TestConfig())
 	data, err := json.Marshal(legacy)
 	if err != nil {
@@ -147,6 +152,7 @@ func TestL7EnforceRulesJSONStaysCompatibleWithExistingDocuments(t *testing.T) {
 // follow the active snapshot immediately; otherwise the dashboard reports observe while the edge
 // is already blocking.
 func TestL7FabricApplyRefreshesPublishedStatusMode(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.Enabled = true
 	engine, err := NewL7Engine(cfg, nil, nil)

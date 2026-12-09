@@ -2,21 +2,21 @@
 
 <img width="320" alt="GeDefense Linux 6.4.0 — GeDefense Vasili Edition (Community Edition · CE)" src="docs/assets/vasiliedit.png" />
 
-# VGT GeDefense Linux `6.4.1` — *GeDefense Vasili Edition (Community Edition · CE)*
+# VGT GeDefense Linux `6.4.2` — *GeDefense Vasili Edition (Community Edition · CE)*
 ### Local Sovereign Linux Security Fabric & Anti-Spyware Defense — Your Entenprise System
 
 [![License](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
-[![Version](https://img.shields.io/badge/Version-6.4.1-orange?style=for-the-badge)](RELEASE-NOTES.md)
+[![Version](https://img.shields.io/badge/Version-6.4.2-orange?style=for-the-badge)](RELEASE-NOTES.md)
 [![Edition](https://img.shields.io/badge/Edition-Vasili_Edition_%C2%B7_CE-ff6f61?style=for-the-badge)](#13--licensing--editions)
-[![Status](https://img.shields.io/badge/Stage-Public_Beta_v6.4.1-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
+[![Status](https://img.shields.io/badge/Stage-Public_Beta_v6.4.2-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
 [![Platform](https://img.shields.io/badge/Platform-Linux_x86__64-lightgrey?style=for-the-badge&logo=linux)](docs/INSTALLATION.md)
 [![Data Plane](https://img.shields.io/badge/Data_Plane-Rust_eBPF%2FXDP%2FLSM-red?style=for-the-badge&logo=rust)](docs/ARCHITECTURE.md)
 [![Control Plane](https://img.shields.io/badge/Control_Plane-Go_1.27-00ADD8?style=for-the-badge&logo=go)](docs/ARCHITECTURE.md)
 [![Core](https://img.shields.io/badge/Core-Static--PIE_musl-blueviolet?style=for-the-badge)](docs/ANTISPYWARE.md)
 [![Crypto](https://img.shields.io/badge/Evidence-Ed25519%2FAES--256--GCM-gold?style=for-the-badge)](docs/SECURITY-MODEL.md)
-[![HardRed 1.3](https://img.shields.io/badge/VGT_HardRed_1.3-96.18%2F100_PASS-brightgreen?style=for-the-badge)](benchmarks/vgt-hardred-6.4.1/)
+[![HardRed 1.3](https://img.shields.io/badge/VGT_HardRed_1.3_(6.4.1)-96.18%2F100_PASS-brightgreen?style=for-the-badge)](benchmarks/vgt-hardred-6.4.1/)
 [![HardRed 1.2](https://img.shields.io/badge/VGT_HardRed_1.2-94.95%2F100_PASS-brightgreen?style=for-the-badge)](benchmarks/vgt-hardred-6.3.0/hardred/)
-[![VGT](https://img.shields.io/badge/VGT-VisionGaiaTechnology-cyan?style=for-the-badge)](https://visiongaiatechnology.de)
+[![VGT](https://img.shields.io/badge/VGT-VisionGaiaTechnology-cyan?style=for-the-badge)](https://github.com/visiongaiatechnology)
 
 **KERNEL-NEAR NETWORK DEFENSE · HOST XDR · `AP-0`–`AP-9` ANTI-SPYWARE · ENCRYPTED EVIDENCE · REVERSIBLE HARDENING · NO CLOUD CONTROL PLANE**
 
@@ -27,14 +27,25 @@
 
 <br />
 
-⬇️ **Official v6.4.1 Installers & Evidence:**  
-[**OneClick Installer (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_OneClick.run.sha256) · [**A/B Update (`.tar.gz`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_AB-Update.tar.gz) · [**Desktop Tray (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/GeDefense-6.4.1-Desktop-OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/GeDefense-6.4.1-Desktop-OneClick.run.sha256) · [**Source Archive (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_Source.zip) · [**v6.4.1 Release**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.4.1) · [**Benchmarks (`6.4.1`)**](benchmarks/vgt-hardred-6.4.1/)
+⬇️ **Official v6.4.2 Installers & Evidence:**  
+[**OneClick Installer (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_OneClick.run.sha256) · [**Source Archive (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_Source.zip) · [**v6.4.2 Release**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.4.2) · [**Benchmarks (`6.4.1` Baseline)**](benchmarks/vgt-hardred-6.4.1/)
 
 <br />
 
 <img width="1280" alt="GeDefense: Real Security, Many Feathers" src="https://github.com/user-attachments/assets/dc56735e-b2b2-45c9-a363-97554a92ae0a" />
 
 </div>
+
+---
+
+## 📋 Changelog `v6.4.2` — Systemd/Panel Stability, Reboot Recovery, BPF-Link Fix & IPv6 Guard (`2026-12-09`)
+
+- **3-Layer `systemd` & Hosting-Panel Stability (`XDR.RANSOM_RENAME_STORM` only, no `comm` bypass):**
+  - Core `systemd` infrastructure (`systemd-networkd`, `udevd`, `journald`, `resolved`, `timesyncd`, `logind`) and verified hosting-panel binaries/maintenance tasks (**aaPanel**, **Plesk**, **cPanel/EA4**, **DirectAdmin**, **HestiaCP**, **CyberPanel**, **KeyHelp**, **OpenLiteSpeed**, **ISPConfig**) are protected from `XDR.RANSOM_RENAME_STORM` self-DoS across eBPF inode-trust (`EXEC_INODE_ALLOW_RANSOM_POOL_META`, `RESOLVE_NO_SYMLINKS`), Rust core, and Go control plane via 3-way proof (`euid 0` + kernel-owned unit cgroup + root-owned symlink-free non-webroot path). `XDR.RANSOM_ENTROPY_BURST` and `MEMFD_EXEC` remain fully active.
+- **Automatic Kernel-Update Reboot Ladder (`control/startup_auto_ladder.go`):** Automatically promotes `degraded → PROMOTE:CANARY → PROMOTE:ENFORCE` after a kernel-only reboot when node/interface identity matches and `KernelPolicyState=verified-enforce` holds with zero blockers.
+- **`PID 0` / `XDR.BPF_LINK_TAMPER` False-Positive Fix (`cross_view/{bpf_ids.rs,wire.rs}`):** Isolates single `EPERM`/`EACCES` probes (`probes_denied`) and suppresses invalid link-tamper alerts when program enumeration is incomplete/restricted.
+- **IPv6 Pre-Conntrack Guard (`CVE-2026-139281`):** XDP & TC ingress guard drops IPv6 fragments (`44`) and >4-hop extension chains before `nf_conntrack` with per-CPU counters (`INGRESS_HEALTH`); ICMPv6 (`58`) NDP/PMTU stays allowed.
+- **Passive L7 Upstream Watchdog, Panel Preflight & Titan Reason Codes (`11–13`):** Bounded `l7.inline_upstream` TCP/Unix dial watchdog (`10s` interval, `1.5s` timeout, 2-fail hysteresis, zero auto-restarts), continuous non-blocking `panel_preflight` diagnostics, `spamhaus-drop-v6` TUF diff test coverage, and `UNTRUSTED_PATH` / `NON_ROOT_OWNER` / `WORLD_WRITABLE_PATH` event labels. *(Details: [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md))*
 
 ---
 
@@ -67,7 +78,7 @@
 | Section | Focus | Documentation Link |
 |---|---|---|
 | 02 · **Executive Overview** | Sovereign Linux Security Fabric & qualification maturity | [Overview](#02--executive-overview) |
-| 03 · **What's New in 6.4.1 / 6.4.0** | Compliance (NIS2/BSIG/ISO 27001), O(1) botnet hotfix, 100 ms TTFA, 23 security fixes & PQC/A-B updater | [Release Notes](RELEASE-NOTES.md) · [V6.4.1 Release Doc](docs/V6.4.1-RELEASE.md) |
+| 03 · **What's New in 6.4.2 / 6.4.1** | Systemd/panel hardening, L7 watchdog, IPv6 pre-conntrack guard, Compliance & 23 security fixes | [Release Notes](RELEASE-NOTES.md) · [CHANGELOG.md](CHANGELOG.md) |
 | 04 · **Core Capabilities** | XDP Network, L7 WAF, XDR, Ransomware Vault, Evidence | [Capabilities](#04--core-capabilities) |
 | 05 · **Security Architecture** | 7-tier Trust Domains, Data Flow & Isolation Barrier | [Architecture Overview](docs/ARCHITECTURE.md) |
 | 06 · **Benchmark Results** | HardRed `1.3` (`96.18 · PASS`), ARES `1.3` (`94.73`), Anti-Spyware `S16–S20` (`96.0`) & HardRed `1.2` (`94.95`) | [Benchmark Bundle (`6.4.1`)](benchmarks/vgt-hardred-6.4.1/) |
@@ -84,7 +95,7 @@
 
 ## 02 · Executive Overview
 
-**GeDefense Linux `6.4.1` (*GeDefense Vasili Edition · CE*)** builds on `6.4.0` as a **local-first, sovereign Linux Security Fabric** combining kernel-near eBPF/XDP network filtering, native Go Layer-7 WAF inspection, host behavioral XDR, 10-layer anti-spyware & anti-rootkit defense (`AP-0`–`AP-9`) with selective `bpf_prog`/`io_uring` prevention, live **NIS2 / § 30 BSIG / ISO 27001 / BSI** compliance mapping, reversible compare-and-set sysctl hardening, and an ML-DSA-87-signed O(1) batched forensic ledger — with **zero cloud control plane** and a native serverless A/B offline updater.
+**GeDefense Linux `6.4.2` (*GeDefense Vasili Edition · CE*)** builds on `6.4.1` and `6.4.0` as a **local-first, sovereign Linux Security Fabric** combining kernel-near eBPF/XDP network filtering (including pre-conntrack IPv6 header hardening), native Go Layer-7 WAF inspection + passive upstream watchdog, host behavioral XDR, hosting-panel-safe ransomware protection, 10-layer anti-spyware & anti-rootkit defense (`AP-0`–`AP-9`), live **NIS2 / § 30 BSIG / ISO 27001 / BSI** compliance mapping, reversible compare-and-set sysctl hardening, and an ML-DSA-87-signed O(1) batched forensic ledger — with **zero cloud control plane** and a native serverless A/B offline updater.
 
 ```text
 Conventional Stacked Security (iptables + auditd + fail2ban + WAF proxy + Cloud SIEM)
@@ -92,20 +103,25 @@ Conventional Stacked Security (iptables + auditd + fail2ban + WAF proxy + Cloud 
   Config-as-trust        -> noisy custom patterns trigger false-positive lockouts
   Cloud telemetry        -> sensitive host context and credentials leave the machine
 
-VGT GeDefense Linux 6.4.1 (Vasili Edition · CE)
-  Rust no_std eBPF/XDP + BPF-LSM  -> drops ingress & untrusted bpf/io_uring/exec in-kernel
-  Static-PIE musl Core (UID 0)    -> immune to LD_PRELOAD, pidfd containment, encrypted Vault
-  Loopback Go Control Plane (0 Cap)-> XDR/SBC correlation, L7 AlertOnly WAF, NIS2/ISO Compliance
+VGT GeDefense Linux 6.4.2 (Vasili Edition · CE)
+  Rust no_std eBPF/XDP + BPF-LSM  -> drops ingress, IPv6 frag/ext abuse & untrusted exec in-kernel
+  Static-PIE musl Core (UID 0)    -> immune to LD_PRELOAD, pidfd containment, panel/systemd rename safety
+  Loopback Go Control Plane (0 Cap)-> XDR/SBC correlation, AlertOnly WAF, L7 watchdog, NIS2/ISO Compliance
   O(1) Batched ML-DSA-87 Ledger   -> tamper-evident forensics & gzip archive rotation (~125.9 MiB RSS @ 765.5 HTTP RPS)
 ```
 
 > [!IMPORTANT]
-> **Public Beta & Host Qualification Status (`6.4.1`):**  
-> GeDefense Linux `6.4.1` (*Vasili Edition · CE*) delivers EU/DE compliance readiness, the O(1) botnet/evidence hotfix, 100 ms kernel-event drains (`127.9 ms` anti-spyware median TTFA), full `S16–S20` prevention under `enforce`, and remediation of all 23 security findings (`FIND-001`–`023`) on top of `6.4.0` ([`CHANGELOG.md`](CHANGELOG.md) · [`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)). Installations always boot safely into `observe` and require target-host qualification (`lsm=...,bpf`, NIC XDP mode, systemd, IPC, allowlist sync) plus reviewing [`SECURITY.md`](SECURITY.md) before enabling `enforce`. TPM live attestation and production key-rotation ceremonies remain operator acceptance per target host.
+> **Public Beta & Host Qualification Status (`6.4.2`):**  
+> GeDefense Linux `6.4.2` (*Vasili Edition · CE*) hardens `6.4.1` with systemd- & hosting-panel `RANSOM_RENAME_STORM` protection, automatic kernel-only reboot recovery, `PID 0` link-tamper suppression, pre-conntrack IPv6 fragment/extension-chain dropping (`CVE-2026-139281`), a passive `l7.inline_upstream` watchdog, and read-only `panel_preflight` ([`CHANGELOG.md`](CHANGELOG.md) · [`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)). Fresh installations always boot safely into `observe` and require target-host qualification (`lsm=...,bpf`, NIC XDP mode, systemd, IPC, allowlist sync) plus reviewing [`SECURITY.md`](SECURITY.md) before enabling `enforce`. TPM live attestation and production key-rotation ceremonies remain operator acceptance per target host.
 
 ---
 
-## 03 · What's New in `6.4.1` & `6.4.0`
+## 03 · What's New in `6.4.2` & `6.4.1`
+
+### 🛡️ New in `6.4.2` — Systemd & Panel Hardening, Reboot Auto-Ladder, L7 Watchdog & IPv6 Guard
+- **Systemd & Hosting-Panel Protection without `comm` Bypass:** Protects core systemd units and verified root panel maintenance tasks (`aaPanel`, `Plesk`, `cPanel`, `DirectAdmin`, `HestiaCP`, `CyberPanel`, `KeyHelp`, `OpenLiteSpeed`, `ISPConfig`) strictly for `XDR.RANSOM_RENAME_STORM` using kernel cgroup v2, `euid 0`, and immutable non-webroot paths (`Entropy` & `MEMFD` stay active).
+- **Reboot Auto-Ladder & `BPF_LINK_TAMPER` Fix:** Automated `degraded → canary → enforce` promotion after kernel-only reboots (`startup_auto_ladder.go`), plus `EPERM`-isolated `cross_view` enumeration preventing false link-tamper alarms.
+- **IPv6 Pre-Conntrack Guard, L7 Watchdog & Panel Preflight:** XDP/TC pre-conntrack IPv6 fragment/extension-chain drops (`CVE-2026-139281`), bounded 10 s TCP/Unix dial watchdog for `l7.inline_upstream`, non-blocking `panel_preflight` diagnostics, and `titan_exec` reason labels `11–13`.
 
 ### 🛡️ New in `6.4.1` — Compliance Readiness, O(1) Hotfix & 23 Security Fixes
 - **Compliance Readiness (`AP A–D`):** Live technical control mapping (no cloud calls) for **NIS2 / § 30 BSIG** (10 controls), **ISO/IEC 27001:2022 Annex A** (17 controls), and **BSI IT-Grundschutz** (`verified`/`degraded`/`partial`/`org_required`/`unavailable`), **§ 32 BSIG / Art. 23 NIS2** 24h/72h/30d signed notification templates (never auto-sent), secret-free signed `GET /api/v1/compliance/export`, and interactive 4-language Dashboard view.
@@ -272,11 +288,11 @@ bash scripts/validate.sh
 **Requirements:** Linux `x86_64`, `systemd`, `apt`/`dnf`/`pacman`/`zypper`, `libargon2.so.1`, kernel with eBPF/XDP (`lsm=...,bpf` recommended for full BPF-LSM enforcement).
 
 ```bash
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_OneClick.run
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_OneClick.run.sha256
-sha256sum --check VGT_GeDefense_V6_6.4.1_OneClick.run.sha256
-chmod 0700 VGT_GeDefense_V6_6.4.1_OneClick.run
-sudo ./VGT_GeDefense_V6_6.4.1_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_OneClick.run.sha256
+sha256sum --check VGT_GeDefense_V6_6.4.2_OneClick.run.sha256
+chmod 0700 VGT_GeDefense_V6_6.4.2_OneClick.run
+sudo ./VGT_GeDefense_V6_6.4.2_OneClick.run
 ```
 
 > 📘 **Full Setup, Desktop Tray `.run`, Source Build, Paths & Rollback:** [`docs/INSTALLATION.md`](docs/INSTALLATION.md)
@@ -302,7 +318,7 @@ GeDefense boots safely into **`observe`** and gates progression via explicit pro
 
 - **Privilege & Key Custody:** Private release signing keys remain offline outside the repository (`RELEASE-KEYS.md`); local runtime state keys live `0600` under `/etc/vgt/gedefense` and `/var/lib/vgt/gedefense`.
 - **Kernel `bpf` LSM Dependency:** Active BPF-LSM enforcement (`Titan Exec Gate`, `CredentialGuard`, `BPF_GUARD`) requires `bpf` in `/sys/kernel/security/lsm`; otherwise GeDefense honestly reports `inactive`.
-- **Verified `6.4.1` Scope Boundaries:** No cluster mesh, no inline QUIC offload or MITM TLS decryption, no upstream ISP-link DDoS absorption, and no immunity after full pre-existing root kernel compromise. In `6.4.1`, `AS-S16` (untrusted `bpf_prog`) and `AS-S17` (untrusted `io_uring`) actively block under `enforce` (`observe` stays telemetry-only), while hard global syscall disabling stays opt-in via `kernel.io_uring_disabled`; `Feed Auto-Enforce` / `Emergency Lockdown` / `Witness` / `Chameleon` remain explicit opt-in controls, organizational compliance duties remain `ORG_REQUIRED`, and the preview WordPress bridge remains alpha ([`SECURITY.md`](SECURITY.md) · [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md)).
+- **Verified `6.4.2` Scope Boundaries:** No cluster mesh, no inline QUIC offload or MITM TLS decryption, no upstream ISP-link DDoS absorption, and no immunity after full pre-existing root kernel compromise. Since `6.4.1`, `AS-S16` (untrusted `bpf_prog`) and `AS-S17` (untrusted `io_uring`) actively block under `enforce` (`observe` stays telemetry-only), while hard global syscall disabling stays opt-in via `kernel.io_uring_disabled`; `Feed Auto-Enforce` / `Emergency Lockdown` / `Witness` / `Chameleon` remain explicit opt-in controls, organizational compliance duties remain `ORG_REQUIRED`, `panel_preflight` and the L7 upstream watchdog are strictly read-only/diagnostic (no service restarts or auto-repairs), and the preview WordPress bridge remains alpha ([`SECURITY.md`](SECURITY.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md)).
 
 > 📘 **Complete Security Model & Known Limits:** [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) · [`SECURITY.md`](SECURITY.md)
 
@@ -335,8 +351,9 @@ GeDefense boots safely into **`observe`** and gates progression via explicit pro
 
 | Release | Date | Milestone Summary | Details |
 |---|---|---|---|
-| **`v6.4.1`** *(Current)* | `2026-12-06` | *Vasili Edition · CE*, NIS2/BSIG/ISO 27001/BSI compliance readiness, O(1) botnet/ledger hotfix (`AP E`), 100 ms TTFA & `S16–S17` prevention (`AP F`), 23 security fixes (`FIND-001`–`023`), HardRed `1.3` (`96.18 · PASS`) | [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
-| **`v6.4.0`** *(Previous)* | `2026-12-03` | *Vasili Edition · CE*, post-quantum (ML-DSA-87/SLH-DSA, hybrid), MAC/KDF hardening, Core-IPC `VGT4`, native A/B offline updater, kernel link-pin handoff | [`docs/V6.4.0-RELEASE.md`](docs/V6.4.0-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| **`v6.4.2`** *(Current)* | `2026-12-09` | *Vasili Edition · CE*, systemd & hosting-panel `RANSOM_RENAME_STORM` protection, kernel-reboot auto-ladder, `PID 0`/`BPF_LINK_TAMPER` fix, IPv6 pre-conntrack guard (`CVE-2026-139281`), L7 upstream watchdog & panel preflight (`AP1–AP5`) | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| `v6.4.1` | `2026-12-06` | *Vasili Edition · CE*, NIS2/BSIG/ISO 27001/BSI compliance readiness, O(1) botnet/ledger hotfix (`AP E`), 100 ms TTFA & `S16–S17` prevention (`AP F`), 23 security fixes (`FIND-001`–`023`), HardRed `1.3` (`96.18 · PASS`) | [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| `v6.4.0` | `2026-12-03` | *Vasili Edition · CE*, post-quantum (ML-DSA-87/SLH-DSA, hybrid), MAC/KDF hardening, Core-IPC `VGT4`, native A/B offline updater, kernel link-pin handoff | [`docs/V6.4.0-RELEASE.md`](docs/V6.4.0-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
 | `v6.3.2` | `2026-12-03` | *Vasili Edition · CE*, maintenance-rename exemption, AIDE canary exclusion, event-flood/RAM hygiene, honest operations states | [`docs/V6.3.2-RELEASE.md`](docs/V6.3.2-RELEASE.md) · [`docs/V6.3.2-VERIFICATION.md`](docs/V6.3.2-VERIFICATION.md) |
 | `v6.3.1` | `2026-11-29` | *Vasili Edition · CE*, Arch/rolling `pacman` & usrmerge safety, Linux 7.3 BPF verifier fix, `systemd 262`, Qt6 ABI check, Licensing tiers | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
 | `v6.3.0` | `2026-11-26` | `AP-0`–`AP-9` Anti-Spyware, 5-wave refactoring, kernel/pool fixes, HardRed `1.2` (`94.95`) & `1.3` (`90.09 · PASS`) + ARES `1.3` | [`docs/V6.3.0-RELEASE.md`](docs/V6.3.0-RELEASE.md) · [`docs/V6.3.0-VERIFICATION.md`](docs/V6.3.0-VERIFICATION.md) |
@@ -357,7 +374,7 @@ GeDefense boots safely into **`observe`** and gates progression via explicit pro
 | **Business Edition** | **Companies & Commercial Infrastructure:** **individually adapted and extended** to business requirements on demand (including commercial integration, deployment, and SLA support without AGPL copyleft constraints) | Commercial License Agreement (VGT) | **Price on request** |
 | **Mil Edition** | **Government Authorities, Public Sector & Critical Infrastructure:** high-assurance, air-gapped, and regulated environments with project-specific compliance | Dedicated Authority / Sovereign Contract | **Price on request** |
 
-> 📬 **Business & Mil Inquiries:** Contact **VisionGaiaTechnology (VGT)** via [visiongaiatechnology.de](https://visiongaiatechnology.de) for tailored scope assessment, custom extensions, and commercial/authority licensing.
+> 📬 **Business & Mil Inquiries:** Contact **VisionGaiaTechnology (VGT)** via [github.com/visiongaiatechnology](https://github.com/visiongaiatechnology) for tailored scope assessment, custom extensions, and commercial/authority licensing.
 
 ---
 

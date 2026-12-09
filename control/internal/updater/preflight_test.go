@@ -64,6 +64,7 @@ func buildMinimalELF64(machine elf.Machine, sectionNames []string) []byte {
 }
 
 func TestStaticPreflightAcceptsEMBPFAndRejectsWrongEBPFMachine(t *testing.T) {
+	t.Parallel()
 	tree := t.TempDir()
 	x86Static := buildMinimalELF64(elf.EM_X86_64, []string{".text"})
 	bpfObj := buildMinimalELF64(elf.EM_BPF, []string{".text", "classifier", "lsm/socket_create"})

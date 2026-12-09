@@ -6,6 +6,7 @@ import (
 )
 
 func TestNormalizeAndExpireBlock(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	s := NewState("test", cfg)
 	b, err := s.AddBlock("203.0.113.4", "manual test", "test", time.Second, false, 10)
@@ -22,6 +23,7 @@ func TestNormalizeAndExpireBlock(t *testing.T) {
 }
 
 func TestNormalizeRejectsUnspecifiedAddress(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"0.0.0.0", "::", "0.0.0.0/0", "::/0"} {
 		if _, err := normalizeTarget(target); err == nil {
 			t.Fatalf("unspecified target %q was accepted", target)

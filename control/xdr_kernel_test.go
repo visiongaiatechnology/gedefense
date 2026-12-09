@@ -9,6 +9,7 @@ import (
 )
 
 func TestParseCoreExecArgvAndProbeEventsStrictBounds(t *testing.T) {
+	t.Parallel()
 	if events, err := parseCoreExecArgvEvents("empty"); err != nil || events != nil {
 		t.Fatalf("empty exec-argv decode = (%v, %v)", events, err)
 	}
@@ -58,6 +59,7 @@ func TestParseCoreExecArgvAndProbeEventsStrictBounds(t *testing.T) {
 }
 
 func TestXDRRulesDetectShortLivedSubshellAndIgnoreBenignWorkloads(t *testing.T) {
+	t.Parallel()
 	rules := NewXDRRuleEngine()
 	attacks := []struct {
 		name    string
@@ -99,6 +101,7 @@ func TestXDRRulesDetectShortLivedSubshellAndIgnoreBenignWorkloads(t *testing.T) 
 }
 
 func TestConsumeKernelProbeEventsCreatesTypedIncidents(t *testing.T) {
+	t.Parallel()
 	engine := &XDREngine{
 		state: NewState("test", defaultConfig()), correlator: NewIncidentCorrelator(0),
 		dedupe: map[string]time.Time{}, degradeCauses: map[string]string{}, forensicFailures: map[string]int{},

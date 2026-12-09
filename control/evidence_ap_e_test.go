@@ -18,6 +18,7 @@ import (
 )
 
 func TestEvidenceAppendBatchUsesOneChainAndVerifies(t *testing.T) {
+	t.Parallel()
 	ledger, _ := evidenceFixture(t)
 	records := make([]EvidenceRecord, 0, 24)
 	for index := 0; index < 24; index++ {
@@ -44,6 +45,7 @@ func TestEvidenceAppendBatchUsesOneChainAndVerifies(t *testing.T) {
 }
 
 func TestEvidenceRotationSealsGzipArchiveWithBothDigests(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 5)
 	result, err := ledger.Rotate(t.Context(), "AP E2 gzip test")
@@ -81,6 +83,7 @@ func TestEvidenceRotationSealsGzipArchiveWithBothDigests(t *testing.T) {
 }
 
 func TestArchiveRetentionPolicyDefaultsAndFloors(t *testing.T) {
+	t.Parallel()
 	defaults := defaultArchiveRetentionPolicy()
 	if defaults.MaxAgeDays != 30 || defaults.MaxBytes != 2<<30 || defaults.MaxCount != 24 {
 		t.Fatalf("unexpected defaults: %+v", defaults)
@@ -92,6 +95,7 @@ func TestArchiveRetentionPolicyDefaultsAndFloors(t *testing.T) {
 }
 
 func TestArchiveRetentionCountAgeAndMarkerProtection(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	ids := []string{"20260101T000000Z-aaaaaaaa", "20260102T000000Z-bbbbbbbb", "20260103T000000Z-cccccccc"}
 	for _, id := range ids {
@@ -153,6 +157,7 @@ func TestArchiveRetentionCountAgeAndMarkerProtection(t *testing.T) {
 }
 
 func TestArchiveRetentionByteCapCombinesArchiveAndRecovery(t *testing.T) {
+	t.Parallel()
 	stateRoot := t.TempDir()
 	archiveRoot := filepath.Join(stateRoot, "archive")
 	recoveryRoot := filepath.Join(stateRoot, "xdr-recovery")

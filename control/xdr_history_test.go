@@ -34,6 +34,7 @@ func incidentLoggerFixture(t *testing.T) incidentFixture {
 // host had ever recorded - 220 of them in the case that surfaced this. The operator's
 // view said nothing had ever happened, next to a file that said otherwise.
 func TestIncidentHistoryIsReadableAfterARestart(t *testing.T) {
+	t.Parallel()
 	fixture := incidentLoggerFixture(t)
 	logger := fixture.logger
 
@@ -76,6 +77,7 @@ func TestIncidentHistoryIsReadableAfterARestart(t *testing.T) {
 // installation that has been running for years must not load its whole log to show a view
 // that displays a few dozen rows.
 func TestIncidentHistoryReadIsBounded(t *testing.T) {
+	t.Parallel()
 	fixture := incidentLoggerFixture(t)
 	logger := fixture.logger
 	for i := 0; i < 12; i++ {
@@ -120,6 +122,7 @@ func TestIncidentHistoryReadIsBounded(t *testing.T) {
 // corrupting what the platform reports about itself. Restoring history is not observing
 // new events, and the totals must not move.
 func TestRestoredIncidentsDoNotInflateTotals(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 
@@ -154,6 +157,7 @@ func TestRestoredIncidentsDoNotInflateTotals(t *testing.T) {
 // TestRestoringTwiceDoesNotDuplicate keeps startup and a later reload from doubling the
 // list, which would make the forensic view report the same event twice.
 func TestRestoringTwiceDoesNotDuplicate(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 

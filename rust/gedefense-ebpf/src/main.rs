@@ -51,6 +51,7 @@ mod sec_crit;
 mod maps;
 mod net_parse;
 mod ingress_xdp;
+mod ipv6_guard;
 mod styx_egress;
 mod cell_lsm;
 mod titan_exec;

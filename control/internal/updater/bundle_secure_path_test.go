@@ -14,6 +14,7 @@ import (
 )
 
 func TestSecureBundlePathRejectsSymlinksFIFOsAndEscape(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "nested"), 0o700); err != nil {
 		t.Fatal(err)

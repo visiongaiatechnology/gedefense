@@ -8,6 +8,7 @@ import (
 )
 
 func TestPlatformCaps_GenericUbuntu(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	etcDir := filepath.Join(tempDir, "etc")
 	if err := os.MkdirAll(etcDir, 0755); err != nil {
@@ -41,6 +42,7 @@ VERSION_ID="24.04"
 }
 
 func TestPlatformCaps_AstraeaOSNative(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	etcDir := filepath.Join(tempDir, "etc")
 	runGaia := filepath.Join(tempDir, "run", "gaia-cells")

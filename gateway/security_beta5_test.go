@@ -13,6 +13,7 @@ import (
 )
 
 func TestSameOriginRequiredFailsClosed(t *testing.T) {
+	t.Parallel()
 	g := &gateway{publicHost: "203.0.113.10:9843", publicOrigin: "https://203.0.113.10:9843"}
 	for _, origin := range []string{"", "null", "http://203.0.113.10:9843", "https://attacker.invalid"} {
 		req := httptest.NewRequest(http.MethodPost, "https://203.0.113.10:9843/api/v1/settings", nil)
@@ -31,6 +32,7 @@ func TestSameOriginRequiredFailsClosed(t *testing.T) {
 }
 
 func TestLoginRejectsMismatchedOriginEvenWithoutCrossSiteFetchMetadata(t *testing.T) {
+	t.Parallel()
 	_, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()
@@ -57,6 +59,7 @@ func TestLoginRejectsMismatchedOriginEvenWithoutCrossSiteFetchMetadata(t *testin
 }
 
 func TestLoginCSRFTokenIsMandatoryAndBoundToCookie(t *testing.T) {
+	t.Parallel()
 	_, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()
@@ -104,6 +107,7 @@ func TestLoginCSRFTokenIsMandatoryAndBoundToCookie(t *testing.T) {
 // reloading would have fixed it. The token no longer expires inside a working day, and a
 // form that is stale anyway now lands on a page that says so.
 func TestStaleSignInPageIsSentBackToAFreshOne(t *testing.T) {
+	t.Parallel()
 	_, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()
@@ -166,6 +170,7 @@ func TestStaleSignInPageIsSentBackToAFreshOne(t *testing.T) {
 // The contract is now: the token a browser is given stays valid for that browser until it
 // expires, however many times the page is fetched.
 func TestFurtherRequestsForTheSignInPageDoNotInvalidateTheOpenForm(t *testing.T) {
+	t.Parallel()
 	_, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()
@@ -239,6 +244,7 @@ func fetchLoginBody(t *testing.T, client *http.Client, target string) string {
 // URL. The reason now rides a one-shot cookie that the page consumes, so it is shown once
 // and every later load states the current truth.
 func TestTheRefusalReasonIsShownOnceAndNotOnReload(t *testing.T) {
+	t.Parallel()
 	_, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()
@@ -265,6 +271,7 @@ func TestTheRefusalReasonIsShownOnceAndNotOnReload(t *testing.T) {
 }
 
 func TestAuthenticatedMutationRequiresExactOrigin(t *testing.T) {
+	t.Parallel()
 	g, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()
@@ -318,6 +325,7 @@ func TestAuthenticatedMutationRequiresExactOrigin(t *testing.T) {
 }
 
 func TestForgedAndExpiredSessionCookiesAreRejected(t *testing.T) {
+	t.Parallel()
 	key := []byte(strings.Repeat("k", 32))
 	g := &gateway{sessionKey: key}
 	valid, err := g.issueSession(time.Now().Add(time.Hour))
@@ -344,6 +352,7 @@ func TestForgedAndExpiredSessionCookiesAreRejected(t *testing.T) {
 }
 
 func TestGatewaySecurityHeadersAndHostAllowlist(t *testing.T) {
+	t.Parallel()
 	g := &gateway{publicHost: "203.0.113.10:9843"}
 	h := g.security(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	req := httptest.NewRequest(http.MethodGet, "https://203.0.113.10:9843/", nil)
@@ -391,6 +400,7 @@ func TestGatewaySecurityHeadersAndHostAllowlist(t *testing.T) {
 }
 
 func TestArgon2PasswordRecordRoundTripAndFilePolicy(t *testing.T) {
+	t.Parallel()
 	password := []byte("a long and unique operator password")
 	record, err := createArgon2PasswordRecord(password)
 	if err != nil {
@@ -420,6 +430,7 @@ func TestArgon2PasswordRecordRoundTripAndFilePolicy(t *testing.T) {
 }
 
 func TestBrandedLoginHasVersionLanguagesSupportAndNonceCSP(t *testing.T) {
+	t.Parallel()
 	g := &gateway{publicHost: "203.0.113.10:9843", sessionKey: []byte(strings.Repeat("s", 32))}
 	for _, tc := range []struct {
 		lang string

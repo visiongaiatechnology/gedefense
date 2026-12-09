@@ -225,6 +225,14 @@ impl KernelCore {
             ebpf.take_map("INGRESS_TRACK_INSERT_FAILURES")
                 .ok_or("INGRESS_TRACK_INSERT_FAILURES missing")?,
         )?;
+        let ipv6_guard_fragment_drops = PerCpuArray::try_from(
+            ebpf.take_map("IPV6_GUARD_FRAGMENT_DROPS")
+                .ok_or("IPV6_GUARD_FRAGMENT_DROPS missing")?,
+        )?;
+        let ipv6_guard_ext_header_drops = PerCpuArray::try_from(
+            ebpf.take_map("IPV6_GUARD_EXT_HEADER_DROPS")
+                .ok_or("IPV6_GUARD_EXT_HEADER_DROPS missing")?,
+        )?;
         let cell_lsm_events = RingBuf::try_from(
             ebpf.take_map("CELL_LSM_EVENTS")
                 .ok_or("CELL_LSM_EVENTS missing")?,
@@ -570,6 +578,8 @@ impl KernelCore {
             ingress_events_emitted,
             ingress_ring_drops,
             ingress_track_insert_failures,
+            ipv6_guard_fragment_drops,
+            ipv6_guard_ext_header_drops,
             cell_lsm_events,
             cell_lsm_policies,
             allow_v4,

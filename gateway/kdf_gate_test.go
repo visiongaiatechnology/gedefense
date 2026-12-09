@@ -19,6 +19,7 @@ import (
 // admission limit: with every slot held, further verifications are refused instead of
 // starting another memory-hard Argon2id allocation (FIND-010).
 func TestKDFGateRefusesAboveGlobalBudget(t *testing.T) {
+	t.Parallel()
 	gate := newKDFGate(maxConcurrentKDF)
 	gate.queueTimeout = 0
 	ctx := context.Background()
@@ -55,6 +56,7 @@ func TestKDFGateRefusesAboveGlobalBudget(t *testing.T) {
 // admissions at once and asserts that no more than maxConcurrentKDF verifications ever
 // hold a slot together, and that the gate drains without a deadlock.
 func TestKDFGateNeverExceedsGlobalBudgetUnderFiftyConcurrentVerifications(t *testing.T) {
+	t.Parallel()
 	gate := newKDFGate(maxConcurrentKDF)
 	gate.queueTimeout = 0
 	const workers = 50
@@ -114,6 +116,7 @@ func TestKDFGateNeverExceedsGlobalBudgetUnderFiftyConcurrentVerifications(t *tes
 // occupy the whole budget: its own reservations are limited before any KDF starts,
 // while another source still gets a slot.
 func TestKDFGateReservesInflightPerIdentityBeforeVerification(t *testing.T) {
+	t.Parallel()
 	gate := newKDFGate(maxConcurrentKDF)
 	gate.queueTimeout = 0
 	const identity = "198.51.100.7"
@@ -147,6 +150,7 @@ func TestKDFGateReservesInflightPerIdentityBeforeVerification(t *testing.T) {
 // (browser closed, deadline hit) neither keeps a per-identity reservation nor holds a
 // slot, so cancellation cannot turn into a permanent denial of service.
 func TestKDFGateReleasesReservationWhenContextIsCancelled(t *testing.T) {
+	t.Parallel()
 	gate := newKDFGate(1)
 	gate.queueTimeout = time.Minute
 	holder, err := gate.acquire(context.Background(), "holder")
@@ -186,6 +190,7 @@ func TestKDFGateReleasesReservationWhenContextIsCancelled(t *testing.T) {
 // maxConcurrentKDF verifications ever ran together, and the run completes without a
 // deadlock (FIND-010).
 func TestConcurrentSignInsAreBackpressuredBeforeTheKDF(t *testing.T) {
+	t.Parallel()
 	g, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()

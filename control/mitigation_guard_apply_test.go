@@ -109,6 +109,7 @@ func (f *guardFixture) advance(d time.Duration) { f.now = f.now.Add(d) }
 // TestMitigationGuardRefusesInReportMode is the safety rail: the default configuration must never
 // change a kernel value, and the refusal must name the setting that enables it.
 func TestMitigationGuardRefusesInReportMode(t *testing.T) {
+	t.Parallel()
 	fixture := newGuardFixture(t, false)
 	// The automatic path stays refused in report mode ...
 	if _, err := fixture.guard.ApplyAutomatic("startup"); err == nil {
@@ -138,6 +139,7 @@ func TestMitigationGuardRefusesInReportMode(t *testing.T) {
 // passes, and the guard reports the verified state. Closing the window is a status change, not the
 // end of the assertion: the value must keep being re-asserted afterwards (FIND-029).
 func TestMitigationGuardClosesAndHolds(t *testing.T) {
+	t.Parallel()
 	fixture := newGuardFixture(t, true, MitigationProbe{Name: "ok", Check: func(context.Context) error { return nil }})
 	status, err := fixture.guard.Apply("test")
 	if err != nil {
@@ -177,6 +179,7 @@ func TestMitigationGuardClosesAndHolds(t *testing.T) {
 // of calling tick by hand: after the probation window closed, more than two further cycles must keep
 // re-asserting drift (FIND-029). The vulnerable build ended watchLoop on the first post-probation tick.
 func TestMitigationGuardWatchLoopKeepsAssertingAfterProbation(t *testing.T) {
+	t.Parallel()
 	fixture := newGuardFixture(t, true) // no probes; the window closes on the first tick
 	// The watcher goroutine reads the clock concurrently with the test advancing it,
 	// so hand the guard a mutex-protected clock instead of the raw fixture field.
@@ -227,6 +230,7 @@ func TestMitigationGuardWatchLoopKeepsAssertingAfterProbation(t *testing.T) {
 // TestMitigationGuardRevertsOnRegression is the feature the operator asked for: a change that breaks
 // the host is undone automatically, and the revert is verified rather than announced.
 func TestMitigationGuardRevertsOnRegression(t *testing.T) {
+	t.Parallel()
 	breaking := true
 	probe := MitigationProbe{Name: "web", Check: func(context.Context) error {
 		if breaking {
@@ -261,6 +265,7 @@ func TestMitigationGuardRevertsOnRegression(t *testing.T) {
 // TestMitigationGuardReassertsTamperedValue is "manipulationssicher": a value changed behind the
 // platform's back is put back and recorded, not silently accepted.
 func TestMitigationGuardReassertsTamperedValue(t *testing.T) {
+	t.Parallel()
 	fixture := newGuardFixture(t, true, MitigationProbe{Name: "ok", Check: func(context.Context) error { return nil }})
 	if _, err := fixture.guard.Apply("test"); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -285,6 +290,7 @@ func TestMitigationGuardReassertsTamperedValue(t *testing.T) {
 // window and restores exactly the value that was there before, including a value that is not the
 // hardening default.
 func TestMitigationGuardRollbackRestoresPrevious(t *testing.T) {
+	t.Parallel()
 	fixture := newGuardFixture(t, true, MitigationProbe{Name: "ok", Check: func(context.Context) error { return nil }})
 	if _, err := fixture.guard.Apply("test"); err != nil {
 		t.Fatalf("apply: %v", err)
@@ -310,6 +316,7 @@ func TestMitigationGuardRollbackRestoresPrevious(t *testing.T) {
 // TestMitigationGuardRefusesWhenNothingIsReachable keeps the guard from acting on a host where the
 // advisory does not apply or no door is open.
 func TestMitigationGuardRefusesWhenNothingIsReachable(t *testing.T) {
+	t.Parallel()
 	closed := newFakeExposureSource()
 	closed.files["/proc/sys/kernel/osrelease"] = "6.1.190-1\n"
 	closed.files["/etc/os-release"] = "ID=debian\nVERSION_CODENAME=bookworm\n"
@@ -332,6 +339,7 @@ func TestMitigationGuardRefusesWhenNothingIsReachable(t *testing.T) {
 // unprivileged control plane cannot connect to the root-owned Docker socket, but that is a visibility
 // limit, not a broken runtime. The mitigation must survive the probation instead of being reverted.
 func TestMitigationProbeUnavailableIsNotARegression(t *testing.T) {
+	t.Parallel()
 	fixture := newGuardFixture(t, true, MitigationProbe{
 		Name: "container-runtime",
 		Check: func(context.Context) error {
@@ -368,6 +376,7 @@ func TestMitigationProbeUnavailableIsNotARegression(t *testing.T) {
 // owns the user-namespace switch, while MPTCP is adopted as an actively re-asserted auxiliary
 // control instead of being left to a static sysctl.d file.
 func TestMitigationGuardHoldsAuxiliaryControls(t *testing.T) {
+	t.Parallel()
 	fixture := newGuardFixture(t, false)
 	fixture.core.set("net.mptcp.enabled", "1")
 	target, ok := mitigationTargetFor("mptcp-enabled")
@@ -397,6 +406,7 @@ func TestMitigationGuardHoldsAuxiliaryControls(t *testing.T) {
 // TestMitigationTargetIncludesMPTCP keeps the CVE-2026-98432 entry point actionable instead of
 // leaving MPTCP as advice that no operator path can execute.
 func TestMitigationTargetIncludesMPTCP(t *testing.T) {
+	t.Parallel()
 	target, ok := mitigationTargetFor("mptcp-enabled")
 	if !ok {
 		t.Fatal("mptcp-enabled has no managed mitigation target")
@@ -408,6 +418,7 @@ func TestMitigationTargetIncludesMPTCP(t *testing.T) {
 
 // TestMitigationConfirmationIsDerivedFromTheTarget pins the intent proof used by the API.
 func TestMitigationConfirmationIsDerivedFromTheTarget(t *testing.T) {
+	t.Parallel()
 	if got := expectedMitigationConfirmation("APPLY", "kernel.userns"); got != "APPLY kernel.userns" {
 		t.Fatalf("confirmation = %q", got)
 	}
@@ -421,6 +432,7 @@ func TestMitigationConfirmationIsDerivedFromTheTarget(t *testing.T) {
 // deadline yet, while an auxiliary control keeps the watcher alive. The tick must not
 // dereference the nil WatchUntil and must not crash the control plane.
 func TestMitigationGuardTickSurvivesRecordWithoutWatchUntil(t *testing.T) {
+	t.Parallel()
 	fixture := newGuardFixture(t, false)
 	fixture.core.set("net.mptcp.enabled", "1")
 	target, ok := mitigationTargetFor("mptcp-enabled")

@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/visiongaiatechnology/gedefense/control/internal/releasekey"
@@ -24,14 +25,33 @@ import (
 
 const deriveTestPassphrase = "VGT-AP27-CROSS-LANGUAGE-TEST-ONLY-PASSPHRASE"
 
+var (
+	deriveTestOnce     sync.Once
+	deriveTestCached   *releasekey.Material
+	deriveTestCachedEr error
+)
+
 func deriveTestMaterial(t *testing.T) *releasekey.Material {
 	t.Helper()
-	material, err := releasekey.Derive([]byte(deriveTestPassphrase), 0)
-	if err != nil {
-		t.Fatalf("derive: %v", err)
+	deriveTestOnce.Do(func() {
+		deriveTestCached, deriveTestCachedEr = releasekey.Derive([]byte(deriveTestPassphrase), 0)
+	})
+	if deriveTestCachedEr != nil {
+		t.Fatalf("derive: %v", deriveTestCachedEr)
 	}
-	t.Cleanup(material.Clear)
-	return material
+	clone := &releasekey.Material{
+		Index:          deriveTestCached.Index,
+		Ed25519Seed:    append([]byte(nil), deriveTestCached.Ed25519Seed...),
+		Ed25519Private: ed25519.PrivateKey(append([]byte(nil), deriveTestCached.Ed25519Private...)),
+		Ed25519Public:  ed25519.PublicKey(append([]byte(nil), deriveTestCached.Ed25519Public...)),
+		MLDSASeed:      append([]byte(nil), deriveTestCached.MLDSASeed...),
+		MLDSAPublic:    append([]byte(nil), deriveTestCached.MLDSAPublic...),
+		SLHDSAMaterial: append([]byte(nil), deriveTestCached.SLHDSAMaterial...),
+		SLHDSAPrivate:  deriveTestCached.SLHDSAPrivate,
+		SLHDSAPublic:   append([]byte(nil), deriveTestCached.SLHDSAPublic...),
+	}
+	t.Cleanup(clone.Clear)
+	return clone
 }
 
 func TestDerivedFilesAreSignerCompatible(t *testing.T) {

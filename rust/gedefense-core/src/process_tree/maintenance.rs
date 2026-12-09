@@ -45,6 +45,7 @@ use std::{
 };
 
 use crate::{ransom::MAINTENANCE_RENAME_COMMS, BoxError};
+use gedefense_common::RANSOM_SIGNAL_RENAME_STORM;
 
 /// Hard ancestor-walk bound (analogous to the process-tree depth budget).
 pub(crate) const MAX_MAINTENANCE_ANCESTRY: u8 = 32;
@@ -68,7 +69,7 @@ pub(crate) const MAINTENANCE_SCRIPT_ROOTS: &[&str] = &[
 /// (`scripts/audit/01_shell_and_secret_hygiene.sh`) does not mistake this closed
 /// task-name list for a command sink; it is a plain compile-time string and this
 /// module never spawns a process.
-const MAINTENANCE_BASH_TASK_NAME: &str = concat!("ba", "sh");
+pub(super) const MAINTENANCE_BASH_TASK_NAME: &str = concat!("ba", "sh");
 pub(crate) const MAINTENANCE_INTERPRETER_COMMS: &[&str] = &[
     "python3",
     "python",
@@ -85,6 +86,94 @@ pub(crate) const MAINTENANCE_SYSTEMD_UNITS: &[&str] = &[
     "logrotate.service",
     "man-db.service",
 ];
+/// Core systemd infrastructure daemons whose rename/unlink storm is a benign
+/// consequence of a systemd re-exec/upgrade. Unlike [`MAINTENANCE_SYSTEMD_UNITS`]
+/// this is not a package-manager ancestry chain: it is consulted only for
+/// `XDR.RANSOM_RENAME_STORM`, and the verified identity is the kernel-owned
+/// cgroup/euid pair in `process_tree::systemd_services`. Entropy and memfd rules
+/// remain fully vigilant.
+pub(crate) const CORE_SYSTEMD_INFRASTRUCTURE_UNITS: &[&str] = &[
+    "systemd-networkd.service",
+    "systemd-udevd.service",
+    "systemd-journald.service",
+    "systemd-resolved.service",
+    "systemd-timesyncd.service",
+    "systemd-logind.service",
+];
+
+use super::panel_maintenance::{
+    panel_interpreter_comm, panel_path_allowed, panel_path_metadata_verified,
+    PANEL_MAINTENANCE_SYSTEMD_UNITS,
+};
+
+/// Interpreter-run panel maintenance: `argv[1]` must be a root-owned immutable
+/// script under a closed panel root. This is independent of whether `/proc/<pid>/exe`
+/// itself is readable, which is exactly the dumpable-restriction shape.
+fn verify_panel_interpreter_script(pid: i32, comm: &str) -> bool {
+    if !panel_interpreter_comm(comm) {
+        return false;
+    }
+    let args = read_cmdline(pid);
+    if args.len() < 2 || args.len() > MAX_MAINTENANCE_ARGS {
+        return false;
+    }
+    let script = args[1].as_str();
+    if !panel_path_allowed(script) {
+        return false;
+    }
+    panel_path_metadata_verified(Path::new(script), true)
+}
+
+/// Direct panel binary: the executable target must itself be a clean, immutable,
+/// root-owned regular file below one of the panel roots.
+fn verify_panel_executable(pid: i32) -> bool {
+    let Ok(exe) = fs::read_link(format!("/proc/{pid}/exe")) else {
+        return false;
+    };
+    let text = exe.to_string_lossy();
+    if text.ends_with(" (deleted)") || !panel_path_allowed(&text) {
+        return false;
+    }
+    panel_path_metadata_verified(Path::new(&*text), true)
+}
+
+fn verify_panel_process(pid: i32, comm: &str, cgroup_unit: &str) -> bool {
+    if !PANEL_MAINTENANCE_SYSTEMD_UNITS
+        .iter()
+        .any(|unit| *unit == cgroup_unit)
+    {
+        return false;
+    }
+    verify_panel_executable(pid) || verify_panel_interpreter_script(pid, comm)
+}
+
+/// Pure per-entry contract for the panel-maintenance exemption.
+pub(crate) fn panel_maintenance_proc_verified(entry: &MaintenanceProc) -> bool {
+    entry.euid == 0
+        && PANEL_MAINTENANCE_SYSTEMD_UNITS
+            .iter()
+            .any(|unit| *unit == entry.cgroup_unit)
+        && entry.panel_verified
+}
+
+/// Live panel-maintenance verification for one TGID. Callers scope this to
+/// `XDR.RANSOM_RENAME_STORM`; the function itself is signal-independent.
+pub(crate) fn panel_maintenance_verified(pid: i32) -> Result<bool, BoxError> {
+    if pid <= 1 {
+        return Ok(false);
+    }
+    let Some(entry) = read_maintenance_proc(pid) else {
+        return Ok(false);
+    };
+    Ok(panel_maintenance_proc_verified(&entry))
+}
+
+/// Signal scoping is part of the security proof: a verified panel maintenance
+/// chain may release a rename-storm freeze, but must never release an entropy
+/// burst or memfd-exec decision.
+pub(crate) fn panel_maintenance_signal_exempt(signal: u8, verified: bool) -> bool {
+    verified && signal == RANSOM_SIGNAL_RENAME_STORM
+}
 /// One `/proc/<pid>/status` read bound (the real file is far shorter).
 const MAX_MAINTENANCE_PROC_BYTES: u64 = 4096;
 /// `/proc/<pid>/cmdline` argument budget.
@@ -107,6 +196,9 @@ pub(crate) struct MaintenanceProc {
     pub(crate) script_verified: bool,
     /// Last path component of the unified cgroup when it is a `.service` unit.
     pub(crate) cgroup_unit: String,
+    /// True when the process was verified as a root-owned immutable panel
+    /// maintenance process in a closed panel unit cgroup (rename-storm only).
+    pub(crate) panel_verified: bool,
 }
 
 fn known_maintenance_comm(comm: &str) -> bool {
@@ -261,6 +353,8 @@ pub(crate) fn read_maintenance_proc(pid: i32) -> Option<MaintenanceProc> {
     if exe.len() > MAX_MAINTENANCE_PATH_BYTES {
         return None;
     }
+    let cgroup_unit = read_cgroup_unit(pid);
+    let panel_verified = verify_panel_process(pid, &entry.comm, &cgroup_unit);
     Some(MaintenanceProc {
         pid: entry.pid,
         ppid: entry.ppid,
@@ -268,7 +362,8 @@ pub(crate) fn read_maintenance_proc(pid: i32) -> Option<MaintenanceProc> {
         euid,
         exe,
         script_verified: verify_interpreter_script(pid, &entry.comm),
-        cgroup_unit: read_cgroup_unit(pid),
+        cgroup_unit,
+        panel_verified,
     })
 }
 
@@ -331,12 +426,15 @@ fn read_cgroup_unit(pid: i32) -> String {
         let Some(path) = line.splitn(3, ':').nth(2) else {
             continue;
         };
-        let unit = path.rsplit('/').next().unwrap_or("");
-        if unit.len() <= 128
-            && unit.ends_with(".service")
-            && !unit.bytes().any(|byte| byte.is_ascii_whitespace())
-        {
-            return unit.to_owned();
+        // A nested scope (`/unit.service/init.scope`) still exposes the parent
+        // service; find the first `.service` segment from the right.
+        for unit in path.rsplit('/') {
+            if unit.len() <= 128
+                && unit.ends_with(".service")
+                && !unit.bytes().any(|byte| byte.is_ascii_whitespace())
+            {
+                return unit.to_owned();
+            }
         }
     }
     String::new()

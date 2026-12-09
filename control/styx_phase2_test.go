@@ -89,6 +89,7 @@ func styxPhase2IncidentCount(engine *StyxPhase2Engine, now time.Time) int {
 // ---------------------------------------------------------------------------
 
 func TestPCRThresholdIsTheExactSixtyPercentBoundary(t *testing.T) {
+	t.Parallel()
 	if styxPhase2PCRThreshold != 0.60 {
 		t.Fatalf("documented PCR threshold = %v, want 0.60", styxPhase2PCRThreshold)
 	}
@@ -118,6 +119,7 @@ func TestPCRThresholdIsTheExactSixtyPercentBoundary(t *testing.T) {
 }
 
 func TestPCRValueUsesSaturatingArithmetic(t *testing.T) {
+	t.Parallel()
 	if got := styxPhase2PCRValue(0, 0); got != 0 {
 		t.Fatalf("empty window PCR = %v, want 0", got)
 	}
@@ -140,6 +142,7 @@ func TestPCRValueUsesSaturatingArithmetic(t *testing.T) {
 }
 
 func TestPCRSat32CounterSaturates(t *testing.T) {
+	t.Parallel()
 	if got := styxSaturatingAdd32(1, 2); got != 3 {
 		t.Fatalf("saturating add = %d, want 3", got)
 	}
@@ -153,6 +156,7 @@ func TestPCRSat32CounterSaturates(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStyxPhase2WindowNeedsVolumeAndObservedRx(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	engine := NewStyxPhase2Engine()
 	styxPhase2EnableRx(engine)
@@ -183,6 +187,7 @@ func TestStyxPhase2WindowNeedsVolumeAndObservedRx(t *testing.T) {
 }
 
 func TestStyxPhase2WindowExpiry(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	engine := NewStyxPhase2Engine()
 	styxPhase2EnableRx(engine)
@@ -198,6 +203,7 @@ func TestStyxPhase2WindowExpiry(t *testing.T) {
 }
 
 func TestStyxPhase2BoundaryEqualityDoesNotFire(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 
 	// tx = 4*rx exactly: PCR == 0.60, window 320 KiB >= 256 KiB. Must NOT fire.
@@ -224,6 +230,7 @@ func TestStyxPhase2BoundaryEqualityDoesNotFire(t *testing.T) {
 }
 
 func TestStyxPhase2FirstSeenRule(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	engine := NewStyxPhase2Engine()
 	styxPhase2EnableRx(engine)
@@ -247,6 +254,7 @@ func TestStyxPhase2FirstSeenRule(t *testing.T) {
 }
 
 func TestStyxPhase2DedupeWindowAndExpiry(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	engine := NewStyxPhase2Engine()
 	styxPhase2EnableRx(engine)
@@ -269,6 +277,7 @@ func TestStyxPhase2DedupeWindowAndExpiry(t *testing.T) {
 }
 
 func TestStyxPhase2RxUnavailableNeverYieldsObserved(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 
 	// Capability never known: even full bidirectional synthetic data produces no
@@ -306,6 +315,7 @@ func TestStyxPhase2RxUnavailableNeverYieldsObserved(t *testing.T) {
 }
 
 func TestStyxPhase2IdleHintUpgradesOnlyToTemporal(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	engine := NewStyxPhase2Engine()
 	engine.sessionsRoot = styxPhase2InactiveSessionDir(t)
@@ -339,6 +349,7 @@ func TestStyxPhase2IdleHintUpgradesOnlyToTemporal(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStyxPhase2IncidentIsEvidenceFirstAndObserveOnly(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	engine := NewStyxPhase2Engine()
 	styxPhase2EnableRx(engine)
@@ -439,6 +450,7 @@ func styxPhase2InactiveSessionDir(t *testing.T) string {
 }
 
 func TestStyxPhase2IdleHintParser(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	// Real WSL fixture: active session, missing SEAT tolerated.
 	styxPhase2WriteSession(t, root, "5", styxPhase2WSLSessionFile)
@@ -486,6 +498,7 @@ func TestStyxPhase2IdleHintParser(t *testing.T) {
 }
 
 func TestStyxPhase2SessionParserRejectsHostileFiles(t *testing.T) {
+	t.Parallel()
 	hostile := []string{
 		"",                     // empty
 		"UID=abc\nACTIVE=1\n",  // non-decimal uid
@@ -512,6 +525,7 @@ func TestStyxPhase2SessionParserRejectsHostileFiles(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStyxPhase2RxCapabilityMissIsInfoNotDegradation(t *testing.T) {
+	t.Parallel()
 	engine := styxPhase2TestEngine()
 	engine.styxPhase2.rxStatusQuery = func() (CoreStyxIngressStatus, error) {
 		return CoreStyxIngressStatus{}, ErrStyxIngressUnavailable
@@ -557,6 +571,7 @@ func TestStyxPhase2RxCapabilityMissIsInfoNotDegradation(t *testing.T) {
 }
 
 func TestStyxPhase2RxAttachedExposesBeaconCapabilityAdditively(t *testing.T) {
+	t.Parallel()
 	engine := styxPhase2TestEngine()
 	engine.styxBeacon = NewStyxBeaconEngine(StyxBeaconConfig{
 		Enabled: true, Mode: StyxModeMonitor, FlowCapabilityKnown: true,
@@ -594,6 +609,7 @@ func TestStyxPhase2RxAttachedExposesBeaconCapabilityAdditively(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStyxPhase2MapsStayBounded(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	engine := NewStyxPhase2Engine()
 	const entities = styxPhase2MaxEntities + 128
@@ -638,6 +654,7 @@ func TestStyxPhase2MapsStayBounded(t *testing.T) {
 }
 
 func TestStyxPhase2ReportIsBounded(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	engine := NewStyxPhase2Engine()
 	styxPhase2EnableRx(engine)
@@ -665,6 +682,7 @@ func TestStyxPhase2ReportIsBounded(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestStyxIngressStatusParserAcceptsTheExactWire(t *testing.T) {
+	t.Parallel()
 	status, err := parseCoreStyxIngressStatus("attached=1:rx_events=18446744073709551615:read_failures=3")
 	if err != nil {
 		t.Fatalf("valid status rejected: %v", err)
@@ -682,6 +700,7 @@ func TestStyxIngressStatusParserAcceptsTheExactWire(t *testing.T) {
 }
 
 func TestStyxIngressStatusParserRejectsHostileInput(t *testing.T) {
+	t.Parallel()
 	hostile := []string{
 		"",
 		"attached=0",
@@ -706,6 +725,7 @@ func TestStyxIngressStatusParserRejectsHostileInput(t *testing.T) {
 }
 
 func TestStyxIngressStatusNilClientIsCapabilityFact(t *testing.T) {
+	t.Parallel()
 	var client *CoreClient
 	if _, err := client.StyxIngressStatus(); !errors.Is(err, ErrStyxIngressUnavailable) {
 		t.Fatalf("nil client error = %v, want ErrStyxIngressUnavailable", err)

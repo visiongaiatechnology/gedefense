@@ -12,6 +12,7 @@ import (
 )
 
 func TestTTFADrainCadencesAreBounded(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		got  time.Duration
 		want time.Duration
@@ -32,6 +33,7 @@ func TestTTFADrainCadencesAreBounded(t *testing.T) {
 }
 
 func TestTTFAStatusCadencesStaySlow(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		got   time.Duration
 		lower time.Duration
@@ -49,6 +51,7 @@ func TestTTFAStatusCadencesStaySlow(t *testing.T) {
 }
 
 func TestTTFADrainBackoffRemainsSane(t *testing.T) {
+	t.Parallel()
 	if titanExecDrainBackoff <= titanExecDrainInterval {
 		t.Fatalf("titan exec backoff %s must exceed the drain cadence %s",
 			titanExecDrainBackoff, titanExecDrainInterval)

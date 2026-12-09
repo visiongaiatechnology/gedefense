@@ -4,6 +4,7 @@ package main
 import "testing"
 
 func TestParseCoreExecEventsUsesStrictBounds(t *testing.T) {
+	t.Parallel()
 	events, err := parseCoreExecEvents("1482:1000:1000:66697265666f78")
 	if err != nil {
 		t.Fatalf("valid event rejected: %v", err)

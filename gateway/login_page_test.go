@@ -18,6 +18,7 @@ import (
 // the left plane and the credential is the right one, and that is asserted rather than
 // left to survive the next edit.
 func TestLoginPageRendersTheAttestedFacts(t *testing.T) {
+	t.Parallel()
 	rendered := renderLoginForTest(t, "en", true, false)
 
 	for _, required := range []string{
@@ -59,6 +60,7 @@ func TestLoginPageRendersTheAttestedFacts(t *testing.T) {
 // connection rather than asserted. A page that prints "TLS" because the product intends
 // to use TLS is worthless at a trust boundary.
 func TestLoginPageStatesTheChannelItObserved(t *testing.T) {
+	t.Parallel()
 	secure := renderLoginForTest(t, "en", true, false)
 	if !strings.Contains(secure, "TLS, certificate verified") {
 		t.Fatal("a TLS connection was not reported as TLS")
@@ -83,6 +85,7 @@ func TestLoginPageStatesTheChannelItObserved(t *testing.T) {
 // attempt must say so where the action is, and must not displace the facts an operator
 // needs in order to judge whether they are even typing into the right host.
 func TestLoginPageStatesFailureWithoutLosingTheFacts(t *testing.T) {
+	t.Parallel()
 	rendered := renderLoginForTest(t, "en", true, true)
 	if !strings.Contains(rendered, `class="error"`) || !strings.Contains(rendered, `role="alert"`) {
 		t.Fatal("a failed attempt is not announced")
@@ -96,6 +99,7 @@ func TestLoginPageStatesFailureWithoutLosingTheFacts(t *testing.T) {
 // missing string renders as an empty element, which looks like a layout bug rather than a
 // translation gap, and it would only surface for the operator who reads that language.
 func TestLoginCopyIsCompleteInEveryLanguage(t *testing.T) {
+	t.Parallel()
 	for _, language := range []string{"de", "en", "ru", "zh-CN"} {
 		copy := copyForLanguage(language)
 		fields := map[string]string{

@@ -118,6 +118,7 @@ func secCritStateEventCount(engine *XDREngine, kind string) int {
 }
 
 func TestSecCritEngineArmsOnceAndDrainsBoundedBatches(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSecCritCore{
 		status: CoreSecCritStatus{Enabled: false, BucketCapacity: 4096},
 		events: []CoreSecCritEvent{
@@ -164,6 +165,7 @@ func TestSecCritEngineArmsOnceAndDrainsBoundedBatches(t *testing.T) {
 }
 
 func TestSecCritEvidenceIsInfoOnlyAndObserveOnly(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSecCritCore{status: CoreSecCritStatus{Enabled: true, BucketCapacity: 4096}}
 	engine := newSecCritTestEngine(fake)
 	// Dedicated families are healthy: no differential claim.
@@ -194,6 +196,7 @@ func TestSecCritEvidenceIsInfoOnlyAndObserveOnly(t *testing.T) {
 }
 
 func TestSecCritDifferentialGapOnlyWhenFamilyUnavailable(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSecCritCore{status: CoreSecCritStatus{Enabled: true, BucketCapacity: 4096}}
 	engine := newSecCritTestEngine(fake)
 	now := time.Now().UTC()
@@ -243,6 +246,7 @@ func TestSecCritDifferentialGapOnlyWhenFamilyUnavailable(t *testing.T) {
 }
 
 func TestSecCritFloodSuppressionIsObserveOnlyAndRateLimited(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSecCritCore{status: CoreSecCritStatus{
 		Enabled: true, Suppressed: 10, BucketCapacity: 4096,
 	}}
@@ -303,6 +307,7 @@ func TestSecCritFloodSuppressionIsObserveOnlyAndRateLimited(t *testing.T) {
 }
 
 func TestSecCritRingDropDrainIsImmediateAndHigh(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSecCritCore{
 		status:  CoreSecCritStatus{Enabled: true, BucketCapacity: 4096},
 		dropped: 2,
@@ -322,6 +327,7 @@ func TestSecCritRingDropDrainIsImmediateAndHigh(t *testing.T) {
 }
 
 func TestSecCritBackpressureRecoversHonestly(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSecCritCore{status: CoreSecCritStatus{
 		Enabled: true, Suppressed: 4, BucketCapacity: 4096,
 	}}
@@ -353,6 +359,7 @@ func TestSecCritBackpressureRecoversHonestly(t *testing.T) {
 }
 
 func TestSecCritReportProjection(t *testing.T) {
+	t.Parallel()
 	engine := newSecCritTestEngine(&fakeSecCritCore{})
 	report := engine.SecCritReport()
 	if report.State != "unavailable" || report.Capability != "unknown" {
@@ -417,6 +424,7 @@ func TestSecCritReportProjection(t *testing.T) {
 }
 
 func TestSecCritPollRespectsRetryAndRuntimeGate(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSecCritCore{status: CoreSecCritStatus{Enabled: true, BucketCapacity: 4096}}
 	engine := newSecCritTestEngine(fake)
 	now := time.Now().UTC()
@@ -436,6 +444,7 @@ func TestSecCritPollRespectsRetryAndRuntimeGate(t *testing.T) {
 }
 
 func TestSecCritQuotaReportIsHonestAndReportOnly(t *testing.T) {
+	t.Parallel()
 	engine := newSecCritTestEngine(&fakeSecCritCore{})
 	// Parser cells: enabled with a configured limit, forced over the limit.
 	manager := NewParserCellManager(ParserCellsConfig{}, nil, nil, nil, nil)
@@ -502,6 +511,7 @@ func TestSecCritQuotaReportIsHonestAndReportOnly(t *testing.T) {
 }
 
 func TestNonFatalSecCritThrottleDoesNotBlockRelease(t *testing.T) {
+	t.Parallel()
 	throttleOnly := "S12 telemetry backpressure active: bulk telemetry suppressed by the per-(class,cgroup,uid) token bucket (total=1), high-priority ring drops=0, bucket capacity=4096"
 	if !isNonFatalSecCritThrottleReason(throttleOnly) {
 		t.Fatalf("expected non-fatal bulk throttle reason to pass release gate")

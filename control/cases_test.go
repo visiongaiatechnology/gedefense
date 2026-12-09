@@ -54,6 +54,7 @@ func testCaseIncident(id, severity string) XDRIncident {
 }
 
 func TestCaseEngineCorrelatesPersistsAndReloadsEncrypted(t *testing.T) {
+	t.Parallel()
 	engine, path, storage := newTestCaseEngine(
 		t, func(EvidenceRecord) error { return nil },
 	)
@@ -93,6 +94,7 @@ func TestCaseEngineCorrelatesPersistsAndReloadsEncrypted(t *testing.T) {
 }
 
 func TestCaseStatusMutationRequiresEvidenceAndDurableCommit(t *testing.T) {
+	t.Parallel()
 	allowEvidence := true
 	engine, _, _ := newTestCaseEngine(t, func(EvidenceRecord) error {
 		if !allowEvidence {
@@ -119,6 +121,7 @@ func TestCaseStatusMutationRequiresEvidenceAndDurableCommit(t *testing.T) {
 }
 
 func TestCaseStoreTamperFailsClosed(t *testing.T) {
+	t.Parallel()
 	engine, path, storage := newTestCaseEngine(
 		t, func(EvidenceRecord) error { return nil },
 	)
@@ -148,6 +151,7 @@ func TestCaseStoreTamperFailsClosed(t *testing.T) {
 // TestCaseEngineScoreFloorAndFailClosedDefaults pins the two behaviours that the
 // fixture above depends on, so they are verified rather than assumed.
 func TestCaseEngineScoreFloorAndFailClosedDefaults(t *testing.T) {
+	t.Parallel()
 	// 1. An incident below the compiled-in floor must not open a case.
 	engine, _, _ := newTestCaseEngine(t, func(EvidenceRecord) error { return nil })
 	low := testCaseIncident("incident-low", "high")
@@ -190,6 +194,7 @@ func TestCaseEngineScoreFloorAndFailClosedDefaults(t *testing.T) {
 // with forged records - the exact silent downgrade FIND-015 closed. Structurally valid plaintext
 // must be refused hard, not migrated and not rewritten.
 func TestCaseStoreRefusesUnauthenticatedLegacyPlaintext(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "storage.key")
 	if err := os.WriteFile(keyPath, bytes.Repeat([]byte{0x33}, 32), 0o600); err != nil {

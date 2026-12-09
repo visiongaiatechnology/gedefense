@@ -22,11 +22,14 @@
 //! `process_tree_maintenance_tests.rs`.
 
 mod maintenance;
+pub(crate) mod panel_maintenance;
 mod requests;
 mod signals;
+mod systemd_services;
 mod tree;
 
 pub(crate) use self::maintenance::*;
 pub(crate) use self::requests::*;
 pub(crate) use self::signals::*;
+pub(crate) use self::systemd_services::*;
 pub(crate) use self::tree::*;

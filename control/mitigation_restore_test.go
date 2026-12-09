@@ -30,6 +30,7 @@ func testMitigationStateKey(t *testing.T) []byte {
 // TestMitigationSurvivesRestart is F-03: the value is written down and re-asserted at the next start,
 // both when it is still in force and when it drifted back during downtime.
 func TestMitigationSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	cfg := defaultAdvisoryConfig()
 	cfg.AutoMitigate = true
 	cfg.MitigationFailures = 2
@@ -91,6 +92,7 @@ func TestMitigationSurvivesRestart(t *testing.T) {
 // TestMitigationStateTamperIsRefused is F-19 / G-STATE-05: an unsigned, tampered or
 // non-catalogued persisted mitigation may not cause a privileged sysctl write on restart.
 func TestMitigationStateTamperIsRefused(t *testing.T) {
+	t.Parallel()
 	cfg := defaultAdvisoryConfig()
 	cfg.AutoMitigate = true
 	cfg.MitigationFailures = 2
@@ -188,6 +190,7 @@ func readPersistedMitigation(t *testing.T, path string) persistedMitigation {
 // previous value cannot be attributed is marked explicitly as "unattributed" instead of logging the
 // undefined literal "unknown", it survives a restart, and a rollback refuses to write a guessed value.
 func TestMitigationRestorePreviousAttribution(t *testing.T) {
+	t.Parallel()
 	const key = "kernel.unprivileged_userns_clone"
 	cfg := defaultAdvisoryConfig()
 	cfg.AutoMitigate = true

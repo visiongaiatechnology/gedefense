@@ -139,6 +139,7 @@ func witnessStateHasEvent(state *State, kind string) bool {
 }
 
 func TestWitnessEngineDefaultOffIsInert(t *testing.T) {
+	t.Parallel()
 	store, _, _ := witnessStoreFixture(t)
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
@@ -180,6 +181,7 @@ func TestWitnessEngineDefaultOffIsInert(t *testing.T) {
 }
 
 func TestWitnessEngineCreatesVerifiableCheckpoint(t *testing.T) {
+	t.Parallel()
 	fixture := newWitnessEngineFixture(t, func(witness *WitnessFabricSettings) {
 		witness.Enabled = true
 		witness.Mode = witnessModeExport
@@ -218,6 +220,7 @@ func TestWitnessEngineCreatesVerifiableCheckpoint(t *testing.T) {
 }
 
 func TestWitnessEngineRotationIsNotAlarm(t *testing.T) {
+	t.Parallel()
 	fixture := newWitnessEngineFixture(t, func(witness *WitnessFabricSettings) {
 		witness.Enabled = true
 		witness.Mode = witnessModeExport
@@ -237,6 +240,7 @@ func TestWitnessEngineRotationIsNotAlarm(t *testing.T) {
 }
 
 func TestWitnessEngineForkAndRollbackAlarm(t *testing.T) {
+	t.Parallel()
 	for name, sequence := range map[string][]witnessHead{
 		"fork": {
 			{epoch: 0, sequence: 5, headHash: repeatHex("aa", 32)},
@@ -274,6 +278,7 @@ func TestWitnessEngineForkAndRollbackAlarm(t *testing.T) {
 }
 
 func TestWitnessEngineEquivocationLockdownTriggerIsOptional(t *testing.T) {
+	t.Parallel()
 	fake := &fakeWitnessLockdown{}
 	fixture := newWitnessEngineFixture(t, func(witness *WitnessFabricSettings) {
 		witness.Enabled = true
@@ -306,6 +311,7 @@ func TestWitnessEngineEquivocationLockdownTriggerIsOptional(t *testing.T) {
 }
 
 func TestWitnessEnginePushAndAckPath(t *testing.T) {
+	t.Parallel()
 	transport := &fakeWitnessTransport{}
 	fixture := newWitnessEngineFixture(t, func(witness *WitnessFabricSettings) {
 		witness.Enabled = true
@@ -353,6 +359,7 @@ func TestWitnessEnginePushAndAckPath(t *testing.T) {
 }
 
 func TestWitnessEngineOutboxFullFailsClosed(t *testing.T) {
+	t.Parallel()
 	fixture := newWitnessEngineFixture(t, func(witness *WitnessFabricSettings) {
 		witness.Enabled = true
 		witness.Mode = witnessModeHTTP
@@ -378,6 +385,7 @@ func TestWitnessEngineOutboxFullFailsClosed(t *testing.T) {
 }
 
 func TestWitnessEngineApplyRuntimeSettingsActivatesAndDeactivates(t *testing.T) {
+	t.Parallel()
 	fixture := newWitnessEngineFixture(t, nil, nil, nil)
 	if fixture.engine.StatusView().Enabled {
 		t.Fatal("the fixture is not inert")

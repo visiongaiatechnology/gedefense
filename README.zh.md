@@ -2,23 +2,23 @@
 
 <img width="320" alt="GeDefense Linux 6.4.0 — GeDefense Vasili Edition (Community Edition · CE)" src="docs/assets/vasiliedit.png" />
 
-# VGT GeDefense Linux `6.4.1` — *GeDefense Vasili Edition (Community Edition · CE)*
+# VGT GeDefense Linux `6.4.2` — *GeDefense Vasili Edition (Community Edition · CE)*
 ### 本地主权型 Linux 安全织网与反间谍防御系统 — Your Entenprise System
 
 <sub>*(注：“Entenprise” 源自德语 “Ente” [鸭子]，致敬 VGT 吉祥物 Sir Quacksec 🦆)*</sub>
 
 [![License](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
-[![Version](https://img.shields.io/badge/Version-6.4.1-orange?style=for-the-badge)](RELEASE-NOTES.md)
+[![Version](https://img.shields.io/badge/Version-6.4.2-orange?style=for-the-badge)](RELEASE-NOTES.md)
 [![Edition](https://img.shields.io/badge/Edition-Vasili_Edition_%C2%B7_CE-ff6f61?style=for-the-badge)](#13--许可与版本体系)
-[![Status](https://img.shields.io/badge/Stage-Public_Beta_v6.4.1-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
+[![Status](https://img.shields.io/badge/Stage-Public_Beta_v6.4.2-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
 [![Platform](https://img.shields.io/badge/Platform-Linux_x86__64-lightgrey?style=for-the-badge&logo=linux)](docs/INSTALLATION.md)
 [![Data Plane](https://img.shields.io/badge/Data_Plane-Rust_eBPF%2FXDP%2FLSM-red?style=for-the-badge&logo=rust)](docs/ARCHITECTURE.md)
 [![Control Plane](https://img.shields.io/badge/Control_Plane-Go_1.27-00ADD8?style=for-the-badge&logo=go)](docs/ARCHITECTURE.md)
 [![Core](https://img.shields.io/badge/Core-Static--PIE_musl-blueviolet?style=for-the-badge)](docs/ANTISPYWARE.md)
 [![Crypto](https://img.shields.io/badge/Evidence-Ed25519%2FAES--256--GCM-gold?style=for-the-badge)](docs/SECURITY-MODEL.md)
-[![HardRed 1.3](https://img.shields.io/badge/VGT_HardRed_1.3-96.18%2F100_PASS-brightgreen?style=for-the-badge)](benchmarks/vgt-hardred-6.4.1/)
+[![HardRed 1.3](https://img.shields.io/badge/VGT_HardRed_1.3_(6.4.1)-96.18%2F100_PASS-brightgreen?style=for-the-badge)](benchmarks/vgt-hardred-6.4.1/)
 [![HardRed 1.2](https://img.shields.io/badge/VGT_HardRed_1.2-94.95%2F100_PASS-brightgreen?style=for-the-badge)](benchmarks/vgt-hardred-6.3.0/hardred/)
-[![VGT](https://img.shields.io/badge/VGT-VisionGaiaTechnology-cyan?style=for-the-badge)](https://visiongaiatechnology.de)
+[![VGT](https://img.shields.io/badge/VGT-VisionGaiaTechnology-cyan?style=for-the-badge)](https://github.com/visiongaiatechnology)
 
 **内核近源网络防御 · 主机 XDR · `AP-0`–`AP-9` 反间谍防御 · 加密证据链 · 可逆加固 · 零云端控制面**
 
@@ -31,14 +31,25 @@
 
 <br />
 
-⬇️ **官方 v6.4.1 安装程序与证据归档：**  
-[**OneClick 安装程序 (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_OneClick.run.sha256) · [**A/B 离线更新包 (`.tar.gz`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_AB-Update.tar.gz) · [**Desktop Tray (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/GeDefense-6.4.1-Desktop-OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/GeDefense-6.4.1-Desktop-OneClick.run.sha256) · [**源码归档 (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_Source.zip) · [**v6.4.1 发布页**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.4.1) · [**基准测试结果 (`6.4.1`)**](benchmarks/vgt-hardred-6.4.1/)
+⬇️ **官方 v6.4.2 安装程序与证据归档：**  
+[**OneClick 安装程序 (`.run`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_OneClick.run) · [`.sha256`](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_OneClick.run.sha256) · [**源码归档 (`.zip`)**](https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_Source.zip) · [**v6.4.2 发布页**](https://github.com/visiongaiatechnology/gedefense/releases/tag/v6.4.2) · [**基准测试结果 (`6.4.1` 基线)**](benchmarks/vgt-hardred-6.4.1/)
 
 <br />
 
 <img width="1280" alt="GeDefense: Real Security, Many Feathers" src="https://github.com/user-attachments/assets/dc56735e-b2b2-45c9-a363-97554a92ae0a" />
 
 </div>
+
+---
+
+## 📋 Changelog `v6.4.2` — Systemd/面板防误杀、内核重启自动恢复与 IPv6 预过滤 (`2026-12-09`)
+
+- **三层 `systemd` 与主机控制面板防护（仅限 `XDR.RANSOM_RENAME_STORM`，无 `comm` 绕过）：**
+  - 核心 `systemd` 服务与经验证的主机面板组件（**aaPanel**、**Plesk**、**cPanel/EA4**、**DirectAdmin**、**HestiaCP**、**CyberPanel**、**KeyHelp**、**OpenLiteSpeed**、**ISPConfig**）通过 `EXEC_INODE_ALLOW_RANSOM_POOL_META`（`RESOLVE_NO_SYMLINKS`）、Rust 核心与 Go 控制面三重绑定验证（`euid 0` + unit cgroup + root 不可写无软链路径，严禁 webroot）；`XDR.RANSOM_ENTROPY_BURST` 与 `MEMFD_EXEC` 保持全开。
+- **纯内核更新重启自动恢复 (`control/startup_auto_ladder.go`)：** 节点与网卡身份未变且内核策略处于 `verified-enforce` 时，自动执行 `degraded → PROMOTE:CANARY → PROMOTE:ENFORCE`。
+- **修复 `PID 0` / `XDR.BPF_LINK_TAMPER` 误报 (`cross_view/{bpf_ids.rs,wire.rs}`)：** 隔离单次 `EPERM`/`EACCES` 探测错误，枚举受限时不触发伪链路篡改告警。
+- **IPv6 Pre-Conntrack 防护 (`CVE-2026-139281`)：** XDP 与 TC 入口在进入 `nf_conntrack` 前丢弃 IPv6 分片头（`44`）及超过 4 跳的扩展头链（`INGRESS_HEALTH` 计数）；保留 ICMPv6（`58`）NDP/PMTU。
+- **被动 L7 上游看门狗、只读面板预检与 Titan 原因码 (`11–13`)：** `l7.inline_upstream` 有界探测协程（10 秒间隔、1.5 秒拨号超时、连续 2 次失败迟滞，不自动重启服务）、连续只读 `panel_preflight` 诊断及 `UNTRUSTED_PATH` / `NON_ROOT_OWNER` / `WORLD_WRITABLE_PATH` 标签。*(详情：[`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md))*
 
 ---
 
@@ -70,7 +81,7 @@
 | 章节 | 内容概览 | 文档链接 |
 |---|---|---|
 | 02 · **执行摘要** | 本地主权 Linux 安全织网与生产就绪状态 | [总览](#02--执行摘要-executive-overview) |
-| 03 · **6.4.1 / 6.4.0 核心更新** | 合规就绪 (NIS2/BSIG/ISO 27001)、O(1) 热修复、100 ms TTFA、23 项安全修复与 PQC/A-B 更新器 | [发布说明](RELEASE-NOTES.md) · [V6.4.1 发布文档](docs/V6.4.1-RELEASE.md) |
+| 03 · **6.4.2 / 6.4.1 核心更新** | Systemd/面板加固、L7 看门狗、IPv6 预过滤、合规就绪与 23 项修复 | [发布说明](RELEASE-NOTES.md) · [CHANGELOG.md](CHANGELOG.md) |
 | 04 · **核心能力** | XDP 网络、L7 WAF、主机 XDR、勒索隔离库、证据链 | [核心能力](#04--核心能力) |
 | 05 · **安全架构** | 7 层架构、4 信任域隔离、数据流与 Web 证据屏障 | [架构概览](docs/ARCHITECTURE.md) |
 | 06 · **基准测试结果** | HardRed `1.3` (`96.18 · PASS`)、ARES `1.3` (`94.73`)、反间谍 `S16–S20` (`96.0`) 与 HardRed `1.2` (`94.95`) | [基准测试数据包 (`6.4.1`)](benchmarks/vgt-hardred-6.4.1/) |
@@ -87,7 +98,7 @@
 
 ## 02 · 执行摘要 (Executive Overview)
 
-**GeDefense Linux `6.4.1` (*GeDefense Vasili Edition · CE*)** 基于 `6.4.0` 构建，是一套**本地主权优先的 Linux 安全织网系统**，集成了内核级 eBPF/XDP 网络过滤、原生 Go 七层 WAF 检测、主机行为 XDR、具备选择性 `bpf_prog`/`io_uring` 拦截的十层反间谍/反 Rootkit 防护 (`AP-0`–`AP-9`)、纯本地 **NIS2 / § 30 BSIG / ISO 27001 / BSI** 合规映射、可逆内核参数加固以及 ML-DSA-87 签名 O(1) 批处理账本——**零云端控制面**，附带无服务器 A/B 离线更新器。
+**GeDefense Linux `6.4.2` (*GeDefense Vasili Edition · CE*)** 基于 `6.4.1` 与 `6.4.0` 构建，是一套**本地主权优先的 Linux 安全织网系统**，集成了内核级 eBPF/XDP 网络过滤（含 Pre-Conntrack IPv6 头防护）、原生 Go 七层 WAF 检测与被动上游看门狗、主机行为 XDR 及面板/系统维护保护、十层反间谍防护 (`AP-0`–`AP-9`)、纯本地 **NIS2 / § 30 BSIG / ISO 27001 / BSI** 合规映射、可逆内核参数加固以及 ML-DSA-87 签名 O(1) 批处理账本——**零云端控制面**，附带无服务器 A/B 离线更新器。
 
 ```text
 传统拼装式安全栈（iptables + auditd + fail2ban + 反向代理 WAF + 云 SIEM）
@@ -95,20 +106,25 @@
   配置即信任     -> 误报规则直接导致业务锁死
   云端遥测       -> 主机敏感上下文与凭据外流
 
-VGT GeDefense Linux 6.4.1 (Vasili Edition · CE)
-  Rust no_std eBPF/XDP + BPF-LSM  -> 在内核态直接丢弃攻击流量与不可信 bpf/io_uring/exec
-  Static-PIE musl Core (UID 0)    -> 免疫 LD_PRELOAD，pidfd 进程树遏制，AES-GCM 隔离库
-  Loopback Go 控制面 (零权限)     -> XDR/SBC 图关联、AlertOnly WAF、NIS2/ISO 合规映射
+VGT GeDefense Linux 6.4.2 (Vasili Edition · CE)
+  Rust no_std eBPF/XDP + BPF-LSM  -> 在内核态直接丢弃攻击流量、IPv6 分片滥用与不可信执行
+  Static-PIE musl Core (UID 0)    -> 免疫 LD_PRELOAD，pidfd 遏制，systemd 与控制面板重命名安全
+  Loopback Go 控制面 (零权限)     -> XDR/SBC 关联、AlertOnly WAF 与看门狗、NIS2/ISO 合规映射
   O(1) 批处理 ML-DSA-87 账本      -> 防篡改取证与 .gz 轮转 (~125.9 MiB RSS @ 765.5 HTTP RPS)
 ```
 
 > [!IMPORTANT]
-> **公开测试版 (Public Beta) 与目标主机资格声明 (`6.4.1`)：**  
-> GeDefense Linux `6.4.1` (*Vasili Edition · CE*) 在 `6.4.0` 基础上提供合规就绪能力、O(1) 僵尸网络与账本热修复、100 ms 内核事件抽取（`127.9 ms` 反间谍 TTFA）、`enforce` 模式下完整 `S16–S20` 阻断，以及 23 项安全审计发现修复（[`CHANGELOG.md`](CHANGELOG.md) · [`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)）。目标主机默认以 `observe` 模式安全启动；开启 `enforce` 前请先验证内核（`lsm=...,bpf`）、网卡 XDP、systemd/IPC 及管理白名单，并审阅 [`SECURITY.md`](SECURITY.md)。
+> **公开测试版 (Public Beta) 与目标主机资格声明 (`6.4.2`)：**  
+> GeDefense Linux `6.4.2` (*Vasili Edition · CE*) 在 `6.4.1` 基础上强化了对 `systemd` 与主机控制面板的 `RANSOM_RENAME_STORM` 防误杀保护、纯内核更新重启自动恢复、消除 `PID 0`/链路篡改误报、IPv6 Pre-Conntrack 分片防护（`CVE-2026-139281`）、被动 `l7.inline_upstream` 看门狗及只读 `panel_preflight`（[`CHANGELOG.md`](CHANGELOG.md) · [`BETA-TEST-PLAN.md`](BETA-TEST-PLAN.md)）。目标主机默认以 `observe` 模式安全启动；开启 `enforce` 前请先验证内核（`lsm=...,bpf`）、网卡 XDP、systemd/IPC 及管理白名单，并审阅 [`SECURITY.md`](SECURITY.md)。
 
 ---
 
-## 03 · `6.4.1` 与 `6.4.0` 核心更新
+## 03 · `6.4.2` 与 `6.4.1` 核心更新
+
+### 🛡️ `6.4.2` 新增特性 — Systemd/面板防误杀、重启恢复与 IPv6 防护
+- **无 `comm` 绕过的 Systemd 与面板保护：** 仅针对 `XDR.RANSOM_RENAME_STORM` 通过 cgroup v2、`euid 0` 及不可变非 webroot 路径保护 `systemd` 核心服务与面板运维任务（`aaPanel`、`Plesk`、`cPanel`、`DirectAdmin`、`HestiaCP`、`CyberPanel`、`KeyHelp`、`OpenLiteSpeed`、`ISPConfig`），熵突增与 `MEMFD` 保持全开。
+- **重启自动晋升与 `BPF_LINK_TAMPER` 修复：** 纯内核切换重启自动执行 `degraded → canary → enforce`（`startup_auto_ladder.go`），并通过 `EPERM` 隔离消除 `cross_view` 误报。
+- **IPv6 Pre-Conntrack、L7 看门狗与面板预检：** XDP/TC 丢弃 IPv6 分片/长扩展链（`CVE-2026-139281`），10 秒只读上游看门狗，只读 `panel_preflight` 与 Titan 拒绝原因码 `11–13`。
 
 ### 🛡️ `6.4.1` 新增特性 — 合规就绪、O(1) 热修复与 23 项安全修复
 - **合规就绪能力（`AP A–D`）：** 纯本地实时映射 **NIS2 / § 30 BSIG**（10 项措施）、**ISO/IEC 27001:2022 Annex A**（17 项控制）与 **BSI IT-Grundschutz**，提供 **§ 32 BSIG / Art. 23 NIS2** 24h/72h/30d 签名报告模板（绝不自动发送）、无密钥签名 `GET /api/v1/compliance/export` 与四语言控制台视图。
@@ -270,11 +286,11 @@ bash scripts/validate.sh
 **环境要求：** Linux `x86_64`、`systemd`、`apt`/`dnf`/`pacman`/`zypper`、`libargon2.so.1`，支持 eBPF/XDP 的内核（推荐启用 `lsm=...,bpf` 以开启完整 BPF-LSM 强制防护）。
 
 ```bash
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_OneClick.run
-wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.1/VGT_GeDefense_V6_6.4.1_OneClick.run.sha256
-sha256sum --check VGT_GeDefense_V6_6.4.1_OneClick.run.sha256
-chmod 0700 VGT_GeDefense_V6_6.4.1_OneClick.run
-sudo ./VGT_GeDefense_V6_6.4.1_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_OneClick.run
+wget https://github.com/visiongaiatechnology/gedefense/releases/download/v6.4.2/VGT_GeDefense_V6_6.4.2_OneClick.run.sha256
+sha256sum --check VGT_GeDefense_V6_6.4.2_OneClick.run.sha256
+chmod 0700 VGT_GeDefense_V6_6.4.2_OneClick.run
+sudo ./VGT_GeDefense_V6_6.4.2_OneClick.run
 ```
 
 > 📘 **桌面托盘安装包、源码构建、目录布局与回滚：** [`docs/INSTALLATION.md`](docs/INSTALLATION.md)
@@ -300,7 +316,7 @@ GeDefense 启动后默认停留在安全的 **`observe`** 模式，并通过晋�
 
 - **密钥与托管边界：** 发布签名私钥严格离线保存于仓库之外（[`RELEASE-KEYS.md`](RELEASE-KEYS.md)）；本地运行密钥权限为 `0600`。
 - **`bpf` LSM 依赖：** 完整内核执行拦截（`Titan Exec Gate`、`CredentialGuard`、`BPF_GUARD`）需内核启用 `/sys/kernel/security/lsm` 中的 `bpf`，否则如实报告 `inactive`。
-- **经验证的 `6.4.1` 边界：** 不支持多节点 Swarm/Mesh 协同、不支持 QUIC 卸载与 TLS 中间人解密、不替代上游运营商级大流量 DDoS 清洗、无法保证已发生完全 root 内核沦陷后的主机完整性。自 `6.4.1` 起，`AS-S16` 与 `AS-S17` 在 `enforce` 模式下主动拦截不可信的 `bpf_prog`/`io_uring`（`observe` 保持仅遥测；全局禁用 `kernel.io_uring_disabled` 仍为 Opt-in），`Feed Auto-Enforce`/`Emergency Lockdown`/`Witness`/`Chameleon` 为显式 Opt-in，组织合规义务标注为 `ORG_REQUIRED`，WordPress 桥接器处于 Alpha 预览状态（[`SECURITY.md`](SECURITY.md) · [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md)）。
+- **经验证的 `6.4.2` 边界：** 不支持多节点 Swarm/Mesh 协同、不支持 QUIC 卸载与 TLS 中间人解密、不替代上游运营商级大流量 DDoS 清洗、无法保证已发生完全 root 内核沦陷后的主机完整性。自 `6.4.1` 起，`AS-S16` 与 `AS-S17` 在 `enforce` 模式下主动拦截不可信的 `bpf_prog`/`io_uring`（`observe` 保持仅遥测；全局禁用 `kernel.io_uring_disabled` 仍为 Opt-in），`Feed Auto-Enforce`/`Emergency Lockdown`/`Witness`/`Chameleon` 为显式 Opt-in，组织合规义务标注为 `ORG_REQUIRED`，`panel_preflight` 与 L7 看门狗严格只读且不自动重启服务，WordPress 桥接器处于 Alpha 预览状态（[`SECURITY.md`](SECURITY.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md)）。
 
 > 📘 **完整安全模型与限制说明：** [`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md) · [`SECURITY.md`](SECURITY.md)
 
@@ -333,8 +349,9 @@ GeDefense 启动后默认停留在安全的 **`observe`** 模式，并通过晋�
 
 | 版本 | 日期 | 核心里程碑 | 详情 |
 |---|---|---|---|
-| **`v6.4.1`** *(当前版本)* | `2026-12-06` | *Vasili Edition · CE*、合规就绪 (NIS2/BSIG/ISO 27001/BSI)、O(1) 热修复 (`AP E`)、100 ms TTFA 与 `S16–S17` 拦截 (`AP F`)、23 项安全修复 (`FIND-001`–`023`)、HardRed `1.3` (`96.18 · PASS`) | [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
-| **`v6.4.0`** *(上一版本)* | `2026-12-03` | *Vasili Edition · CE*、后量子密码学（ML-DSA-87/SLH-DSA，混合）、MAC/KDF 加固、Core-IPC `VGT4`、原生 A/B 离线更新器、内核 link-pin handoff | [`docs/V6.4.0-RELEASE.md`](docs/V6.4.0-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| **`v6.4.2`** *(当前版本)* | `2026-12-09` | *Vasili Edition · CE*、`systemd` 与主机面板 `RANSOM_RENAME_STORM` 防护、内核更新重启自动恢复、`PID 0`/`BPF_LINK_TAMPER` 修复、IPv6 Pre-Conntrack 防护（`CVE-2026-139281`）、L7 看门狗与面板预检（`AP1–AP5`） | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| `v6.4.1` | `2026-12-06` | *Vasili Edition · CE*、合规就绪 (NIS2/BSIG/ISO 27001/BSI)、O(1) 热修复 (`AP E`)、100 ms TTFA 与 `S16–S17` 拦截 (`AP F`)、23 项安全修复 (`FIND-001`–`023`)、HardRed `1.3` (`96.18 · PASS`) | [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
+| `v6.4.0` | `2026-12-03` | *Vasili Edition · CE*、后量子密码学（ML-DSA-87/SLH-DSA，混合）、MAC/KDF 加固、Core-IPC `VGT4`, 原生 A/B 离线更新器、内核 link-pin handoff | [`docs/V6.4.0-RELEASE.md`](docs/V6.4.0-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
 | `v6.3.2` | `2026-12-03` | *Vasili Edition · CE*、维护性重命名豁免、AIDE 金丝雀排除、事件洪泛/RAM 卫生、诚实的运维状态 | [`docs/V6.3.2-RELEASE.md`](docs/V6.3.2-RELEASE.md) · [`docs/V6.3.2-VERIFICATION.md`](docs/V6.3.2-VERIFICATION.md) |
 | `v6.3.1` | `2026-11-29` | *Vasili Edition · CE*、Arch/滚动版防部分升级与 usrmerge 加固、Linux 7.3 BPF 校验修复、`systemd 262`、Qt6 ABI 检查、版本许可体系 | [`CHANGELOG.md`](CHANGELOG.md) · [`RELEASE-NOTES.md`](RELEASE-NOTES.md) |
 | `v6.3.0` | `2026-11-26` | `AP-0`–`AP-9` 反间谍防护、5 波架构重构、内核与工作池稳定性修复、HardRed `1.2` (`94.95`) / `1.3` (`90.09 · PASS`) + ARES `1.3` | [`docs/V6.3.0-RELEASE.md`](docs/V6.3.0-RELEASE.md) · [`docs/V6.3.0-VERIFICATION.md`](docs/V6.3.0-VERIFICATION.md) |
@@ -355,7 +372,7 @@ GeDefense 启动后默认停留在安全的 **`observe`** 模式，并通过晋�
 | **Business Edition** | **企业与商业基础设施：** **按需为企业进行个性化定制与功能扩展**（商业部署集成、SLA 与专属技术支持，不受 AGPL 传染条款限制） | VGT 商业许可协议 | **价格面议** |
 | **Mil Edition** | **政府监管部门、军政机关及高安全/物理隔离 (Air-Gapped) 关键基础设施** | 专属高安全与定制合规合同 | **价格面议** |
 
-> 📬 **Business 与 Mil 商务/机构咨询：** 请通过 [visiongaiatechnology.de](https://visiongaiatechnology.de) 联系 **VisionGaiaTechnology (VGT)** 获取定制扩展方案与报价。
+> 📬 **Business 与 Mil 商务/机构咨询：** 请通过 [github.com/visiongaiatechnology](https://github.com/visiongaiatechnology) 联系 **VisionGaiaTechnology (VGT)** 获取定制扩展方案与报价。
 
 ---
 

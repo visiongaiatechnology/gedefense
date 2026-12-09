@@ -11,6 +11,7 @@ import (
 )
 
 func TestTufManifestRejectsNonCanonicalAndMalformedInput(t *testing.T) {
+	t.Parallel()
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")
@@ -78,6 +79,7 @@ func TestTufManifestRejectsNonCanonicalAndMalformedInput(t *testing.T) {
 }
 
 func TestTufManifestDeterministicCanonicalBytes(t *testing.T) {
+	t.Parallel()
 	roles := newTufTestRoles(t)
 	digest := tufTestDigest("content")
 	first := roles.envelope(t, tufTestEnvelopeSpec{ContentDigest: digest, Roles: []string{tufRoleRoot, tufRoleContent}})
@@ -115,6 +117,7 @@ func TestTufManifestDeterministicCanonicalBytes(t *testing.T) {
 }
 
 func TestTufManifestRootBindsSnapshotKey(t *testing.T) {
+	t.Parallel()
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")
@@ -140,6 +143,7 @@ func TestTufManifestRootBindsSnapshotKey(t *testing.T) {
 }
 
 func TestTufManifestTrustSetDerivation(t *testing.T) {
+	t.Parallel()
 	roles := newTufTestRoles(t)
 	if roles.trust.RootID != tufKeyID(roles.public[0]) || roles.trust.ContentID != tufKeyID(roles.public[1]) || roles.trust.SnapshotID != tufKeyID(roles.public[2]) {
 		t.Fatal("role keys are not derived in trusted_signing_keys order")
@@ -167,6 +171,7 @@ func TestTufManifestTrustSetDerivation(t *testing.T) {
 }
 
 func TestTufManifestRejectsDuplicateRoleKeyAndRoleOrder(t *testing.T) {
+	t.Parallel()
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")

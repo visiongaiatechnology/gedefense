@@ -20,6 +20,7 @@ const (
 )
 
 func TestCoreCrossViewStatusBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	status, err := parseCoreCrossViewStatus(crossViewValidStatus)
 	if err != nil {
 		t.Fatalf("valid cross-view status rejected: %v", err)
@@ -58,6 +59,7 @@ func TestCoreCrossViewStatusBoundedAndStrict(t *testing.T) {
 }
 
 func TestCoreCrossViewEventsBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	batch := "2|" + crossViewValidHiddenProg + "," + crossViewValidRawTap
 	events, dropped, err := parseCoreCrossViewEvents(batch)
 	if err != nil {
@@ -122,6 +124,7 @@ func TestCoreCrossViewEventsBoundedAndStrict(t *testing.T) {
 }
 
 func TestCoreCrossViewKindDomainContract(t *testing.T) {
+	t.Parallel()
 	for domain := CrossViewDomainEBPFIDGap; domain <= CrossViewDomainMax; domain++ {
 		accepted := 0
 		for kind := CrossViewKindHiddenProg; kind <= CrossViewKindMax; kind++ {
@@ -155,6 +158,7 @@ func TestCoreCrossViewKindDomainContract(t *testing.T) {
 }
 
 func TestCoreCrossViewReportBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	report, err := parseCoreCrossViewReport(crossViewValidReport)
 	if err != nil {
 		t.Fatalf("valid cross-view report rejected: %v", err)
@@ -193,6 +197,7 @@ func TestCoreCrossViewReportBoundedAndStrict(t *testing.T) {
 // the bytes the Rust core produced; a format drift between the two languages
 // would break this test instead of the control plane.
 func TestCoreCrossViewRealWireSamplesParse(t *testing.T) {
+	t.Parallel()
 	status, err := parseCoreCrossViewStatus(
 		"enabled=1:scans=1:contradictions=0:events=0:drops=0:domains=7:age_ms=70:tap=1:mods=1:procs=1:bpf=1:pkgdb=debian:trace=1")
 	if err != nil || !status.Enabled || status.Domains != 7 || status.PkgDB != CrossViewPkgDBDebian {

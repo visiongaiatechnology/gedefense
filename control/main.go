@@ -18,7 +18,7 @@ import (
 	"github.com/visiongaiatechnology/gedefense/control/internal/updater"
 )
 
-const version = "6.4.1"
+const version = "6.4.2"
 
 func detectInterface(requested string) (string, error) {
 	if requested != "" && requested != "auto" {
@@ -365,6 +365,8 @@ func main() {
 			reArm: func(reason string) (ReleaseStatus, error) {
 				return release.ReArmVerified(reason)
 			},
+			readiness:    release.Readiness,
+			transition:   release.Transition,
 			status:       release.Status,
 			now:          func() time.Time { return time.Now().UTC() },
 			rounds:       cfg.Startup.Rounds,

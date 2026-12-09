@@ -3,6 +3,7 @@ package main
 import "testing"
 
 func TestParseCoreIngressEventsCarriesKernelWindowEpoch(t *testing.T) {
+	t.Parallel()
 	events, err := parseCoreIngressEvents("4:6:2:2:54321:443:3:180:2:1:12345:cb007109:c000020a")
 	if err != nil {
 		t.Fatalf("parse ingress event: %v", err)
@@ -20,6 +21,7 @@ func TestParseCoreIngressEventsCarriesKernelWindowEpoch(t *testing.T) {
 }
 
 func TestParseCoreIngressEventsRejectsMissingOrZeroKernelEpoch(t *testing.T) {
+	t.Parallel()
 	bad := []string{
 		"4:6:2:54321:443:1:60:1:0:cb007109:c000020a",       // old pre-attempt/epoch contract
 		"4:6:2:1:54321:443:1:60:1:0:0:cb007109:c000020a",   // zero epoch
@@ -34,6 +36,7 @@ func TestParseCoreIngressEventsRejectsMissingOrZeroKernelEpoch(t *testing.T) {
 }
 
 func TestParseCoreIngressEventsEnforcesResponseBatchBound(t *testing.T) {
+	t.Parallel()
 	const one = "6:6:2:255:65535:65535:4294967295:4294967295:255:0:18446744073709551615:20010db8000000000000000000000001:20010db8000000000000000000000002"
 	payload := one
 	for i := 1; i < maxCoreIngressEventsPerResponse; i++ {

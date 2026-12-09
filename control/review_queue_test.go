@@ -56,6 +56,7 @@ func reviewQueueFlush(t *testing.T, queue *ReviewQueue, now time.Time) {
 }
 
 func TestReviewQueueRoundTripDedupeAndTTL(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	queue := bindTestReviewQueue(t, dir, func() time.Time { return now })
@@ -116,6 +117,7 @@ func TestReviewQueueRoundTripDedupeAndTTL(t *testing.T) {
 }
 
 func TestReviewQueueCipherEnvelopeHidesFindingContent(t *testing.T) {
+	t.Parallel()
 	keyDir := t.TempDir()
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
@@ -162,6 +164,7 @@ func TestReviewQueueCipherEnvelopeHidesFindingContent(t *testing.T) {
 }
 
 func TestReviewQueueCapacityAndDiskReserveRejections(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	queue := NewReviewQueue()
 	if err := queue.bindReviewQueue(reviewQueueBinding{StorageDir: dir, MaxEntries: 2, DiskReserve: 1 << 20}); err != nil {
@@ -196,6 +199,7 @@ func TestReviewQueueCapacityAndDiskReserveRejections(t *testing.T) {
 }
 
 func TestReviewQueueAckAndDeleteArePersisted(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := time.Now().UTC()
 	queue := bindTestReviewQueue(t, dir, func() time.Time { return now })
@@ -229,6 +233,7 @@ func TestReviewQueueAckAndDeleteArePersisted(t *testing.T) {
 }
 
 func TestReviewQueueCorruptStoreFailsClosed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	queue := bindTestReviewQueue(t, dir)
 	incident := reviewTestIncident(0)
@@ -262,6 +267,7 @@ func TestReviewQueueCorruptStoreFailsClosed(t *testing.T) {
 }
 
 func TestReviewQueueEntryFieldsAreBounded(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	queue := bindTestReviewQueue(t, dir)
 	incident := reviewTestIncident(0)
@@ -297,6 +303,7 @@ func TestReviewQueueEntryFieldsAreBounded(t *testing.T) {
 }
 
 func TestReviewQueueFindingHashIsStableAndDiscriminating(t *testing.T) {
+	t.Parallel()
 	first := reviewTestIncident(0)
 	second := first
 	second.ID = "another-random-incident-id"

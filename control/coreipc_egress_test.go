@@ -4,6 +4,7 @@ package main
 import "testing"
 
 func TestParseCoreEgressDropEventsUsesStrictBounds(t *testing.T) {
+	t.Parallel()
 	valid := "1482:1000:4:6:cb007109:66697265666f78,0:0:6:17:20010db8000000000000000000000001:"
 	events, err := parseCoreEgressDropEvents(valid)
 	if err != nil {
@@ -33,6 +34,7 @@ func TestParseCoreEgressDropEventsUsesStrictBounds(t *testing.T) {
 }
 
 func TestXDRSensorModeReflectsIndependentKernelSensors(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		exec    bool
 		egress  bool

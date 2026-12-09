@@ -11,24 +11,58 @@ MUSL_TARGET_X86_64 ?= x86_64-unknown-linux-musl
 MUSL_TARGET_AARCH64 ?= aarch64-unknown-linux-musl
 MUSL_TARGET ?= $(MUSL_TARGET_X86_64)
 
-.PHONY: all test test-race fuzz-smoke security-audit go gateway updater update-bundle-tool rust-ebpf rust-core rust-core-musl rust-check rust-helper rust full clean
+.PHONY: all test test-fast test-control test-gateway test-js test-race fuzz-smoke security-audit go gateway updater update-bundle-tool rust-ebpf rust-core rust-core-musl rust-check rust-helper rust full clean
 # Release trust-pin package for -ldflags -X build-time Ed25519 pinning (task 28).
 RELEASE_TRUST_PKG := github.com/visiongaiatechnology/gedefense/control/internal/updater
 all: test go gateway updater
 
-test:
+test-control:
 	cd control && $(GO) test ./... && $(GO) vet ./...
+
+test-gateway:
 	cd gateway && $(GO) test ./... && $(GO) vet ./...
+
+test-js:
 	# V6.3.0 refactoring wave 2: check every JS module, including subdirectories.
 	find control/web -name '*.js' -type f -exec node --check {} +
-	bash ./scripts/security-audit.sh
+
+test:
+	@tmpdir=$$(mktemp -d); trap 'rm -rf "$$tmpdir"' EXIT; \
+	$(MAKE) --no-print-directory test-control >"$$tmpdir/control.log" 2>&1 & p1=$$!; \
+	$(MAKE) --no-print-directory test-gateway >"$$tmpdir/gateway.log" 2>&1 & p2=$$!; \
+	$(MAKE) --no-print-directory test-js >"$$tmpdir/js.log" 2>&1 & p3=$$!; \
+	$(MAKE) --no-print-directory security-audit >"$$tmpdir/audit.log" 2>&1 & p4=$$!; \
+	rc=0; \
+	wait $$p1 || rc=$$?; cat "$$tmpdir/control.log"; \
+	wait $$p2 || rc=$$?; cat "$$tmpdir/gateway.log"; \
+	wait $$p3 || rc=$$?; cat "$$tmpdir/js.log"; \
+	wait $$p4 || rc=$$?; cat "$$tmpdir/audit.log"; \
+	exit $$rc
+
+test-fast:
+	@tmpdir=$$(mktemp -d); trap 'rm -rf "$$tmpdir"' EXIT; \
+	(cd control && $(GO) test -short ./...) >"$$tmpdir/control.log" 2>&1 & p1=$$!; \
+	(cd gateway && $(GO) test -short ./...) >"$$tmpdir/gateway.log" 2>&1 & p2=$$!; \
+	$(MAKE) --no-print-directory test-js >"$$tmpdir/js.log" 2>&1 & p3=$$!; \
+	$(MAKE) --no-print-directory security-audit >"$$tmpdir/audit.log" 2>&1 & p4=$$!; \
+	rc=0; \
+	wait $$p1 || rc=$$?; cat "$$tmpdir/control.log"; \
+	wait $$p2 || rc=$$?; cat "$$tmpdir/gateway.log"; \
+	wait $$p3 || rc=$$?; cat "$$tmpdir/js.log"; \
+	wait $$p4 || rc=$$?; cat "$$tmpdir/audit.log"; \
+	exit $$rc
 
 security-audit:
 	bash ./scripts/security-audit.sh
 
 test-race:
-	cd control && $(GO) test -race -timeout 20m ./...
-	cd gateway && $(GO) test -race ./...
+	@tmpdir=$$(mktemp -d); trap 'rm -rf "$$tmpdir"' EXIT; \
+	(cd control && $(GO) test -race -timeout 20m ./...) >"$$tmpdir/control.log" 2>&1 & p1=$$!; \
+	(cd gateway && $(GO) test -race -timeout 20m ./...) >"$$tmpdir/gateway.log" 2>&1 & p2=$$!; \
+	rc=0; \
+	wait $$p1 || rc=$$?; cat "$$tmpdir/control.log"; \
+	wait $$p2 || rc=$$?; cat "$$tmpdir/gateway.log"; \
+	exit $$rc
 
 fuzz-smoke:
 	cd control && $(GO) test -run=^$$ -fuzz=FuzzCoreResponseParser -fuzztime=3s

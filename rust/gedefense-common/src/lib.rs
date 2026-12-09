@@ -65,6 +65,11 @@ pub use dns_capture::*;
 mod sec_crit;
 pub use sec_crit::*;
 
+// P1 (2026-12-08, CVE-2026-139281 mitigation): pure bounded IPv6 extension
+// header guard shared by the eBPF XDP/TC ingress programs.
+mod ipv6_guard;
+pub use ipv6_guard::*;
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DeceptionAccessEvent {

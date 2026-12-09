@@ -168,6 +168,7 @@ func waitForWitnessCondition(t *testing.T, timeout time.Duration, condition func
 // self-tamper findings are pushed, ordinary critical findings are not (flood
 // protection), and severity alone is never a trigger.
 func TestWitnessPriorityTriggerSet(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		incident XDRIncident
@@ -200,6 +201,7 @@ func TestWitnessPriorityTriggerSet(t *testing.T) {
 // out-of-band hand-off happens before the local forensic record is written, which
 // is what makes a later local truncation unable to erase the only copy.
 func TestWitnessPriorityOrderingBeforeForensicAppend(t *testing.T) {
+	t.Parallel()
 	engine, state, logPath := witnessPriorityEngine(t)
 	sink := &witnessPriorityRecordingSink{}
 	var logAtHandoff string
@@ -235,6 +237,7 @@ func TestWitnessPriorityOrderingBeforeForensicAppend(t *testing.T) {
 // half of the trigger: a critical but non-evidence finding never reaches the
 // witness path.
 func TestWitnessPriorityNonEvidenceFindingsAreNotPushed(t *testing.T) {
+	t.Parallel()
 	engine, _, _ := witnessPriorityEngine(t)
 	sink := &witnessPriorityRecordingSink{}
 	attachCriticalWitnessSinkForTest(engine, sink)
@@ -257,6 +260,7 @@ func TestWitnessPriorityNonEvidenceFindingsAreNotPushed(t *testing.T) {
 // most one push, and that the push is a witness-valid signed checkpoint of the
 // authenticated ledger head.
 func TestWitnessPriorityDedupeAndSignedCheckpoint(t *testing.T) {
+	t.Parallel()
 	engine, state, _ := witnessPriorityEngine(t)
 	engine.settings = witnessPriorityEnabledStore(t)
 	// The evidence-first rule commits the finding's evidence record before the
@@ -304,6 +308,7 @@ func TestWitnessPriorityDedupeAndSignedCheckpoint(t *testing.T) {
 // witness reports that fact once, creates no incident and does not call the gap a
 // delivery failure.
 func TestWitnessPriorityUnavailableIsReportedOnceHonestly(t *testing.T) {
+	t.Parallel()
 	engine, state, _ := witnessPriorityEngine(t)
 	// The default settings store leaves the witness namespace disabled.
 	store, _, _ := witnessStoreFixture(t)
@@ -344,6 +349,7 @@ func TestWitnessPriorityUnavailableIsReportedOnceHonestly(t *testing.T) {
 // swallowed: it is counted, reported as a bounded event, and repeated failures
 // inside the cooldown do not flood the event stream.
 func TestWitnessPriorityFailureIsReportedHonestly(t *testing.T) {
+	t.Parallel()
 	engine, state, _ := witnessPriorityEngine(t)
 	engine.settings = witnessPriorityEnabledStore(t)
 	transport := &witnessPriorityFakeTransport{challengeErr: errors.New("witness unreachable")}
@@ -378,6 +384,7 @@ func TestWitnessPriorityFailureIsReportedHonestly(t *testing.T) {
 // TestWitnessPriorityBoundedQueueUnderFlood proves 1000 rapid evidence findings
 // cannot grow memory without bound and cannot panic the ingest path.
 func TestWitnessPriorityBoundedQueueUnderFlood(t *testing.T) {
+	t.Parallel()
 	engine, _, _ := witnessPriorityEngine(t)
 	engine.settings = witnessPriorityEnabledStore(t)
 	gate := make(chan struct{})

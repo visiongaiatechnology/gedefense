@@ -9,6 +9,7 @@ import (
 )
 
 func TestTrustedCMSEditorRequestBypassesPatternDetector(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.Mode = "block"
 	engine, err := NewL7Engine(cfg, nil, nil)

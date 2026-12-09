@@ -18,6 +18,7 @@ import (
 // somebody restarted the control plane. That happened twice on the production host: the state was
 // cleared by a restart instead of by the platform noticing that the problem had gone.
 func TestASuccessfulVerificationClearsTheCauseItReplaced(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logger, err := NewIncidentLogger(filepath.Join(dir, "incidents.jsonl"), filepath.Join(dir, "xdr.key"))
 	if err != nil {
@@ -56,6 +57,7 @@ func TestASuccessfulVerificationClearsTheCauseItReplaced(t *testing.T) {
 // TestARepeatedlyFailedVerificationSetsTheCause is the counter-case: the clearing rests on an
 // observation, not on optimism - and the degrading rests on a repetition, not on a hiccup.
 func TestARepeatedlyFailedVerificationSetsTheCause(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -117,6 +119,7 @@ func TestARepeatedlyFailedVerificationSetsTheCause(t *testing.T) {
 // behaviour degraded on the first failure and needed the calm of five minutes afterwards, so a
 // momentary hiccup was visible to the operator as a fail-safe.
 func TestAHiccupThatRecoversNeverPausesThePlatform(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -163,6 +166,7 @@ func TestAHiccupThatRecoversNeverPausesThePlatform(t *testing.T) {
 // TestTheEvidenceCauseFollowsTheLedgerHealth pins the second half: a healthy evidence ledger
 // clears the cause that was recorded while it was unavailable.
 func TestTheEvidenceCauseFollowsTheLedgerHealth(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test-node", cfg)
 	ledger, _ := evidenceFixture(t)

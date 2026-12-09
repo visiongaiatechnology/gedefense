@@ -14,6 +14,7 @@ import (
 // version surface that answers 200 without a server-side session. Liveness stays the
 // only anonymous health answer and carries no build metadata.
 func TestUnauthenticatedVersionSurfaceDoesNotDiscloseTheBuild(t *testing.T) {
+	t.Parallel()
 	g := &gateway{
 		publicHost:   "127.0.0.1:9843",
 		publicOrigin: "https://127.0.0.1:9843",

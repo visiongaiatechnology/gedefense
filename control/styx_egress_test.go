@@ -8,6 +8,7 @@ import (
 )
 
 func TestStyxEgress_CloudMetadataSSRFBlock(t *testing.T) {
+	t.Parallel()
 	correlator := NewIncidentCorrelator(1800 * time.Second)
 	var capturedIncident *XDRIncident
 
@@ -53,6 +54,7 @@ func TestStyxEgress_CloudMetadataSSRFBlock(t *testing.T) {
 }
 
 func TestStyxEgress_ScopedWhitelistAndDefaultDeny(t *testing.T) {
+	t.Parallel()
 	engine := NewStyxEngine(EgressModeDefaultDeny, nil, nil)
 	ctx := context.Background()
 
@@ -97,6 +99,7 @@ func TestStyxEgress_ScopedWhitelistAndDefaultDeny(t *testing.T) {
 }
 
 func TestStyxEgress_ThreatIntelBlock(t *testing.T) {
+	t.Parallel()
 	correlator := NewIncidentCorrelator(1800 * time.Second)
 	var capturedIncident *XDRIncident
 

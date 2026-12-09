@@ -22,6 +22,7 @@ import (
 // ---------------------------------------------------------------------------
 
 func TestL7PeerAuthorizationIsFailClosed(t *testing.T) {
+	t.Parallel()
 	makeContext := func(credentials l7PeerCredentials) context.Context {
 		return context.WithValue(context.Background(), l7PeerContextKey{}, credentials)
 	}
@@ -49,6 +50,7 @@ func TestL7PeerAuthorizationIsFailClosed(t *testing.T) {
 }
 
 func TestL7UnixSocketRejectsForeignPeerIdentity(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.Socket = filepath.Join(t.TempDir(), "inspect.sock")
 	// Only an identity the test process cannot present is authorized.
@@ -98,6 +100,7 @@ func TestL7UnixSocketRejectsForeignPeerIdentity(t *testing.T) {
 }
 
 func TestL7RawInspectSocketIgnoresIdentityHeaders(t *testing.T) {
+	t.Parallel()
 	normalizer := NewL7Normalizer(l7TestConfig())
 	request := l7Request("/demo")
 	request.RemoteIP = "198.51.100.77"
@@ -132,6 +135,7 @@ func TestL7RawInspectSocketIgnoresIdentityHeaders(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestL7RecursiveDecodeDetectsDoubleBase64(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -155,6 +159,7 @@ func TestL7RecursiveDecodeDetectsDoubleBase64(t *testing.T) {
 }
 
 func TestL7RecursiveDecodeDetectsSixURLLayers(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -212,6 +217,7 @@ func l7UploadInspection(t *testing.T, filename string, content []byte) L7Inspect
 }
 
 func TestL7UploadDetectorDetectsActiveContent(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)

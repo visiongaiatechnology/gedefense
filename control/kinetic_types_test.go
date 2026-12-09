@@ -8,6 +8,7 @@ import (
 )
 
 func TestEvaluateCoverageDeterminism(t *testing.T) {
+	t.Parallel()
 	// 1. All mandatory online
 	sensors := map[string]SensorCoverage{
 		"xdp_ingress": {
@@ -76,6 +77,7 @@ func TestEvaluateCoverageDeterminism(t *testing.T) {
 }
 
 func TestKineticEventFingerprintAndSerialization(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	event := KineticEvent{
 		ID:            "kin-evt-1234",
@@ -126,6 +128,7 @@ func TestKineticEventFingerprintAndSerialization(t *testing.T) {
 }
 
 func TestBoundedEventQueueBackpressure(t *testing.T) {
+	t.Parallel()
 	q := NewBoundedEventQueue(5)
 
 	for i := 0; i < 12; i++ {
@@ -154,6 +157,7 @@ func TestBoundedEventQueueBackpressure(t *testing.T) {
 }
 
 func TestStateKineticAndCoverageIntegration(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("4.1.0", cfg)
 

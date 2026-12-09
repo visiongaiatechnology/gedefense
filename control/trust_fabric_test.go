@@ -113,6 +113,7 @@ func bootTrustItem(t *testing.T, report BootTrustReport, id string) BootTrustEvi
 // selection is the authority: an attestation that matches the compiled-in default
 // is accepted, and the same document is rejected once the requirement narrows.
 func TestBootTrustPCRPolicyDecidesTheAttestationVerdict(t *testing.T) {
+	t.Parallel()
 	collector, _ := bootTrustProbeFixture(t, []int{0, 2, 4, 7, 9, 11, 12})
 
 	report := collector.Collect()
@@ -154,6 +155,7 @@ func TestBootTrustPCRPolicyDecidesTheAttestationVerdict(t *testing.T) {
 // switches: a missing anchor the operator declared mandatory must not be reported
 // as a neutral platform property.
 func TestBootTrustDeclaredAnchorsBecomeViolations(t *testing.T) {
+	t.Parallel()
 	collector, root := bootTrustProbeFixture(t, nil)
 	baseline := collector.Collect()
 	if item := bootTrustItem(t, baseline, "measured-boot-attestation"); item.State != bootStateNotAvailable {
@@ -203,6 +205,7 @@ func TestBootTrustDeclaredAnchorsBecomeViolations(t *testing.T) {
 }
 
 func TestFabricBootTrustRejectsUnsafeConfiguration(t *testing.T) {
+	t.Parallel()
 	server, settings, _, _ := trustFixture(t)
 	cases := []struct {
 		name   string
@@ -237,6 +240,7 @@ func TestFabricBootTrustRejectsUnsafeConfiguration(t *testing.T) {
 // TestBootTrustPCRSelectionIsNormalized verifies that duplicates are collapsed and
 // the list is sorted, because the attestation contract compares it in order.
 func TestBootTrustPCRSelectionIsNormalized(t *testing.T) {
+	t.Parallel()
 	server, settings, _, _ := trustFixture(t)
 	payload := trustPayload(t, "boot_trust", settings, func(f map[string]any) {
 		f["required_pcr_selection"] = []int{12, 7, 7, 0}
@@ -261,6 +265,7 @@ func TestBootTrustPCRSelectionIsNormalized(t *testing.T) {
 // than the administrable floor is refused instead of silently downgrading the
 // enforcement posture.
 func TestPolicyTrustRollbackIsRefused(t *testing.T) {
+	t.Parallel()
 	server, settings, _, policy := trustFixture(t)
 	if err := policy.Persist("rollback-node", "block", "enforce", nil); err != nil {
 		t.Fatal(err)
@@ -323,6 +328,7 @@ func TestPolicyTrustRollbackIsRefused(t *testing.T) {
 // administrable rather than frozen at construction: the same document is refused
 // while required and tolerated when the operator accepts unsigned policy state.
 func TestPolicyTrustSignatureRequirementIsLive(t *testing.T) {
+	t.Parallel()
 	_, _, _, policy := trustFixture(t)
 	envelope := PolicyEnvelope{Version: policyDocumentVersion, Generation: 7, UpdatedAt: time.Now().UTC()}
 	// A document whose signature is structurally valid but cryptographically wrong.
@@ -355,6 +361,7 @@ func TestPolicyTrustSignatureRequirementIsLive(t *testing.T) {
 }
 
 func TestFabricPolicyTrustRejectsUnsafeConfiguration(t *testing.T) {
+	t.Parallel()
 	server, settings, _, _ := trustFixture(t)
 	cases := []struct {
 		name   string
@@ -378,6 +385,7 @@ func TestFabricPolicyTrustRejectsUnsafeConfiguration(t *testing.T) {
 // TestFabricTrustDocumentWithoutNamespaceStillAuthenticates guards the migration
 // path for a settings document written before the trust namespaces existed.
 func TestFabricTrustDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "runtime.key")
@@ -427,6 +435,7 @@ func TestFabricTrustDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 }
 
 func TestFabricTrustSchemaRegistryCoversEveryAdvertisedKey(t *testing.T) {
+	t.Parallel()
 	server, _, _, _ := trustFixture(t)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/settings/schema", nil)
 	if rec.Code != http.StatusOK {

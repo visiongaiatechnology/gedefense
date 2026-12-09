@@ -12,6 +12,7 @@ import (
 // newline, a semicolon or a quote could append arbitrary directives to a web server
 // configuration. The validator must refuse rather than escape.
 func TestIntegrationPathRejectsInjection(t *testing.T) {
+	t.Parallel()
 	hostile := []struct {
 		name  string
 		value string
@@ -52,6 +53,7 @@ func TestIntegrationPathRejectsInjection(t *testing.T) {
 // machine. A remote upstream would make GeDefense a forward proxy for traffic it
 // cannot account for, and would move the trust boundary off the host.
 func TestIntegrationUpstreamMustBeLoopback(t *testing.T) {
+	t.Parallel()
 	hostile := []string{
 		"http://example.com:8080",
 		"http://10.0.0.5:8080",
@@ -88,6 +90,7 @@ func TestIntegrationUpstreamMustBeLoopback(t *testing.T) {
 }
 
 func TestIntegrationHostRejectsMalformed(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{"", "exa mple.test", "example.test;", "-bad.test", ".bad.test", "bad.test.", "a..b", "host\nname"} {
 		if got, err := validateIntegrationHost("server name", value); err == nil {
 			t.Errorf("malformed host %q was accepted as %q", value, got)
@@ -104,6 +107,7 @@ func TestIntegrationHostRejectsMalformed(t *testing.T) {
 // the generator: a plan built from hostile configuration must not contain the hostile
 // text anywhere in its output.
 func TestGeneratedSnippetsCarryNoInjection(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig().L7
 	cfg.Enabled = true
 	cfg.InlineEnabled = true
@@ -153,6 +157,7 @@ func TestGeneratedSnippetsCarryNoInjection(t *testing.T) {
 // TestIntegrationPlanNeverClaimsProtection covers the truthfulness rule for the
 // generator: a snippet is an instruction, not evidence that protection is in effect.
 func TestIntegrationPlanNeverClaimsProtection(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig().L7
 	cfg.Enabled = true
 	cfg.InlineEnabled = false
@@ -189,6 +194,7 @@ func TestIntegrationPlanNeverClaimsProtection(t *testing.T) {
 // TestSelfTestReportsNotAttachedWithoutPretending covers the outcome contract: an
 // engine with nothing attached must not report PASS.
 func TestSelfTestReportsNotAttachedWithoutPretending(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig().L7
 	cfg.Enabled = true
 	cfg.InlineEnabled = false
@@ -233,6 +239,7 @@ func TestSelfTestReportsNotAttachedWithoutPretending(t *testing.T) {
 // TestSelfTestFailsOnADeadSocket proves a configured-but-absent socket is reported as
 // FAIL with a classified reason, not as a pass and not as a raw errno string.
 func TestSelfTestFailsOnADeadSocket(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig().L7
 	cfg.Enabled = true
 	cfg.InlineEnabled = false
@@ -268,6 +275,7 @@ func TestSelfTestFailsOnADeadSocket(t *testing.T) {
 // TestTLSCoverageIsOnlyRequiredWhenAsked pins the fix for the third over-aggressive
 // verdict: TLS silence is a finding only when TLS coverage was requested.
 func TestTLSCoverageIsOnlyRequiredWhenAsked(t *testing.T) {
+	t.Parallel()
 	base := L7Status{Enabled: true, Healthy: true, TLSEnabled: true, RequestsTotal: 40}
 
 	// TLS enabled but coverage not required: no finding, because nobody asked for it.

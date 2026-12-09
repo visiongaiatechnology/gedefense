@@ -41,6 +41,7 @@ func tufTestCommitRegister(t *testing.T, dir string, epoch uint64) TUFHighWaterS
 }
 
 func TestTufHighWaterStoreRoundTripAndMode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	store := newTUFHighWaterStore(dir)
 	register, exists, err := store.Load()
@@ -90,6 +91,7 @@ func TestTufHighWaterStoreRoundTripAndMode(t *testing.T) {
 }
 
 func TestTufHighWaterStoreRotation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	store := tufTestCommitRegister(t, dir, 3)
 	if err := store.Commit(tufTestRegister(9, tufTestNow().Add(time.Hour))); err != nil {
@@ -105,6 +107,7 @@ func TestTufHighWaterStoreRotation(t *testing.T) {
 }
 
 func TestTufHighWaterStoreCorruptionsFailClosed(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		mutate func(t *testing.T, dir string)
@@ -170,6 +173,7 @@ func TestTufHighWaterStoreCorruptionsFailClosed(t *testing.T) {
 }
 
 func TestTufLastKnownGoodRestore(t *testing.T) {
+	t.Parallel()
 	manager := NewFeedManager(FeedConfig{}, t.TempDir())
 	manager.mu.Lock()
 	state := manager.feedStates["feodo-c2"]
@@ -197,6 +201,7 @@ func TestTufLastKnownGoodRestore(t *testing.T) {
 }
 
 func TestTufStatusProjectsPersistedRegister(t *testing.T) {
+	t.Parallel()
 	stateDir := filepath.Join(t.TempDir(), "state")
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		t.Fatal(err)

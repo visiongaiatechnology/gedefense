@@ -14,6 +14,7 @@ import (
 // target-host 24h soak, but it proves hostile network-prefix cardinality cannot
 // grow the in-memory aggregation maps without a hard bound between sweeps.
 func TestB14AggregateMapsBoundedUnderAdversarialCardinality(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Kinetic.MaxTrackingIPs = 32
 	cfg.Kinetic.IPThreshold = 1 << 20
@@ -71,6 +72,7 @@ func TestB14AggregateMapsBoundedUnderAdversarialCardinality(t *testing.T) {
 }
 
 func TestB14TrafficHistoryAgesOutBeyond24Hours(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Kinetic.IPThreshold = 1 << 20
 	state := NewState("4.1.0", cfg)
@@ -98,6 +100,7 @@ func TestB14TrafficHistoryAgesOutBeyond24Hours(t *testing.T) {
 }
 
 func TestB14MetricsExposeKineticPressureAndResponseTruth(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("4.1.0", cfg)
 	state.UpdateKineticTelemetry(func(k *KineticTelemetry) {

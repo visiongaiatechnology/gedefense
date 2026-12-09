@@ -43,6 +43,7 @@ func protectedFixture(t *testing.T) (engine *XDREngine, state *State, stable, ve
 // legitimate update: the platform declared itself tampered with, twice for one file, and
 // then kept declaring it.
 func TestOneReplacedProtectedObjectIsReportedOnce(t *testing.T) {
+	t.Parallel()
 	engine, state, stable, versioned := protectedFixture(t)
 	engine.captureProtected([]string{stable, versioned})
 	if len(engine.protected) != 2 {
@@ -102,6 +103,7 @@ func TestOneReplacedProtectedObjectIsReportedOnce(t *testing.T) {
 // TestTheDegradedReasonNamesEveryObjectThatChanged checks that the reason an operator is
 // shown is not silently reduced to whichever object happened to be checked last.
 func TestTheDegradedReasonNamesEveryObjectThatChanged(t *testing.T) {
+	t.Parallel()
 	engine, _, stable, versioned := protectedFixture(t)
 	engine.captureProtected([]string{stable, versioned})
 
@@ -131,6 +133,7 @@ func TestTheDegradedReasonNamesEveryObjectThatChanged(t *testing.T) {
 }
 
 func TestResolvedIdentityCollapsesRoutesToTheSameFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "releases", "4.2.1", "bin"), 0o755); err != nil {
 		t.Fatal(err)

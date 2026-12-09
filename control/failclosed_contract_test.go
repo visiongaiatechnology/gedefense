@@ -22,6 +22,7 @@ import (
 // can produce one such sample therefore disarms the platform. Nothing automatic may release
 // the policy.
 func TestAAutomaticDegradationNeverReleasesTheKernelPolicy(t *testing.T) {
+	t.Parallel()
 	cfg, state, _, release, core := betaReleaseFixtureWithCore(t)
 	if _, err := release.Transition(ReleasePhaseCanary, "PROMOTE:CANARY", "enter canary before the fault"); err != nil {
 		t.Fatal(err)
@@ -76,6 +77,7 @@ func TestAAutomaticDegradationNeverReleasesTheKernelPolicy(t *testing.T) {
 // therefore released every blocked source - a phase change silently unblocking an attacker.
 // Only the explicit RETURN:OBSERVE instruction may lower a verified enforcement.
 func TestAPromotionNeverLowersVerifiedKernelEnforcement(t *testing.T) {
+	t.Parallel()
 	cfg, state, _, release, core := betaReleaseFixtureWithCore(t)
 	if _, err := release.Transition(ReleasePhaseCanary, "PROMOTE:CANARY", "enter canary before the fault"); err != nil {
 		t.Fatal(err)
@@ -130,6 +132,7 @@ func TestAPromotionNeverLowersVerifiedKernelEnforcement(t *testing.T) {
 // stayed paused until a human noticed. The phase now lifts by itself, but only after every
 // substantive gate passes again and the calm has held - never merely because time passed.
 func TestTheDegradedPhaseRecoversOnceTheGatesPassAndTheCalmHolds(t *testing.T) {
+	t.Parallel()
 	cfg, state, _, release, core := betaReleaseFixtureWithCore(t)
 	// The soak is stated explicitly, so a failure names a behaviour instead of a default.
 	runtime := release.runtimeSettingsLocked()
@@ -201,6 +204,7 @@ func TestTheDegradedPhaseRecoversOnceTheGatesPassAndTheCalmHolds(t *testing.T) {
 // TestRecoveryRequiresAVerifiedEnforcement is the counter-case: recovery must never talk the
 // platform into a state it could not confirm.
 func TestRecoveryRequiresAVerifiedEnforcement(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, _ := betaReleaseFixture(t)
 	if _, err := state.AddBlock("198.51.100.90/32", "unconfirmed block", "test", time.Hour, false, cfg.Defense.MaxBlockEntries); err != nil {
 		t.Fatal(err)
@@ -232,6 +236,7 @@ func TestRecoveryRequiresAVerifiedEnforcement(t *testing.T) {
 // whether one batch of samples arrived intact. The platform treated the second as the first,
 // so one rejected sample from a busy host looked like a lost XDP hook.
 func TestASingleMalformedSampleDoesNotDegradeTheSensor(t *testing.T) {
+	t.Parallel()
 	health := &CoreIngressHealth{EventsEmitted: 4242, Mode: "NATIVE_XDP"}
 	status, selfTest, reason := evaluateKineticSensorHealth(1, 0, health, health)
 	if status != CoverageOnline {
@@ -252,6 +257,7 @@ func TestASingleMalformedSampleDoesNotDegradeTheSensor(t *testing.T) {
 // recurring transport failure is a real observation loss, and it still is not an enforcement
 // verdict.
 func TestASustainedSampleDrainFailureDegradesOnlyTheObservation(t *testing.T) {
+	t.Parallel()
 	health := &CoreIngressHealth{EventsEmitted: 4242, Mode: "NATIVE_XDP"}
 	status, _, reason := evaluateKineticSensorHealth(kineticDrainDegradeAfterFails, 0, health, health)
 	if status != CoverageDegraded {
@@ -267,6 +273,7 @@ func TestASustainedSampleDrainFailureDegradesOnlyTheObservation(t *testing.T) {
 
 // TestTheEnforcementPathOutranksSampleNoise pins which signal governs the sensor verdict.
 func TestTheEnforcementPathOutranksSampleNoise(t *testing.T) {
+	t.Parallel()
 	health := &CoreIngressHealth{EventsEmitted: 4242, Mode: "NATIVE_XDP"}
 	if status, _, reason := evaluateKineticSensorHealth(0, 1, health, health); status != CoverageDegraded || !strings.Contains(reason, "enforcement path is unstable") {
 		t.Fatalf("a failed health probe must degrade the sensor: %s (%s)", status, reason)
@@ -284,6 +291,7 @@ func TestTheEnforcementPathOutranksSampleNoise(t *testing.T) {
 // Ring pressure is telemetry loss: it must remain visible, but it must not turn a verified
 // enforcement path into a degraded mandatory sensor during a packet flood.
 func TestTheSensorReasonDistinguishesPressureFromTransport(t *testing.T) {
+	t.Parallel()
 	previous := &CoreIngressHealth{EventsEmitted: 10, RingDrops: 1, TrackInsertFailures: 0, Mode: "NATIVE_XDP"}
 	current := &CoreIngressHealth{EventsEmitted: 20, RingDrops: 2, TrackInsertFailures: 0, Mode: "NATIVE_XDP"}
 	status, _, reason := evaluateKineticSensorHealth(0, 0, previous, current)

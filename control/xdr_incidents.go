@@ -585,6 +585,12 @@ func titanExecReasonName(reason uint8) string {
 		return "CTIME_MISMATCH"
 	case titanExecReasonFSHard:
 		return "FS_HARD"
+	case titanExecReasonUntrustedPath:
+		return "UNTRUSTED_PATH"
+	case titanExecReasonNonRootOwner:
+		return "NON_ROOT_OWNER"
+	case titanExecReasonWorldWritable:
+		return "WORLD_WRITABLE_PATH"
 	default:
 		return "UNKNOWN"
 	}

@@ -46,6 +46,7 @@ func readRegistryFile(t *testing.T, path string) registryDocument {
 }
 
 func TestKeygenSignVerifyRoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyDir := filepath.Join(dir, "keys")
 	if code := run([]string{"keygen", "--out-dir", keyDir, "--name", "root"}); code != 0 {
@@ -120,6 +121,7 @@ func TestKeygenSignVerifyRoundTrip(t *testing.T) {
 }
 
 func TestKeygenRefusesOverwriteWithoutForce(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "keys")
 	args := []string{"keygen", "--out-dir", dir, "--name", "root"}
 	if code := run(args); code != 0 {
@@ -145,6 +147,7 @@ func TestKeygenRefusesOverwriteWithoutForce(t *testing.T) {
 }
 
 func TestSignRejectsInsecureKeyMode(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyDir := filepath.Join(dir, "keys")
 	if code := run([]string{"keygen", "--out-dir", keyDir, "--name", "root"}); code != 0 {
@@ -169,6 +172,7 @@ func TestSignRejectsInsecureKeyMode(t *testing.T) {
 // TestSignLegacyParallelSignature covers the dual-verify window overflow: the
 // hybrid envelope plus a parallel legacy Ed25519 signature over the V1 domain.
 func TestSignLegacyParallelSignature(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyDir := filepath.Join(dir, "keys")
 	if code := run([]string{"keygen", "--out-dir", keyDir, "--name", "root"}); code != 0 {

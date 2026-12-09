@@ -62,9 +62,8 @@ func newRBACGatewayFixture(t *testing.T) *rbacGatewayFixture {
 	if err != nil {
 		t.Fatalf("backend url: %v", err)
 	}
-	salt := []byte("0123456789abcdef")
-	password := []byte("correct horse battery staple")
-	digest := pbkdf2SHA256(password, salt, 300000, 32)
+	salt := append([]byte(nil), testPBKDF2Salt...)
+	digest := cachedTestPBKDF2Digest()
 	sessionKey := sha256.Sum256([]byte("rbac-stepup-test-key"))
 	g := &gateway{
 		backend:      backendURL,
@@ -179,6 +178,7 @@ func (f *rbacGatewayFixture) stepUpProof(t *testing.T) string {
 // mirrors the control plane classifier; the paths are the AP-7 destructive
 // surface and the two lists must be kept in sync (docs/V6.3.0-RBAC.md).
 func TestRBACGatewayCriticalRouteMatcher(t *testing.T) {
+	t.Parallel()
 	critical := []struct{ method, path string }{
 		{http.MethodPost, "/api/v1/quarantine/prune"},
 		{http.MethodPost, "/api/v1/xdr/review/0123456789abcdef/ack"},
@@ -216,6 +216,7 @@ func TestRBACGatewayCriticalRouteMatcher(t *testing.T) {
 // verifies. If either side changes its domain separator, field order or encoding,
 // this fails and the two components would silently stop trusting each other.
 func TestRBACGatewayClaimMACContractVector(t *testing.T) {
+	t.Parallel()
 	got := hex.EncodeToString(gatewayCriticalClaimMAC(
 		[]byte("0123456789abcdef0123456789abcdef"), gatewayCriticalRole, gatewayStepUpMethodPassword,
 		1700000000, "abcdef0123456789abcdef0123456789"))
@@ -227,6 +228,7 @@ func TestRBACGatewayClaimMACContractVector(t *testing.T) {
 // TestRBACGatewayPasswordStepUpFlow is the end-to-end browser flow: session +
 // password re-entry -> one-time proof -> one MACed critical request.
 func TestRBACGatewayPasswordStepUpFlow(t *testing.T) {
+	t.Parallel()
 	fixture := newRBACGatewayFixture(t)
 	defer fixture.close()
 	fixture.grantSession(t)
@@ -323,6 +325,7 @@ func parseGatewayTestUnix(value string) (int64, error) {
 // role claim: the proxy always drops the inbound claim headers and only re-adds a
 // claim it produced from a verified one-time proof.
 func TestRBACGatewayForgedClaimHeadersAreStripped(t *testing.T) {
+	t.Parallel()
 	fixture := newRBACGatewayFixture(t)
 	defer fixture.close()
 	fixture.grantSession(t)
@@ -351,6 +354,7 @@ func TestRBACGatewayForgedClaimHeadersAreStripped(t *testing.T) {
 // TestRBACGatewayStepUpRequiresSessionAndOrigin proves the step-up endpoint cannot
 // be reached anonymously or cross-origin, and never discloses the build.
 func TestRBACGatewayStepUpRequiresSessionAndOrigin(t *testing.T) {
+	t.Parallel()
 	fixture := newRBACGatewayFixture(t)
 	defer fixture.close()
 	status, body := fixture.do(t, fixture.client, http.MethodPost, "/gateway/step-up",
@@ -382,6 +386,7 @@ func TestRBACGatewayStepUpRequiresSessionAndOrigin(t *testing.T) {
 // TestRBACGatewayStepUpLockout proves the fixed-window brute-force bound and that a
 // correct password is admitted again after the window expires.
 func TestRBACGatewayStepUpLockout(t *testing.T) {
+	t.Parallel()
 	current := time.Now()
 	fixture := newRBACGatewayFixture(t)
 	defer fixture.close()
@@ -418,6 +423,7 @@ func TestRBACGatewayStepUpLockout(t *testing.T) {
 // TestRBACGatewayStepUpProofIsSessionBound proves a proof cannot be moved to
 // another operator session.
 func TestRBACGatewayStepUpProofIsSessionBound(t *testing.T) {
+	t.Parallel()
 	fixture := newRBACGatewayFixture(t)
 	defer fixture.close()
 	fixture.grantSession(t)
@@ -442,6 +448,7 @@ func TestRBACGatewayStepUpProofIsSessionBound(t *testing.T) {
 // TestRBACGatewayStepUpAuthorityIsBounded proves the one-time proof table and the
 // per-source failure table are bounded.
 func TestRBACGatewayStepUpAuthorityIsBounded(t *testing.T) {
+	t.Parallel()
 	current := time.Now()
 	authority := newStepUpAuthority(func() time.Time { return current })
 	authority.maxEntries = 2
@@ -481,6 +488,7 @@ func TestRBACGatewayStepUpAuthorityIsBounded(t *testing.T) {
 // TestLoginLockoutAfterRepeatedPasswordFailures proves the pre-existing sign-in
 // brute-force bound still holds (the step-up path has its own guard).
 func TestLoginLockoutAfterRepeatedPasswordFailures(t *testing.T) {
+	t.Parallel()
 	_, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()

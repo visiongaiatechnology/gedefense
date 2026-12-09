@@ -9,6 +9,7 @@ package slhdsa
 import (
 	"bytes"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
@@ -41,6 +42,7 @@ func fixturePositiveVerify(t testing.TB) katSigVerVector {
 }
 
 func TestKeySizesAndStrictParsers(t *testing.T) {
+	t.Parallel()
 	if SignatureSize != 29792 || PublicKeySize != 64 || PrivateKeySize != 128 || SeedSize != 96 {
 		t.Fatalf("unexpected sizes: sig=%d pk=%d sk=%d seed=%d", SignatureSize, PublicKeySize, PrivateKeySize, SeedSize)
 	}
@@ -73,6 +75,7 @@ func TestKeySizesAndStrictParsers(t *testing.T) {
 }
 
 func TestGenerateKeyUsesProvidedSource(t *testing.T) {
+	t.Parallel()
 	material := bytes.Repeat([]byte{0x5a}, SeedSize)
 	sk, pk, err := GenerateKey(bytes.NewReader(material))
 	if err != nil {
@@ -108,6 +111,7 @@ func (failingReader) Read([]byte) (int, error) { return 0, errors.New("injected 
 // TestSignVerifyRoundTripAndTamper also serves as the performance smoke test: the
 // timings are logged, not asserted, so a slow CI host cannot fail the suite.
 func TestSignVerifyRoundTripAndTamper(t *testing.T) {
+	t.Parallel()
 	sk := fixtureKey(t)
 	pk := sk.PublicKey()
 	message := []byte("GeDefense AP 5 SLH-DSA-SHAKE-256s round trip")
@@ -167,6 +171,7 @@ func TestSignVerifyRoundTripAndTamper(t *testing.T) {
 }
 
 func TestSignatureLengthIsStrict(t *testing.T) {
+	t.Parallel()
 	vector := fixturePositiveVerify(t)
 	pk, err := UnmarshalPublicKey(mustHex(t, vector.Pk))
 	if err != nil {
@@ -195,17 +200,32 @@ func TestSignatureLengthIsStrict(t *testing.T) {
 }
 
 func TestSignModes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping 4x SLH-DSA-256s signing modes in -short mode")
+	}
+	t.Parallel()
 	sk := fixtureKey(t)
 	pk := sk.PublicKey()
 	message := []byte("deterministic vs randomized")
 
-	first, err := Sign(sk, message)
-	if err != nil {
-		t.Fatalf("Sign: %v", err)
+	var (
+		first, second               []byte
+		randomizedOne, randomizedTwo []byte
+		err1, err2, err3, err4      error
+	)
+	randomizer := bytes.Repeat([]byte{0x42}, n)
+	var wg sync.WaitGroup
+	wg.Add(4)
+	go func() { defer wg.Done(); first, err1 = Sign(sk, message) }()
+	go func() { defer wg.Done(); second, err2 = Sign(sk, message) }()
+	go func() { defer wg.Done(); randomizedOne, err3 = SignRandomized(sk, message, bytes.NewReader(randomizer)) }()
+	go func() { defer wg.Done(); randomizedTwo, err4 = SignRandomized(sk, message, bytes.NewReader(randomizer)) }()
+	wg.Wait()
+	if err1 != nil {
+		t.Fatalf("Sign: %v", err1)
 	}
-	second, err := Sign(sk, message)
-	if err != nil {
-		t.Fatalf("second Sign: %v", err)
+	if err2 != nil {
+		t.Fatalf("second Sign: %v", err2)
 	}
 	if !bytes.Equal(first, second) {
 		t.Fatal("Sign is not deterministic although OptRand is fixed to PK.seed")
@@ -213,15 +233,11 @@ func TestSignModes(t *testing.T) {
 	if !Verify(pk, message, first) {
 		t.Fatal("deterministic signature does not verify")
 	}
-
-	randomizer := bytes.Repeat([]byte{0x42}, n)
-	randomizedOne, err := SignRandomized(sk, message, bytes.NewReader(randomizer))
-	if err != nil {
-		t.Fatalf("SignRandomized: %v", err)
+	if err3 != nil {
+		t.Fatalf("SignRandomized: %v", err3)
 	}
-	randomizedTwo, err := SignRandomized(sk, message, bytes.NewReader(randomizer))
-	if err != nil {
-		t.Fatalf("second SignRandomized: %v", err)
+	if err4 != nil {
+		t.Fatalf("second SignRandomized: %v", err4)
 	}
 	if !bytes.Equal(randomizedOne, randomizedTwo) {
 		t.Fatal("SignRandomized is not deterministic for identical OptRand")
@@ -239,6 +255,7 @@ func TestSignModes(t *testing.T) {
 }
 
 func TestContextHandling(t *testing.T) {
+	t.Parallel()
 	sk := fixtureKey(t)
 	pk := sk.PublicKey()
 	message := []byte("context-bound message")
@@ -285,6 +302,7 @@ func TestContextHandling(t *testing.T) {
 }
 
 func TestNilAndEmptyInputsDoNotPanic(t *testing.T) {
+	t.Parallel()
 	sk := fixtureKey(t)
 	pk := sk.PublicKey()
 	if Verify(PublicKey{}, nil, nil) {
@@ -306,6 +324,7 @@ func TestNilAndEmptyInputsDoNotPanic(t *testing.T) {
 }
 
 func TestFORSIndexExtractionIsBoundedAndDeterministic(t *testing.T) {
+	t.Parallel()
 	md := make([]byte, forsMessageBytes)
 	for i := range md {
 		md[i] = byte(i * 7)
@@ -331,6 +350,7 @@ func TestFORSIndexExtractionIsBoundedAndDeterministic(t *testing.T) {
 }
 
 func TestFormatMessageEncoding(t *testing.T) {
+	t.Parallel()
 	message := []byte{0xaa, 0xbb}
 	context := []byte{0x01, 0x02, 0x03}
 
@@ -360,6 +380,7 @@ func TestFormatMessageEncoding(t *testing.T) {
 }
 
 func TestDecodeErrorsAreTyped(t *testing.T) {
+	t.Parallel()
 	if _, err := UnmarshalPrivateKey([]byte("short")); !errors.Is(err, ErrKeyLength) {
 		t.Fatalf("private key parser error = %v, want ErrKeyLength", err)
 	}

@@ -19,6 +19,7 @@ import (
 // raising the administrable budget afterwards could not clear it, which made the
 // operator's own retention control unusable at the moment it was needed.
 func TestEvidenceBudgetExhaustionIsNotAnIntegrityFailure(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ledger := newTestLedger(t, dir, 1<<20)
 	// The administrable policy takes precedence over the constructor argument, and the
@@ -83,6 +84,7 @@ func TestEvidenceBudgetExhaustionIsNotAnIntegrityFailure(t *testing.T) {
 // a genuinely damaged chain into a capacity warning: tampering has to keep degrading the
 // system, otherwise the separation would have removed the alarm instead of the noise.
 func TestEvidenceIntegrityFailureStillDegrades(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ledger := newTestLedger(t, dir, 64<<20)
 	if _, err := ledger.Append(EvidenceRecord{
@@ -152,6 +154,7 @@ func newTestLedger(t *testing.T, dir string, maxBytes int64) *EvidenceLedger {
 // file reached it every append failed - while Status() still reported the ledger healthy.
 // The platform stopped recording evidence and said nothing about why.
 func TestTheConstructorBudgetIsTheEnforcedBudget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	const raised = int64(256 << 20)
 	ledger := newTestLedger(t, dir, raised)
@@ -176,6 +179,7 @@ func TestTheConstructorBudgetIsTheEnforcedBudget(t *testing.T) {
 }
 
 func TestRaisedBudgetSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 
 	// The ledger is constructed with the small compiled-in budget, exactly as a service
@@ -194,14 +198,19 @@ func TestRaisedBudgetSurvivesARestart(t *testing.T) {
 	// the gate runs the suite ten times over.
 	message := strings.Repeat("budget", 4096/6)
 	target := strings.Repeat("b", 1024)
-	for attempt := 0; attempt < 4000; attempt++ {
+	const batchSize = 32
+	for attempt := 0; attempt < 200; attempt++ {
 		if ledger.Status().StoredBytes > 1200<<10 {
 			break
 		}
-		if _, err := ledger.Append(EvidenceRecord{
-			Severity: "info", Kind: "test.bulk", Source: "test",
-			Message: message, Target: target,
-		}); err != nil {
+		batch := make([]EvidenceRecord, batchSize)
+		for i := range batch {
+			batch[i] = EvidenceRecord{
+				Severity: "info", Kind: "test.bulk", Source: "test",
+				Message: message, Target: target,
+			}
+		}
+		if _, err := ledger.AppendBatch(batch); err != nil {
 			t.Fatalf("append refused inside the administrable budget after %d bytes: %v", ledger.Status().StoredBytes, err)
 		}
 	}

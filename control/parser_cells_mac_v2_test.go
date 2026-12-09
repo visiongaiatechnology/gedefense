@@ -41,6 +41,7 @@ func parserCellVectorResponseInput() string {
 }
 
 func TestParserCellMACCrossLanguageVector(t *testing.T) {
+	t.Parallel()
 	key := []byte(parserCellVectorKey)
 	requestMAC := hex.EncodeToString(parserCellMAC(key, parserCellVectorRequestInput()))
 	if requestMAC != parserCellVectorRequestHex {

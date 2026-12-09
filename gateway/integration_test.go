@@ -8,8 +8,22 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 )
+
+var (
+	testPBKDF2Once   sync.Once
+	testPBKDF2Salt   = []byte("0123456789abcdef")
+	testPBKDF2Digest []byte
+)
+
+func cachedTestPBKDF2Digest() []byte {
+	testPBKDF2Once.Do(func() {
+		testPBKDF2Digest = pbkdf2SHA256([]byte("correct horse battery staple"), testPBKDF2Salt, 300000, 32)
+	})
+	return append([]byte(nil), testPBKDF2Digest...)
+}
 
 func testGateway(t *testing.T) (*gateway, *httptest.Server, *httptest.Server, *http.Client) {
 	t.Helper()
@@ -35,9 +49,8 @@ func testGateway(t *testing.T) (*gateway, *httptest.Server, *httptest.Server, *h
 	if err != nil {
 		t.Fatal(err)
 	}
-	salt := []byte("0123456789abcdef")
-	password := []byte("correct horse battery staple")
-	digest := pbkdf2SHA256(password, salt, 300000, 32)
+	salt := append([]byte(nil), testPBKDF2Salt...)
+	digest := cachedTestPBKDF2Digest()
 	key := sha256.Sum256([]byte("session-test-key"))
 	g := &gateway{
 		backend:      backendURL,
@@ -83,6 +96,7 @@ func extractCSRF(t *testing.T, body string) string {
 }
 
 func TestFullLoginAndProxyWithOpaqueOrigin(t *testing.T) {
+	t.Parallel()
 	g, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()
@@ -140,6 +154,7 @@ func TestFullLoginAndProxyWithOpaqueOrigin(t *testing.T) {
 }
 
 func TestCrossSiteLoginRejected(t *testing.T) {
+	t.Parallel()
 	_, backend, front, client := testGateway(t)
 	defer backend.Close()
 	defer front.Close()

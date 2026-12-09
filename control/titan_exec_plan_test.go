@@ -40,6 +40,7 @@ func titanExecPlanPackages(owned ...string) titanExecPlanDeps {
 }
 
 func TestTitanExecPlanWalksRootsWithBoundedRules(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	tool := filepath.Join(root, "bin", "tool")
 	titanExecPlanWrite(t, tool, 0o755, "#!/bin/sh\necho tool\n")
@@ -68,6 +69,7 @@ func TestTitanExecPlanWalksRootsWithBoundedRules(t *testing.T) {
 }
 
 func TestTitanExecPlanDedupesHardLinksByInode(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	first := filepath.Join(root, "a-tool")
 	titanExecPlanWrite(t, first, 0o755, "#!/bin/sh\n")
@@ -92,6 +94,7 @@ func TestTitanExecPlanDedupesHardLinksByInode(t *testing.T) {
 }
 
 func TestTitanExecPlanRequiresDocumentedEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	tool := filepath.Join(root, "bin", "tool")
 	titanExecPlanWrite(t, tool, 0o755, "#!/bin/sh\necho evidence\n")
@@ -139,6 +142,7 @@ func TestTitanExecPlanRequiresDocumentedEvidence(t *testing.T) {
 }
 
 func TestTitanExecPlanExplicitAllowPathsSkipEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	explicitFile := filepath.Join(root, "helpers", "explicit-tool")
 	titanExecPlanWrite(t, explicitFile, 0o755, "#!/bin/sh\n")
@@ -173,6 +177,7 @@ func TestTitanExecPlanExplicitAllowPathsSkipEvidence(t *testing.T) {
 }
 
 func TestTitanExecPlanRejectsSymlinkedConfiguredPaths(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	target := filepath.Join(root, "real-bin")
 	titanExecPlanWrite(t, filepath.Join(target, "tool"), 0o755, "#!/bin/sh\n")
@@ -197,6 +202,7 @@ func TestTitanExecPlanRejectsSymlinkedConfiguredPaths(t *testing.T) {
 // STRICT denies everything that is not allowlisted, so an incomplete plan must be a
 // plan error instead of a system lockout (§8).
 func TestTitanExecPlanRefusesIncompleteStrictPolicy(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	unverifiedTool := filepath.Join(root, "bin", "unverified")
 	titanExecPlanWrite(t, unverifiedTool, 0o755, "#!/bin/sh\n")
@@ -222,6 +228,7 @@ func TestTitanExecPlanRefusesIncompleteStrictPolicy(t *testing.T) {
 }
 
 func TestTitanExecPlanEnforcesEntryCap(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	first := filepath.Join(root, "a-tool")
 	second := filepath.Join(root, "b-tool")
@@ -235,6 +242,7 @@ func TestTitanExecPlanEnforcesEntryCap(t *testing.T) {
 }
 
 func TestTitanExecPlanDevRootsNeverBecomeKernelAllowances(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	production := filepath.Join(root, "prod", "server")
 	development := filepath.Join(root, "dev", "hot-reload")
@@ -252,6 +260,7 @@ func TestTitanExecPlanDevRootsNeverBecomeKernelAllowances(t *testing.T) {
 }
 
 func TestTitanExecPlanIsDeterministicAndReactsToIdentityChanges(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	tool := filepath.Join(root, "bin", "tool")
 	titanExecPlanWrite(t, tool, 0o755, "#!/bin/sh\nv1\n")
@@ -299,6 +308,7 @@ func TestTitanExecPlanIsDeterministicAndReactsToIdentityChanges(t *testing.T) {
 }
 
 func TestTitanExecPlanScopesMergeJitAndStrictCgroups(t *testing.T) {
+	t.Parallel()
 	settings := TitanExecFabricSettings{
 		Enabled: true, Mode: TitanExecModeObserve,
 		JitCgroups: []uint64{11, 7}, StrictCgroups: []uint64{9, 7},
@@ -327,6 +337,7 @@ func TestTitanExecPlanScopesMergeJitAndStrictCgroups(t *testing.T) {
 }
 
 func TestTitanExecPlanHonoursCancellation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	titanExecPlanWrite(t, filepath.Join(root, "tool"), 0o755, "#!/bin/sh\n")
 	ctx, cancel := context.WithCancel(context.Background())

@@ -18,6 +18,7 @@ import (
 // cross-checks the shipped configuration and packaging sources that are present
 // in the checkout.
 func TestShippedPortTopologyIsConsistent(t *testing.T) {
+	t.Parallel()
 	if got := defaultConfig().Dashboard.Listen; got != canonicalDashboardInternalListen {
 		t.Fatalf("control dashboard default listen=%q, want %q", got, canonicalDashboardInternalListen)
 	}

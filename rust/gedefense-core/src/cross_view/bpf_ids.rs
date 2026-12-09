@@ -206,18 +206,21 @@ impl CrossViewCore {
         let mut enumerated_something = false;
 
         // Program ids drive the link tamper check, so they are scanned first.
-        let progs = match scan_object_class(
+        let (progs, progs_enumerated) = match scan_object_class(
             BPF_CMD_PROG_GET_NEXT_ID,
             BPF_CMD_PROG_GET_FD_BY_ID,
             true,
             deadline,
             &mut probes,
         ) {
-            Ok(result) => result,
+            Ok(result) => {
+                let complete = result.complete && !result.truncated && result.probes_denied == 0;
+                (result, complete)
+            }
             Err(error) => {
                 denied = error == ViewError::Denied;
                 Self::note_bpf_enum_error(outcome, "prog", error);
-                ClassScan::default()
+                (ClassScan::default(), false)
             }
         };
         enumerated_something |= !progs.visible.is_empty();
@@ -293,10 +296,17 @@ impl CrossViewCore {
         }
         // Link tamper: a visible link attached to a program id that is not in
         // the visible program set is evidence of a hidden/retargeted program.
-        for id in links.visible.iter().take(256) {
-            if let Some(record) = link_program_tamper(now_ms, *id, &visible) {
-                self.enqueue(record);
-                gaps += 1;
+        // This comparison is only honest when the program class was fully
+        // enumerated: a `progs=Denied` capability gap, a truncated probe budget
+        // or a single EPERM-isolated object would otherwise compare every
+        // legitimate GeDefense link against an empty/partial set and emit a
+        // critical LINK_TAMPER avalanche (live incident 2026-12-08).
+        if link_tamper_comparable(&progs, progs_enumerated) {
+            for id in links.visible.iter().take(256) {
+                if let Some(record) = link_program_tamper(now_ms, *id, &visible, progs_enumerated) {
+                    self.enqueue(record);
+                    gaps += 1;
+                }
             }
         }
 
@@ -344,6 +354,19 @@ impl CrossViewCore {
             }
         }
     }
+}
+
+/// A link-to-program tamper comparison is only meaningful when the program
+/// class was completely enumerated: the iterator must have run, no per-object
+/// EPERM was isolated, the probe budget was not truncated, and at least one
+/// program was visible. Everything else is a capability gap, not evidence of a
+/// hidden program.
+pub(super) fn link_tamper_comparable(progs: &ClassScan, progs_enumerated: bool) -> bool {
+    progs_enumerated
+        && progs.complete
+        && !progs.truncated
+        && progs.probes_denied == 0
+        && !progs.visible.is_empty()
 }
 
 pub(super) fn bpf_gap_event(now_ms: u64, id: u32, label: &str, kind: u8) -> CrossViewEvent {
@@ -416,6 +439,7 @@ pub(super) fn scan_object_class(
     }
     if result.visible.is_empty() || result.truncated {
         // An empty or truncated iterator list cannot be diffed honestly.
+        result.complete = !result.truncated;
         return Ok(result);
     }
     let max_id = result.visible.iter().copied().max().unwrap_or(0);
@@ -465,13 +489,21 @@ pub(super) fn scan_object_class(
                 }
             }
             Err(errno) if errno == libc::EPERM || errno == libc::EACCES => {
-                return Err(ViewError::Denied);
+                // A single foreign object can be protected by an LSM or a
+                // capability split even while the iterator itself is readable.
+                // Isolate that probe instead of discarding every object already
+                // enumerated; the class is marked incomplete so dependent
+                // comparisons (link tamper) stay suppressed.
+                result.probes_denied = result.probes_denied.saturating_add(1);
+                consecutive_misses = 0;
+                continue;
             }
             Err(_) => {
                 consecutive_misses = consecutive_misses.saturating_add(1);
             }
         }
     }
+    result.complete = !result.truncated && result.probes_denied == 0;
     Ok(result)
 }
 

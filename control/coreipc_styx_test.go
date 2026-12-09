@@ -19,6 +19,7 @@ const (
 )
 
 func TestParseCoreStyxFlowEventsAcceptsValidBatch(t *testing.T) {
+	t.Parallel()
 	events, dropped, err := parseCoreStyxFlowEvents("3|" + styxValidIPv4Record + "," + styxValidIPv6Record)
 	if err != nil {
 		t.Fatalf("valid batch rejected: %v", err)
@@ -44,6 +45,7 @@ func TestParseCoreStyxFlowEventsAcceptsValidBatch(t *testing.T) {
 }
 
 func TestParseCoreStyxFlowEventsEmptyAndDroppedOnly(t *testing.T) {
+	t.Parallel()
 	for _, response := range []string{"empty", "0|", "9|"} {
 		events, dropped, err := parseCoreStyxFlowEvents(response)
 		if err != nil {
@@ -59,6 +61,7 @@ func TestParseCoreStyxFlowEventsEmptyAndDroppedOnly(t *testing.T) {
 }
 
 func TestParseCoreStyxFlowEventsRejectsHostileInput(t *testing.T) {
+	t.Parallel()
 	replace := func(record string, index int, value string) string {
 		fields := strings.Split(record, ":")
 		fields[index] = value
@@ -109,6 +112,7 @@ func TestParseCoreStyxFlowEventsRejectsHostileInput(t *testing.T) {
 }
 
 func TestParseCoreStyxFlowHealth(t *testing.T) {
+	t.Parallel()
 	health, err := parseCoreStyxFlowHealth("11:22:33:44:55:66")
 	if err != nil {
 		t.Fatalf("valid health rejected: %v", err)
@@ -178,6 +182,7 @@ func newStyxFakeClient(t *testing.T) (*CoreClient, string) {
 }
 
 func TestStyxFlowEventsRoundTripAndUnknownCommandSentinel(t *testing.T) {
+	t.Parallel()
 	client, socketPath := newStyxFakeClient(t)
 	done := startStyxFakeCore(t, client, socketPath, func(fields []string) (string, string) {
 		if fields[3] != "STYX_FLOW_EVENTS" {
@@ -220,6 +225,7 @@ func TestStyxFlowEventsRoundTripAndUnknownCommandSentinel(t *testing.T) {
 }
 
 func TestStyxCommandErrorsAreNotCapabilityMissing(t *testing.T) {
+	t.Parallel()
 	client, socketPath := newStyxFakeClient(t)
 	done := startStyxFakeCore(t, client, socketPath, func(fields []string) (string, string) {
 		return "ERR", "cgroup 0 is invalid"
@@ -260,6 +266,7 @@ func TestStyxCommandErrorsAreNotCapabilityMissing(t *testing.T) {
 }
 
 func TestStyxClientMethodsValidateBeforeDial(t *testing.T) {
+	t.Parallel()
 	client, _ := newStyxFakeClient(t)
 	cases := map[string]error{
 		"global-mode":              client.StyxGlobal(3, 0),
@@ -286,6 +293,7 @@ func TestStyxClientMethodsValidateBeforeDial(t *testing.T) {
 }
 
 func TestStyxValidArgumentsReachTheAuthenticatedCore(t *testing.T) {
+	t.Parallel()
 	client, socketPath := newStyxFakeClient(t)
 	done := startStyxFakeCore(t, client, socketPath, func(fields []string) (string, string) {
 		if fields[3] != "STYX_ALLOW_ADD" || len(fields) != 12 {
@@ -321,6 +329,7 @@ func TestStyxValidArgumentsReachTheAuthenticatedCore(t *testing.T) {
 }
 
 func TestStyxEpochValidation(t *testing.T) {
+	t.Parallel()
 	client, socketPath := newStyxFakeClient(t)
 	done := startStyxFakeCore(t, client, socketPath, func(fields []string) (string, string) {
 		return "OK", "0123456789ABCDEF"
@@ -345,6 +354,7 @@ func TestStyxEpochValidation(t *testing.T) {
 }
 
 func TestStyxFlowHealthRoundTrip(t *testing.T) {
+	t.Parallel()
 	client, socketPath := newStyxFakeClient(t)
 	done := startStyxFakeCore(t, client, socketPath, func(fields []string) (string, string) {
 		if fields[3] != "STYX_FLOW_HEALTH" {
@@ -366,6 +376,7 @@ func TestStyxFlowHealthRoundTrip(t *testing.T) {
 }
 
 func TestStyxFlowEvents64RecordWireRoundTripExceeds2048Bytes(t *testing.T) {
+	t.Parallel()
 	records := make([]string, maxStyxFlowEventsPerResponse)
 	for i := range records {
 		records[i] = styxValidIPv4Record

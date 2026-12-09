@@ -18,6 +18,7 @@ const (
 )
 
 func TestCoreKernelHookStatusBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	status, err := parseCoreKernelHookStatus(
 		"enabled=1:attached=1:io_uring=1:module_trace=1:kprobes=3:lsm_extra=2:events=12:drops=3:loads=4:ring_creates=5")
 	if err != nil {
@@ -56,6 +57,7 @@ func TestCoreKernelHookStatusBoundedAndStrict(t *testing.T) {
 }
 
 func TestCoreKernelHookEpochValidation(t *testing.T) {
+	t.Parallel()
 	epoch, err := parseKernelHookEpoch("0123456789abcdef")
 	if err != nil || epoch != "0123456789abcdef" {
 		t.Fatalf("valid kernel-hook epoch rejected: %q %v", epoch, err)
@@ -71,6 +73,7 @@ func TestCoreKernelHookEpochValidation(t *testing.T) {
 }
 
 func TestCoreKernelHookEventsBoundedAndStrict(t *testing.T) {
+	t.Parallel()
 	batch := "2|" + kernelHookValidCreate + "," + kernelHookValidModule + "," + kernelHookValidLsm
 	events, dropped, err := parseCoreKernelHookEvents(batch)
 	if err != nil {
@@ -132,6 +135,7 @@ func TestCoreKernelHookEventsBoundedAndStrict(t *testing.T) {
 }
 
 func TestCoreKernelHookKindAndFamilyContract(t *testing.T) {
+	t.Parallel()
 	contract := map[uint8]string{
 		KernelHookKindIoUringCreate:        "io_uring_create",
 		KernelHookKindIoUringRegister:      "io_uring_register",

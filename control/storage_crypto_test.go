@@ -21,6 +21,7 @@ func testSecret(t *testing.T, dir, name string) string {
 }
 
 func TestStorageCipherAADBindingAndTamperDetection(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	key := testSecret(t, dir, "storage.key")
 	cipher, err := NewStorageCipher(key, "node-a")
@@ -82,6 +83,7 @@ func authenticatedHistoryMAC(t *testing.T, store *SettingsStore) string {
 // authenticated checkpoint, watermark or policy floor with plaintext JSON, and the reader would
 // treat it as legacy rather than as a forgery.
 func TestStorageCipherRefusesPlaintextWhenAMasterKeyIsConfigured(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	key := testSecret(t, dir, "storage.key")
 	cipher, err := NewStorageCipher(key, "node-a")
@@ -113,6 +115,7 @@ func TestStorageCipherRefusesPlaintextWhenAMasterKeyIsConfigured(t *testing.T) {
 }
 
 func TestProductionStoresDoNotPersistOperationalPlaintext(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	storageKey := testSecret(t, dir, "storage.key")
 	runtimeKey := testSecret(t, dir, "runtime.key")
@@ -178,6 +181,7 @@ func TestProductionStoresDoNotPersistOperationalPlaintext(t *testing.T) {
 }
 
 func TestLegacyRuntimeSettingsMigrateAtomicallyToEncryptedStorage(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	runtimeKey := testSecret(t, dir, "runtime.key")
 	storageKey := testSecret(t, dir, "storage.key")

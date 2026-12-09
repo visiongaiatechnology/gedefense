@@ -14,6 +14,7 @@ import (
 )
 
 func TestStartupStatusViewIsBounded(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 10, 25, 16, 0, 0, 0, time.UTC)
 	modules := make([]StartupModuleReport, 0, startupStatusMaxModules+10)
 	for index := 0; index < startupStatusMaxModules+10; index++ {
@@ -49,6 +50,7 @@ func TestStartupStatusViewIsBounded(t *testing.T) {
 }
 
 func TestStartupStatusStorePublishesFirstReport(t *testing.T) {
+	t.Parallel()
 	startupReportStore.mu.Lock()
 	startupReportStore.report = StartupReport{}
 	startupReportStore.updated = time.Time{}

@@ -42,20 +42,20 @@
 //! kill gate and nothing here denies or kills.
 
 mod attach;
-mod scan;
-mod procfs;
-mod modtrace;
-mod libraries;
 mod bpf_ids;
+mod libraries;
+mod modtrace;
 mod netlink;
+mod procfs;
+mod scan;
 mod sockets;
 mod wire;
 
-use self::scan::*;
-use self::procfs::*;
-use self::libraries::*;
 use self::bpf_ids::*;
+use self::libraries::*;
 use self::netlink::*;
+use self::procfs::*;
+use self::scan::*;
 use self::sockets::*;
 use self::wire::*;
 use aya::{
@@ -64,33 +64,32 @@ use aya::{
     Btf, Ebpf,
 };
 use gedefense_common::{
-    cross_view_state_word, decode_cross_view_event, CrossViewEvent,
-    CROSS_VIEW_ACTION_AUDIT, CROSS_VIEW_ACTION_OBSERVE, CROSS_VIEW_DETAIL_ID_GAP,
-    CROSS_VIEW_DETAIL_LIB_DELETED, CROSS_VIEW_DETAIL_LIB_FOREIGN, CROSS_VIEW_DETAIL_LISTING_MISS,
+    cross_view_state_word, decode_cross_view_event, CrossViewEvent, CROSS_VIEW_ACTION_AUDIT,
+    CROSS_VIEW_ACTION_OBSERVE, CROSS_VIEW_DETAIL_ID_GAP, CROSS_VIEW_DETAIL_LIB_DELETED,
+    CROSS_VIEW_DETAIL_LIB_FOREIGN, CROSS_VIEW_DETAIL_LISTING_MISS,
     CROSS_VIEW_DETAIL_NAME_HEURISTIC, CROSS_VIEW_DETAIL_NETLINK_ONLY,
-    CROSS_VIEW_DETAIL_PIN_DANGLING, CROSS_VIEW_DETAIL_PIN_MISSING,
-    CROSS_VIEW_DETAIL_PIN_REPLACED, CROSS_VIEW_DETAIL_PIN_UNEXPECTED,
-    CROSS_VIEW_DETAIL_PROC_ONLY, CROSS_VIEW_DETAIL_STAT_FAILED, CROSS_VIEW_DETAIL_SYSFS_ONLY,
-    CROSS_VIEW_DETAIL_TAP_FILTER, CROSS_VIEW_DETAIL_TAP_SUSPICIOUS_PATH,
-    CROSS_VIEW_DOMAIN_EBPF_ID_GAP, CROSS_VIEW_DOMAIN_LIBRARY_VIEW,
-    CROSS_VIEW_DOMAIN_MAP_NAME_VIEW, CROSS_VIEW_DOMAIN_MODULE_TRACE_VIEW,
-    CROSS_VIEW_DOMAIN_NETLINK_FILTER, CROSS_VIEW_DOMAIN_PIN_VIEW,
-    CROSS_VIEW_DOMAIN_PROCESS_VIEW, CROSS_VIEW_DOMAIN_SOCKET_VIEW,
-    CROSS_VIEW_EVENT_SCAN_MIN_GAP_MS, CROSS_VIEW_EVIDENCE_TTL_MS,
-    CROSS_VIEW_FNV64_OFFSET, CROSS_VIEW_FNV64_PRIME, CROSS_VIEW_KIND_FTRACE_HOOK,
-    CROSS_VIEW_KIND_HIDDEN_LINK, CROSS_VIEW_KIND_HIDDEN_MAP, CROSS_VIEW_KIND_HIDDEN_PROCESS,
-    CROSS_VIEW_KIND_HIDDEN_PROG, CROSS_VIEW_KIND_HIDDEN_SOCKET, CROSS_VIEW_KIND_LIBRARY_MISMATCH,
-    CROSS_VIEW_KIND_LINK_TAMPER, CROSS_VIEW_KIND_LKM_HIDDEN, CROSS_VIEW_KIND_PIN_MISMATCH,
-    CROSS_VIEW_KIND_PORTLESS_RAW_TAP, CROSS_VIEW_KIND_RAW_TAP_FILTER,
-    CROSS_VIEW_MAX_BPF_OBJECTS, CROSS_VIEW_MAX_BPF_PROBES, CROSS_VIEW_MAX_DRAIN_PAYLOAD_BYTES,
-    CROSS_VIEW_MAX_EVENTS_PER_DRAIN, CROSS_VIEW_MAX_EVIDENCE_PIDS, CROSS_VIEW_MAX_PIDS,
-    CROSS_VIEW_MAX_PINS, CROSS_VIEW_MAX_PKGDB_ENTRIES, CROSS_VIEW_MAX_PKGDB_FILES,
-    CROSS_VIEW_MAX_QUEUED_EVENTS, CROSS_VIEW_MAX_REPORT_BYTES, CROSS_VIEW_PKGDB_ARCH,
-    CROSS_VIEW_PKGDB_DEBIAN, CROSS_VIEW_PKGDB_DEGRADED, CROSS_VIEW_PKGDB_UNSUPPORTED,
-    CROSS_VIEW_REPORT_BOUNDS_DEGRADED, CROSS_VIEW_REPORT_BOUNDS_OK, CROSS_VIEW_SCAN_BUDGET_MS,
-    CROSS_VIEW_SCAN_INTERVAL_MS, CROSS_VIEW_SEVERITY_CRITICAL, CROSS_VIEW_SEVERITY_HIGH,
-    CROSS_VIEW_SEVERITY_MEDIUM, CROSS_VIEW_STATE_KPROBE_BIT,
-    CROSS_VIEW_STATE_LSM_CREATE_BIT, CROSS_VIEW_STATE_LSM_SETSOCKOPT_BIT,
+    CROSS_VIEW_DETAIL_PIN_DANGLING, CROSS_VIEW_DETAIL_PIN_MISSING, CROSS_VIEW_DETAIL_PIN_REPLACED,
+    CROSS_VIEW_DETAIL_PIN_UNEXPECTED, CROSS_VIEW_DETAIL_PROC_ONLY, CROSS_VIEW_DETAIL_STAT_FAILED,
+    CROSS_VIEW_DETAIL_SYSFS_ONLY, CROSS_VIEW_DETAIL_TAP_FILTER,
+    CROSS_VIEW_DETAIL_TAP_SUSPICIOUS_PATH, CROSS_VIEW_DOMAIN_EBPF_ID_GAP,
+    CROSS_VIEW_DOMAIN_LIBRARY_VIEW, CROSS_VIEW_DOMAIN_MAP_NAME_VIEW,
+    CROSS_VIEW_DOMAIN_MODULE_TRACE_VIEW, CROSS_VIEW_DOMAIN_NETLINK_FILTER,
+    CROSS_VIEW_DOMAIN_PIN_VIEW, CROSS_VIEW_DOMAIN_PROCESS_VIEW, CROSS_VIEW_DOMAIN_SOCKET_VIEW,
+    CROSS_VIEW_EVENT_SCAN_MIN_GAP_MS, CROSS_VIEW_EVIDENCE_TTL_MS, CROSS_VIEW_FNV64_OFFSET,
+    CROSS_VIEW_FNV64_PRIME, CROSS_VIEW_KIND_FTRACE_HOOK, CROSS_VIEW_KIND_HIDDEN_LINK,
+    CROSS_VIEW_KIND_HIDDEN_MAP, CROSS_VIEW_KIND_HIDDEN_PROCESS, CROSS_VIEW_KIND_HIDDEN_PROG,
+    CROSS_VIEW_KIND_HIDDEN_SOCKET, CROSS_VIEW_KIND_LIBRARY_MISMATCH, CROSS_VIEW_KIND_LINK_TAMPER,
+    CROSS_VIEW_KIND_LKM_HIDDEN, CROSS_VIEW_KIND_PIN_MISMATCH, CROSS_VIEW_KIND_PORTLESS_RAW_TAP,
+    CROSS_VIEW_KIND_RAW_TAP_FILTER, CROSS_VIEW_MAX_BPF_OBJECTS, CROSS_VIEW_MAX_BPF_PROBES,
+    CROSS_VIEW_MAX_DRAIN_PAYLOAD_BYTES, CROSS_VIEW_MAX_EVENTS_PER_DRAIN,
+    CROSS_VIEW_MAX_EVIDENCE_PIDS, CROSS_VIEW_MAX_PIDS, CROSS_VIEW_MAX_PINS,
+    CROSS_VIEW_MAX_PKGDB_ENTRIES, CROSS_VIEW_MAX_PKGDB_FILES, CROSS_VIEW_MAX_QUEUED_EVENTS,
+    CROSS_VIEW_MAX_REPORT_BYTES, CROSS_VIEW_PKGDB_ARCH, CROSS_VIEW_PKGDB_DEBIAN,
+    CROSS_VIEW_PKGDB_DEGRADED, CROSS_VIEW_PKGDB_UNSUPPORTED, CROSS_VIEW_REPORT_BOUNDS_DEGRADED,
+    CROSS_VIEW_REPORT_BOUNDS_OK, CROSS_VIEW_SCAN_BUDGET_MS, CROSS_VIEW_SCAN_INTERVAL_MS,
+    CROSS_VIEW_SEVERITY_CRITICAL, CROSS_VIEW_SEVERITY_HIGH, CROSS_VIEW_SEVERITY_MEDIUM,
+    CROSS_VIEW_STATE_KPROBE_BIT, CROSS_VIEW_STATE_LSM_CREATE_BIT,
+    CROSS_VIEW_STATE_LSM_SETSOCKOPT_BIT,
 };
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -249,7 +248,6 @@ enum PkgDbState {
     Unsupported,
 }
 
-
 impl CrossViewCore {
     /// `CROSS_VIEW_REPORT`: force one scan and return the compact bounded report.
     pub(crate) fn report(&mut self) -> Result<String, BoxError> {
@@ -318,7 +316,9 @@ impl CrossViewCore {
                 self.queue.push_front(event);
                 break;
             }
-            payload = payload.saturating_add(separator).saturating_add(record.len());
+            payload = payload
+                .saturating_add(separator)
+                .saturating_add(record.len());
             records.push(record);
         }
 
@@ -340,20 +340,24 @@ impl CrossViewCore {
         }
         Ok(format!("{dropped}|{}", records.join(",")))
     }
-
 }
 
-
-
-
-
 /// One program/map/link class enumeration result.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct ClassScan {
     visible: Vec<u32>,
     gaps: Vec<u32>,
     name_hits: Vec<(u32, u8, u8)>,
     truncated: bool,
+    /// Number of per-object `GET_FD_BY_ID` probes that returned EPERM/EACCES.
+    /// A single foreign object that the caller may not open must not discard the
+    /// whole class enumeration; it makes that class incomplete instead.
+    probes_denied: u32,
+    /// True only when the iterator and every per-object probe completed without
+    /// truncation or permission loss. Link-tamper comparison requires a
+    /// complete program view; otherwise an empty/partial set would turn the
+    /// platform's own links into critical false alarms.
+    complete: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -362,10 +366,6 @@ enum ViewError {
     Unsupported,
     Failed,
 }
-
-
-
-
 
 #[cfg(test)]
 mod tests;

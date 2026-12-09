@@ -17,13 +17,22 @@ import (
 
 func appendEvidenceRecords(t *testing.T, ledger *EvidenceLedger, count int) {
 	t.Helper()
-	for i := 0; i < count; i++ {
-		if _, err := ledger.Append(EvidenceRecord{
-			Time:     time.Date(2026, 10, 9, 12, 0, 0, i, time.UTC),
-			Severity: "high", Kind: "test.verification", Source: "test",
-			Message: "verification fixture record",
-		}); err != nil {
-			t.Fatalf("append %d of %d: %v", i+1, count, err)
+	const batchSize = 512
+	for offset := 0; offset < count; offset += batchSize {
+		end := offset + batchSize
+		if end > count {
+			end = count
+		}
+		batch := make([]EvidenceRecord, 0, end-offset)
+		for i := offset; i < end; i++ {
+			batch = append(batch, EvidenceRecord{
+				Time:     time.Date(2026, 10, 9, 12, 0, 0, i, time.UTC),
+				Severity: "high", Kind: "test.verification", Source: "test",
+				Message: "verification fixture record",
+			})
+		}
+		if _, err := ledger.AppendBatch(batch); err != nil {
+			t.Fatalf("append batch %d..%d of %d: %v", offset+1, end, count, err)
 		}
 	}
 }
@@ -54,6 +63,12 @@ func reloadEvidence(t *testing.T, path string, maxBytes int64) (*EvidenceLedger,
 	return NewEvidenceLedger(path, filepath.Join(dir, "evidence.ed25519"), filepath.Join(dir, "storage.key"), "test-node", maxBytes)
 }
 
+func reloadEvidenceWithTailLimit(t *testing.T, path string, maxBytes int64, tailLimit int) (*EvidenceLedger, error) {
+	t.Helper()
+	dir := filepath.Dir(path)
+	return newEvidenceLedgerWithTailLimit(path, filepath.Join(dir, "evidence.ed25519"), filepath.Join(dir, "storage.key"), "test-node", maxBytes, tailLimit)
+}
+
 // expectRejectedAtStartup asserts that a construction refuses the ledger, either by failing
 // outright or by recording an integrity error the way the running service does.
 func expectRejectedAtStartup(t *testing.T, path string, maxBytes int64) {
@@ -81,7 +96,9 @@ func damageRecord(t *testing.T, lines []string, index int) []string {
 // TestTheBoundedStartupCheckCoversTheSealedTail pins what the bounded check does detect. It is
 // the part of the chain whose integrity decides whether the platform may start at all.
 func TestTheBoundedStartupCheckCoversTheSealedTail(t *testing.T) {
+	t.Parallel()
 	t.Run("truncated tail", func(t *testing.T) {
+		t.Parallel()
 		ledger, path := evidenceFixture(t)
 		appendEvidenceRecords(t, ledger, 4)
 		lines := evidenceLines(t, path)
@@ -89,6 +106,7 @@ func TestTheBoundedStartupCheckCoversTheSealedTail(t *testing.T) {
 		expectRejectedAtStartup(t, path, 4<<20)
 	})
 	t.Run("damaged tail record", func(t *testing.T) {
+		t.Parallel()
 		ledger, path := evidenceFixture(t)
 		appendEvidenceRecords(t, ledger, 4)
 		lines := evidenceLines(t, path)
@@ -96,6 +114,7 @@ func TestTheBoundedStartupCheckCoversTheSealedTail(t *testing.T) {
 		expectRejectedAtStartup(t, path, 4<<20)
 	})
 	t.Run("one foreign record behind the checkpoint is removed", func(t *testing.T) {
+		t.Parallel()
 		ledger, path := evidenceFixture(t)
 		appendEvidenceRecords(t, ledger, 4)
 		lines := evidenceLines(t, path)
@@ -115,6 +134,7 @@ func TestTheBoundedStartupCheckCoversTheSealedTail(t *testing.T) {
 		}
 	})
 	t.Run("several records behind the checkpoint are refused", func(t *testing.T) {
+		t.Parallel()
 		ledger, path := evidenceFixture(t)
 		appendEvidenceRecords(t, ledger, 4)
 		lines := evidenceLines(t, path)
@@ -122,6 +142,7 @@ func TestTheBoundedStartupCheckCoversTheSealedTail(t *testing.T) {
 		expectRejectedAtStartup(t, path, 4<<20)
 	})
 	t.Run("replaced checkpoint", func(t *testing.T) {
+		t.Parallel()
 		ledger, path := evidenceFixture(t)
 		appendEvidenceRecords(t, ledger, 4)
 		if err := os.WriteFile(path+".head", []byte("{\"version\":1,\"sequence\":4,\"head_hash\":\"00\"}\n"), 0o600); err != nil {
@@ -138,8 +159,10 @@ func TestTheBoundedStartupCheckCoversTheSealedTail(t *testing.T) {
 // is the detection of damage *outside* the sealed window - and only the timing of it, because
 // the full and the incremental passes still refuse that ledger.
 func TestTheStartupCheckIsBoundedAndDetectionIsDeferred(t *testing.T) {
+	t.Parallel()
+	const testTailLimit = 32
 	ledger, path := evidenceFixture(t)
-	total := evidenceRecentLimit + 64
+	total := testTailLimit + 16
 	appendEvidenceRecords(t, ledger, total)
 
 	lines := evidenceLines(t, path)
@@ -148,7 +171,7 @@ func TestTheStartupCheckIsBoundedAndDetectionIsDeferred(t *testing.T) {
 	}
 	writeEvidenceLines(t, path, damageRecord(t, lines, 0))
 
-	reloaded, err := reloadEvidence(t, path, 16<<20)
+	reloaded, err := reloadEvidenceWithTailLimit(t, path, 16<<20, testTailLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,13 +191,15 @@ func TestTheStartupCheckIsBoundedAndDetectionIsDeferred(t *testing.T) {
 // full walk on the timer: every record is verified exactly once, in order, a chunk at a time,
 // and the status says how far it has got.
 func TestTheIncrementalPassCoversTheHistoryInBoundedChunks(t *testing.T) {
+	t.Parallel()
+	const testTailLimit = 32
 	ledger, path := evidenceFixture(t)
-	total := evidenceRecentLimit + 64
+	total := testTailLimit + 16
 	appendEvidenceRecords(t, ledger, total)
 
 	// The fixture has more records than the sealed window covers, so the startup check reports
 	// the bounded scope and leaves the history to the incremental passes.
-	reloaded, err := reloadEvidence(t, path, 16<<20)
+	reloaded, err := reloadEvidenceWithTailLimit(t, path, 16<<20, testTailLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,14 +244,16 @@ func TestTheIncrementalPassCoversTheHistoryInBoundedChunks(t *testing.T) {
 // TestTheIncrementalPassDetectsDamageInTheHistory is the other half of the trade-off: the
 // records the startup window did not read are still verified, and damage in them is refused.
 func TestTheIncrementalPassDetectsDamageInTheHistory(t *testing.T) {
+	t.Parallel()
+	const testTailLimit = 32
 	ledger, path := evidenceFixture(t)
-	total := evidenceRecentLimit + 64
+	total := testTailLimit + 16
 	appendEvidenceRecords(t, ledger, total)
 
 	lines := evidenceLines(t, path)
 	writeEvidenceLines(t, path, damageRecord(t, lines, 0))
 
-	reloaded, err := reloadEvidence(t, path, 16<<20)
+	reloaded, err := reloadEvidenceWithTailLimit(t, path, 16<<20, testTailLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,6 +277,7 @@ func TestTheIncrementalPassDetectsDamageInTheHistory(t *testing.T) {
 // because the next record links to the sealed head and not to the orphan. A well-formed orphan
 // is therefore verified and sealed, and an orphan that does not verify is removed.
 func TestAnInterruptedAppendIsRecovered(t *testing.T) {
+	t.Parallel()
 	crashState := func(t *testing.T) (string, string) {
 		t.Helper()
 		ledger, path := evidenceFixture(t)
@@ -268,6 +296,7 @@ func TestAnInterruptedAppendIsRecovered(t *testing.T) {
 	}
 
 	t.Run("a well-formed orphan is sealed", func(t *testing.T) {
+		t.Parallel()
 		path, _ := crashState(t)
 		recovered, err := reloadEvidence(t, path, 4<<20)
 		if err != nil {
@@ -287,6 +316,7 @@ func TestAnInterruptedAppendIsRecovered(t *testing.T) {
 	})
 
 	t.Run("a damaged orphan is removed", func(t *testing.T) {
+		t.Parallel()
 		path, _ := crashState(t)
 		lines := evidenceLines(t, path)
 		writeEvidenceLines(t, path, damageRecord(t, lines, len(lines)-1))
@@ -306,6 +336,7 @@ func TestAnInterruptedAppendIsRecovered(t *testing.T) {
 	})
 
 	t.Run("the chain keeps working after the repair", func(t *testing.T) {
+		t.Parallel()
 		path, _ := crashState(t)
 		recovered, err := reloadEvidence(t, path, 4<<20)
 		if err != nil {
@@ -327,8 +358,10 @@ func TestAnInterruptedAppendIsRecovered(t *testing.T) {
 // The watermark is written through the node storage cipher, so a forgery is not readable as a
 // watermark at all, and the pass falls back to verifying from the beginning of the chain.
 func TestAForgedWatermarkCannotSkipVerification(t *testing.T) {
+	t.Parallel()
+	const testTailLimit = 32
 	ledger, path := evidenceFixture(t)
-	total := evidenceRecentLimit + 64
+	total := testTailLimit + 16
 	appendEvidenceRecords(t, ledger, total)
 
 	lines := evidenceLines(t, path)
@@ -339,7 +372,7 @@ func TestAForgedWatermarkCannotSkipVerification(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reloaded, err := reloadEvidence(t, path, 16<<20)
+	reloaded, err := reloadEvidenceWithTailLimit(t, path, 16<<20, testTailLimit)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,6 +40,7 @@ func (s *stubPacketSource) Close() error {
 }
 
 func TestCaptureHelperRefusesSymlinkSocketPath(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "victim")
 	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
@@ -59,8 +60,17 @@ func TestCaptureHelperRefusesSymlinkSocketPath(t *testing.T) {
 }
 
 func TestCaptureHelperStreamsPacketsAndProcExitsAndEnforcesBounds(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "capture.sock")
+	if len(sock) >= 100 {
+		shortDir, mkErr := os.MkdirTemp("", "ch-")
+		if mkErr != nil {
+			t.Fatal(mkErr)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(shortDir) })
+		sock = filepath.Join(shortDir, "c.sock")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -89,7 +99,13 @@ func TestCaptureHelperStreamsPacketsAndProcExitsAndEnforcesBounds(t *testing.T) 
 			func() { close(ready) },
 		)
 	}()
-	<-ready
+	select {
+	case <-ready:
+	case err := <-srvDone:
+		t.Fatalf("serveCaptureHelper exited before ready: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for capture helper ready")
+	}
 
 	info, err := os.Stat(sock)
 	if err != nil {
@@ -171,8 +187,17 @@ func TestCaptureHelperStreamsPacketsAndProcExitsAndEnforcesBounds(t *testing.T) 
 }
 
 func TestCaptureHelperRecoversAfterReadTimeout(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	sock := filepath.Join(dir, "capture.sock")
+	if len(sock) >= 100 {
+		shortDir, mkErr := os.MkdirTemp("", "ch-")
+		if mkErr != nil {
+			t.Fatal(mkErr)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(shortDir) })
+		sock = filepath.Join(shortDir, "c.sock")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -187,7 +212,13 @@ func TestCaptureHelperRecoversAfterReadTimeout(t *testing.T) {
 	go func() {
 		srvDone <- serveCaptureHelper(ctx, sock, openFn, procFn, func() { close(ready) })
 	}()
-	<-ready
+	select {
+	case <-ready:
+	case err := <-srvDone:
+		t.Fatalf("serveCaptureHelper exited before ready: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for capture helper ready")
+	}
 
 	client, err := openCaptureHelperStream(ctx, sock, flowguard.CaptureConfig{Ports: []uint16{443}, MaxPayloadBytes: 1536})
 	if err != nil {

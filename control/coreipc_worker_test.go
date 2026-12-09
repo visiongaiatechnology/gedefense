@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseWorkerCrashSampleAcceptsTheKernelWire(t *testing.T) {
+	t.Parallel()
 	sample, err := parseWorkerCrashSample("1482:33:33:99123:11:139:7068702d66706d")
 	if err != nil {
 		t.Fatalf("parse valid crash record: %v", err)
@@ -19,6 +20,7 @@ func TestParseWorkerCrashSampleAcceptsTheKernelWire(t *testing.T) {
 }
 
 func TestParseWorkerCrashSampleRejectsMalformedRecords(t *testing.T) {
+	t.Parallel()
 	for _, malicious := range []string{
 		"",
 		"1482:33:33:99123:11:139",
@@ -37,6 +39,7 @@ func TestParseWorkerCrashSampleRejectsMalformedRecords(t *testing.T) {
 }
 
 func TestParseWorkerGuardCoreStatusRoundTrip(t *testing.T) {
+	t.Parallel()
 	status, err := parseWorkerGuardCoreStatus("enabled=1 attached=1 comms=4 uids=2 emitted=17 dropped=0")
 	if err != nil {
 		t.Fatalf("parse status: %v", err)
@@ -48,6 +51,7 @@ func TestParseWorkerGuardCoreStatusRoundTrip(t *testing.T) {
 }
 
 func TestParseWorkerGuardCoreStatusRejectsUnknownOrIncompleteFields(t *testing.T) {
+	t.Parallel()
 	for _, malicious := range []string{
 		"",
 		"enabled=1 attached=1 comms=0 uids=0 emitted=0",
@@ -65,6 +69,7 @@ func TestParseWorkerGuardCoreStatusRejectsUnknownOrIncompleteFields(t *testing.T
 }
 
 func TestWorkerGuardRegistryValidatesBeforeTransport(t *testing.T) {
+	t.Parallel()
 	client := &CoreClient{}
 	if err := client.WorkerGuardCommAdd(""); err == nil {
 		t.Fatal("accepted empty comm")

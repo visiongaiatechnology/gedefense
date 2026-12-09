@@ -13,6 +13,7 @@ import (
 )
 
 func TestFeedManagerPartitioningAndActionIsolation(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	fm := NewFeedManager(FeedConfig{MaxEntries: 1000}, tempDir)
 
@@ -69,6 +70,7 @@ func TestFeedManagerPartitioningAndActionIsolation(t *testing.T) {
 }
 
 func TestLastKnownGoodGenerationRetention(t *testing.T) {
+	t.Parallel()
 	// Invariant 2: Each feed maintains a last-known-good generation. Failed, empty, malformed,
 	// truncated or implausible downloads must never replace the current active generation.
 	state := &FeedGenerationState{
@@ -99,6 +101,7 @@ func TestLastKnownGoodGenerationRetention(t *testing.T) {
 }
 
 func TestLiveSyncLockOwnerAndCrashRecovery(t *testing.T) {
+	t.Parallel()
 	// Invariant 6: The sync lock remains owned until the sync completes; its TTL is
 	// crash recovery, not permission to steal from a live owner.
 	var lock ThreatIntelLock
@@ -167,6 +170,7 @@ func TestLiveSyncLockOwnerAndCrashRecovery(t *testing.T) {
 }
 
 func TestApplyToKernelAdditionsBeforeDeletionsAndRollback(t *testing.T) {
+	t.Parallel()
 	// Invariant 5: Kernel diff updates must apply additions before deletions and must never
 	// publish a new userspace generation until the corresponding kernel update succeeded.
 	dir := t.TempDir()
@@ -266,6 +270,7 @@ func TestApplyToKernelAdditionsBeforeDeletionsAndRollback(t *testing.T) {
 }
 
 func TestFeedManagerSyncSemanticsStrictness(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	fm := NewFeedManager(FeedConfig{MaxEntries: 1000}, tempDir)
 
@@ -344,6 +349,7 @@ func TestFeedManagerSyncSemanticsStrictness(t *testing.T) {
 }
 
 func TestThreatIntelV3PersistsPartialAndKernelCommitTruth(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	fm := NewFeedManager(FeedConfig{MaxEntries: 1000}, dir)
 	partial := time.Date(2026, 10, 6, 20, 1, 2, 0, time.UTC)
@@ -384,6 +390,7 @@ func TestThreatIntelV3PersistsPartialAndKernelCommitTruth(t *testing.T) {
 }
 
 func TestApplyToKernelDeletionFailureRollsBackAndDoesNotPublishGeneration(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "core.key")
 	socketPath := filepath.Join(dir, "core.sock")

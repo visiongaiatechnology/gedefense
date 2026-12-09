@@ -11,6 +11,7 @@ import (
 )
 
 func TestReleaseReadinessEndpoint(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	token := "0123456789abcdef0123456789abcdef"
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, token)
@@ -88,6 +89,7 @@ func TestReleaseReadinessEndpoint(t *testing.T) {
 }
 
 func TestL7FindingsEndpoint(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	token := "0123456789abcdef0123456789abcdef"
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, token)
@@ -182,6 +184,7 @@ func TestL7FindingsEndpoint(t *testing.T) {
 }
 
 func TestL7FindingsEndpointReturnsNewestFirstAcrossCap(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	token := "0123456789abcdef0123456789abcdef"
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, token)

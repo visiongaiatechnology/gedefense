@@ -17,6 +17,7 @@ import (
 )
 
 func TestParserCellsExportImportIsDurableAndDownloadable(t *testing.T) {
+	t.Parallel()
 	// The production unit runs with UMask=0077: the import must still materialise an
 	// exact 0640 file, otherwise the download path (which re-checks the mode) and
 	// the helper-side export contract break.
@@ -66,6 +67,7 @@ func TestParserCellsExportImportIsDurableAndDownloadable(t *testing.T) {
 }
 
 func TestParserCellsExportImportWriteFailureNeverClaimsStored(t *testing.T) {
+	t.Parallel()
 	readOnly := filepath.Join(t.TempDir(), "imports-readonly")
 	if err := os.Mkdir(readOnly, 0o500); err != nil {
 		t.Fatal(err)
@@ -99,6 +101,7 @@ func TestParserCellsExportImportWriteFailureNeverClaimsStored(t *testing.T) {
 }
 
 func TestParserCellsManagerAdoptedCellReassertsHostLayers(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	fixture.enableStyx(t)
 	core := &parserCellFakeCore{}
@@ -135,6 +138,7 @@ func TestParserCellsManagerAdoptedCellReassertsHostLayers(t *testing.T) {
 }
 
 func TestParserCellsManagerAdoptedCellWithoutRequiredLayersIsDegraded(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	fixture.updateCells(t, func(cells *ParserCellsFabricSettings) { cells.RequireHostLayers = true })
 	core := &parserCellFakeCore{}

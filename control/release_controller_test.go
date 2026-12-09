@@ -115,6 +115,7 @@ func tamperedPolicyStartupFixture(t *testing.T) (Config, *State, *PolicyStore, *
 // the last-known-good copy must be byte-identical, a forensic copy must exist, and the
 // blocker must be reported instead of the degradation silently "repairing" the file.
 func TestStartupWithTamperedPolicyIsQuarantinedAndNotResigned(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release, core, tampered := tamperedPolicyStartupFixture(t)
 
 	artifacts := []string{cfg.Policy.StateFile, cfg.Policy.StateFile + ".floor", cfg.Policy.StateFile + ".lastgood"}
@@ -236,6 +237,7 @@ func TestStartupWithTamperedPolicyIsQuarantinedAndNotResigned(t *testing.T) {
 // not enough that the startup path does not write - every automatic persist has to refuse while
 // the quarantine is active.
 func TestQuarantinedPolicyIsNotReSignedByAutomaticPaths(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release, core, _ := tamperedPolicyStartupFixture(t)
 	if err := release.InitializeStartup("", false); err != nil {
 		t.Fatalf("startup quarantine failed: %v", err)
@@ -296,6 +298,7 @@ func TestQuarantinedPolicyIsNotReSignedByAutomaticPaths(t *testing.T) {
 // is explicit: only a typed operator transition may re-establish a signed policy, and the
 // forensic evidence survives it.
 func TestOperatorRecoveryClearsPolicyQuarantineExplicitly(t *testing.T) {
+	t.Parallel()
 	cfg, _, policy, release, _, _ := tamperedPolicyStartupFixture(t)
 	if err := release.InitializeStartup("", false); err != nil {
 		t.Fatalf("startup quarantine failed: %v", err)
@@ -342,6 +345,7 @@ func TestOperatorRecoveryClearsPolicyQuarantineExplicitly(t *testing.T) {
 // worked even when no emergency-stop marker was active at all. It has to refuse and leave the
 // marker, the document, the kernel blocklist and the modes exactly where they were.
 func TestEmergencyStopClearDoesNotBypassPolicyQuarantine(t *testing.T) {
+	t.Parallel()
 	t.Run("quarantine without an active emergency stop", func(t *testing.T) {
 		cfg, state, policy, release, core, _ := tamperedPolicyStartupFixture(t)
 		if err := release.InitializeStartup("", false); err != nil {
@@ -462,6 +466,7 @@ func TestEmergencyStopClearDoesNotBypassPolicyQuarantine(t *testing.T) {
 // from a blind spot. The control case proves the same blocker does trigger the switch when
 // AutoDegrade is enabled, so the test cannot pass for the wrong reason.
 func TestEvaluateReportsBlockersWhenAutoDegradeIsDisabled(t *testing.T) {
+	t.Parallel()
 	armEnforceFixture := func(t *testing.T, autoDegrade bool) (Config, *State, *ReleaseController, *releaseCoreStub) {
 		t.Helper()
 		cfg, state, _, release, core := betaReleaseFixtureWithCore(t)

@@ -15,6 +15,7 @@ import (
 )
 
 func TestTitanAcceptRebaselinedPathsClosesOnlyVerifiedFindings(t *testing.T) {
+	t.Parallel()
 	var target string
 	rig := newTitanTestRig(t, func(rig *titanTestRig) {
 		target = filepath.Join(rig.root, "gedefense-control")
@@ -68,6 +69,7 @@ func TestTitanAcceptRebaselinedPathsClosesOnlyVerifiedFindings(t *testing.T) {
 }
 
 func TestTitanAcceptRebaselinedPathsRefusesUnverifiedContent(t *testing.T) {
+	t.Parallel()
 	var target string
 	rig := newTitanTestRig(t, func(rig *titanTestRig) {
 		target = filepath.Join(rig.root, "gedefense-core")
@@ -98,6 +100,7 @@ func TestTitanAcceptRebaselinedPathsRefusesUnverifiedContent(t *testing.T) {
 }
 
 func TestTitanAcceptRebaselinedPathsNeverClosesCompromised(t *testing.T) {
+	t.Parallel()
 	var target string
 	rig := newTitanTestRig(t, func(rig *titanTestRig) {
 		target = filepath.Join(rig.root, "critical.conf")

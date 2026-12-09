@@ -95,6 +95,7 @@ func snippetTargets(plan IntegrationPlan) []string {
 // real site needs: an events block, an http block and a server that listens on a
 // high port. Everything the product generates is included verbatim.
 func TestGeneratedNginxConfigurationParses(t *testing.T) {
+	t.Parallel()
 	binary := nginxBinary(t)
 	plan := planFor(t, "gedefense.test", 8443)
 	snippet := snippetFor(t, plan, "nginx")
@@ -155,6 +156,7 @@ func TestGeneratedNginxConfigurationParses(t *testing.T) {
 // matters. A configuration can parse and still bypass the engine entirely, which would
 // leave the operator believing they are protected while nothing is inspected.
 func TestGeneratedNginxConfigurationKeepsTrafficOnTheInspectionPath(t *testing.T) {
+	t.Parallel()
 	plan := planFor(t, "gedefense.test", 8443)
 	snippet := snippetFor(t, plan, "nginx")
 	body := snippet.Body
@@ -202,6 +204,7 @@ func TestGeneratedNginxConfigurationKeepsTrafficOnTheInspectionPath(t *testing.T
 // produce a body. They cannot be parsed here without installing both, and claiming a
 // parse check that did not run would be worse than saying so.
 func TestGeneratedApacheAndCaddyArtefactsArePresent(t *testing.T) {
+	t.Parallel()
 	plan := planFor(t, "gedefense.test", 8443)
 	for _, target := range []string{"apache", "caddy"} {
 		snippet := snippetFor(t, plan, target)

@@ -73,12 +73,14 @@ impl KernelCore {
         let emitted = Self::per_cpu_counter_sum(&self.ingress_events_emitted)?;
         let ring_drops = Self::per_cpu_counter_sum(&self.ingress_ring_drops)?;
         let track_insert_failures = Self::per_cpu_counter_sum(&self.ingress_track_insert_failures)?;
+        let ipv6_fragment_drops = Self::per_cpu_counter_sum(&self.ipv6_guard_fragment_drops)?;
+        let ipv6_ext_drops = Self::per_cpu_counter_sum(&self.ipv6_guard_ext_header_drops)?;
         // A fourth field, appended rather than inserted so a control plane from before
         // this change still parses the response. The mode is what an operator needs in
         // order to know whether the kernel enforces in the driver path, in the generic
         // path, or only at the traffic-control layer.
         Ok(format!(
-            "{emitted}:{ring_drops}:{track_insert_failures}:{}",
+            "{emitted}:{ring_drops}:{track_insert_failures}:{}:{ipv6_fragment_drops}:{ipv6_ext_drops}",
             self.ingress_mode
         ))
     }

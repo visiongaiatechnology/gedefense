@@ -7,6 +7,7 @@ import (
 )
 
 func TestMalwareScanResultParserIsTypedAndBounded(t *testing.T) {
+	t.Parallel()
 	clean, err := parseMalwareScanResult("clean:none:275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f:68:data")
 	if err != nil || clean.State != "clean" || clean.Size != 68 {
 		t.Fatalf("valid malware result rejected: %+v err=%v", clean, err)
@@ -24,6 +25,7 @@ func TestMalwareScanResultParserIsTypedAndBounded(t *testing.T) {
 }
 
 func TestCoreMalwareEventParserIsTypedBoundedAndPathSafe(t *testing.T) {
+	t.Parallel()
 	path := "/home/alice/payload.bin"
 	token := base64.RawURLEncoding.EncodeToString([]byte(path))
 	digest := "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f"

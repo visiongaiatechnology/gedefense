@@ -14,6 +14,7 @@ import (
 )
 
 func TestPackageIntegrityUsesPacmanSHA256Manifest(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	dbRoot := filepath.Join(t.TempDir(), "local")
 	packageDir := filepath.Join(dbRoot, "gaia-test-1.0-1")
@@ -53,6 +54,7 @@ func TestPackageIntegrityUsesPacmanSHA256Manifest(t *testing.T) {
 }
 
 func TestPackageIntegrityPathJailRejectsTraversal(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if _, err := jailedPackagePath(root, "../../etc/shadow"); err == nil {
 		t.Fatal("package traversal escaped the filesystem jail")

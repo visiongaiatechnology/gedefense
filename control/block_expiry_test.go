@@ -33,6 +33,7 @@ func addExpiredKineticBlock(t *testing.T, state *State, now time.Time, enforced 
 }
 
 func TestReconcileExpiredNetworkBlocksCommitsKernelAndPolicy(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("4.1.0", cfg)
 	now := time.Now().UTC()
@@ -62,6 +63,7 @@ func TestReconcileExpiredNetworkBlocksCommitsKernelAndPolicy(t *testing.T) {
 }
 
 func TestReconcileExpiredNetworkBlocksDefersOnKernelDeleteFailure(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("4.1.0", cfg)
 	now := time.Now().UTC()
@@ -91,6 +93,7 @@ func TestReconcileExpiredNetworkBlocksDefersOnKernelDeleteFailure(t *testing.T) 
 }
 
 func TestReconcileExpiredNetworkBlocksRollsBackOnPolicyFailure(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("4.1.0", cfg)
 	now := time.Now().UTC()

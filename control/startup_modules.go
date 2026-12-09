@@ -284,6 +284,22 @@ func newStartupModules(deps StartupDeps) []startupModule {
 				return fmt.Errorf("feed status %s", status)
 			},
 		})
+		// A hosting panel owns its own service layout: SysV rc2.d boot links, systemd
+		// unit links and an Ubuntu-style /etc/init.d/httpd. The preflight reads that
+		// layout and reports what it observed; it changes no panel file, opens no web
+		// root, restarts no service and therefore has no repair. The probe deduplicates
+		// its events per process and cooldown, so the watch loop cannot flood the chain
+		// with the same static host fact.
+		modules = append(modules, startupModule{
+			name: "panel_preflight", blocking: false, continuous: true,
+			description: "hosting-panel layout inspected read-only (aaPanel unit conflict, httpd stop race)",
+			probe: func(ctx context.Context) error {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				return probePanelPreflight(deps.State)
+			},
+		})
 	}
 
 	return modules

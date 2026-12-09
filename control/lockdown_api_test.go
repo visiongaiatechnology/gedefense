@@ -46,6 +46,7 @@ func lockdownAPIRequest(t *testing.T, server *APIServer, method, path string, bo
 }
 
 func TestLockdownAPIAuthAndReplayAndTriggerBudget(t *testing.T) {
+	t.Parallel()
 	server, fixture := newLockdownAPIFixture(t, true, nil)
 	body := []byte(`{"confirmation":"TRIGGER LOCKDOWN","reason":"operator pressed the emergency trigger"}`)
 
@@ -87,6 +88,7 @@ func TestLockdownAPIAuthAndReplayAndTriggerBudget(t *testing.T) {
 }
 
 func TestLockdownAPIStatusIsBoundedAndSecretFree(t *testing.T) {
+	t.Parallel()
 	duressPath := "/etc/vgt/gedefense/duress.token"
 	server, _ := newLockdownAPIFixture(t, true, func(settings *LockdownFabricSettings) {
 		settings.DuressTokenPath = duressPath
@@ -123,6 +125,7 @@ func TestLockdownAPIStatusIsBoundedAndSecretFree(t *testing.T) {
 }
 
 func TestLockdownAPIArmTriggerClearFlow(t *testing.T) {
+	t.Parallel()
 	server, fixture := newLockdownAPIFixture(t, true, nil)
 
 	arm := lockdownAPIRequest(t, server, http.MethodPost, "/api/v1/lockdown/arm", []byte(`{"mode":"locked","reason":"operator arms the kernel policy"}`), "req-arm-00000001")
@@ -189,6 +192,7 @@ func TestLockdownAPIArmTriggerClearFlow(t *testing.T) {
 }
 
 func TestLockdownAPICapabilityMissingCore(t *testing.T) {
+	t.Parallel()
 	server, fixture := newLockdownAPIFixture(t, true, nil)
 	fixture.core.setHandler(capabilityMissingCoreHandler)
 	// Arming without a kernel that can arm is refused; it is never reported as armed.
@@ -220,6 +224,7 @@ func TestLockdownAPICapabilityMissingCore(t *testing.T) {
 }
 
 func TestLockdownAPIDisabledAndUnwired(t *testing.T) {
+	t.Parallel()
 	server, _ := newLockdownAPIFixture(t, false, nil)
 	trigger := lockdownAPIRequest(t, server, http.MethodPost, "/api/v1/lockdown/trigger", []byte(`{"confirmation":"TRIGGER LOCKDOWN","reason":"operator pressed the emergency trigger"}`), "req-disabled-00000001")
 	if trigger.Code != http.StatusConflict {
@@ -245,6 +250,7 @@ func TestLockdownAPIDisabledAndUnwired(t *testing.T) {
 }
 
 func TestLockdownAPIEvidenceGateExemption(t *testing.T) {
+	t.Parallel()
 	// The trigger and the clear are the documented way out of a degraded audit
 	// condition; the arm is an ordinary mutation and stays gated.
 	for _, path := range []string{"/api/v1/lockdown/trigger", "/api/v1/lockdown/clear"} {
@@ -265,6 +271,7 @@ func TestLockdownAPIEvidenceGateExemption(t *testing.T) {
 // the engine, and a revision that enables the lockdown without any phase is
 // rejected by the same validation the engine relies on.
 func TestLockdownSettingsModuleAPI(t *testing.T) {
+	t.Parallel()
 	// The settings surface needs the release controller (phase guards), so this
 	// fixture wires it exactly like settingsAPIFixture does.
 	fixture := newLockdownFixture(t, false, nil)

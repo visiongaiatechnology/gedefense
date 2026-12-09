@@ -13,6 +13,7 @@ import (
 )
 
 func TestParseGoMemoryLimit(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		raw  string
 		want int64
@@ -40,6 +41,7 @@ func TestParseGoMemoryLimit(t *testing.T) {
 }
 
 func TestResolveGoMemoryLimitDefaultsAndBounds(t *testing.T) {
+	t.Parallel()
 	if got, source := resolveGoMemoryLimit(""); got != goMemoryLimitDefault || source != "default" {
 		t.Fatalf("unset GOMEMLIMIT resolved to %d (%s), want the %d MiB default", got, source, goMemoryLimitDefault>>20)
 	}
@@ -58,6 +60,7 @@ func TestResolveGoMemoryLimitDefaultsAndBounds(t *testing.T) {
 }
 
 func TestApplyGoMemoryLimitInstallsTheRuntimeLimit(t *testing.T) {
+	t.Parallel()
 	previous := debug.SetMemoryLimit(-1) // -1 queries without changing the limit
 	t.Cleanup(func() { debug.SetMemoryLimit(previous) })
 	if got := applyGoMemoryLimit("300MiB"); got != 300<<20 {
@@ -69,6 +72,7 @@ func TestApplyGoMemoryLimitInstallsTheRuntimeLimit(t *testing.T) {
 }
 
 func TestCompactSeenMapDropsExpiredAndReleasesBuckets(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_800_000_000, 0).UTC()
 	seen := map[string]time.Time{
 		"expired-a": now.Add(-time.Second),
@@ -104,6 +108,7 @@ func TestCompactSeenMapDropsExpiredAndReleasesBuckets(t *testing.T) {
 }
 
 func TestCompactSeenMapBelowThresholdIsUnchanged(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_800_000_000, 0).UTC()
 	seen := map[string]time.Time{"live": now.Add(time.Minute)}
 	before := fmt.Sprintf("%p", seen)

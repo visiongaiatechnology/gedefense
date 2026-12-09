@@ -13,6 +13,7 @@ import (
 )
 
 func TestRuntimeSettingsPersistAndAuthenticate(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "runtime.key")
 	if err := os.WriteFile(keyPath, make([]byte, 32), 0o600); err != nil {
@@ -57,6 +58,7 @@ func TestRuntimeSettingsPersistAndAuthenticate(t *testing.T) {
 }
 
 func TestRuntimeSettingsRejectInvalidThresholdOrder(t *testing.T) {
+	t.Parallel()
 	settings := defaultRuntimeSettings(defaultConfig())
 	settings.AlertScore = 90
 	settings.ContainScore = 80
@@ -66,6 +68,7 @@ func TestRuntimeSettingsRejectInvalidThresholdOrder(t *testing.T) {
 }
 
 func TestRuntimeSettingsValidateCustomRulesAndModuleWiring(t *testing.T) {
+	t.Parallel()
 	settings := defaultRuntimeSettings(defaultConfig())
 	settings.EnabledRuleModules = []string{"command", "origin", "command"}
 	settings.CustomRules = []CustomRule{{
@@ -85,6 +88,7 @@ func TestRuntimeSettingsValidateCustomRulesAndModuleWiring(t *testing.T) {
 }
 
 func TestRuntimeSettingsLoadLegacyDocumentWithoutRuleFields(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	key := []byte("0123456789abcdef0123456789abcdef")
 	keyPath := filepath.Join(dir, "runtime.key")
@@ -151,6 +155,7 @@ func TestRuntimeSettingsLoadLegacyDocumentWithoutRuleFields(t *testing.T) {
 // attacker chose - and the format has always emitted a MAC for it, so an empty one is an
 // integrity failure and never a backward-compatibility case.
 func TestRuntimeSettingsRejectsMissingHistoryMAC(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		history bool

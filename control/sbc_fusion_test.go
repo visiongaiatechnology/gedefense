@@ -67,6 +67,7 @@ func sbcBoundedFamilyForRule(ruleID string) string {
 }
 
 func TestSBCCorroborationContextAndDecisionImmutability(t *testing.T) {
+	t.Parallel()
 	engine, _ := newSBCTestEngine(t)
 	base := sbcTestBaseTime()
 	executable := sbcTestExecutable(t, "agent")
@@ -138,6 +139,7 @@ func TestSBCCorroborationContextAndDecisionImmutability(t *testing.T) {
 }
 
 func TestSBCContextJSONContract(t *testing.T) {
+	t.Parallel()
 	engine, _ := newSBCTestEngine(t)
 	base := sbcTestBaseTime()
 	executable := sbcTestExecutable(t, "json")
@@ -155,6 +157,7 @@ func TestSBCContextJSONContract(t *testing.T) {
 }
 
 func TestSBCThreadSafeConcurrentObserve(t *testing.T) {
+	t.Parallel()
 	engine := NewSBCFusionEngine()
 	base := sbcTestBaseTime()
 	executables := make([]string, 4)
@@ -192,6 +195,7 @@ func TestSBCThreadSafeConcurrentObserve(t *testing.T) {
 }
 
 func TestSBCCorroborationEventIsEvidenceFirst(t *testing.T) {
+	t.Parallel()
 	engine, fusion := newSBCTestEngine(t)
 	base := sbcTestBaseTime()
 	executable := sbcTestExecutable(t, "evidence")
@@ -232,6 +236,7 @@ func TestSBCCorroborationEventIsEvidenceFirst(t *testing.T) {
 }
 
 func TestSBCCorroborationEvidenceFailureIsHonest(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	ledger := newTestLedger(t, dir, 1<<20)
 	if err := ledger.ApplyPolicy(EvidenceFabricSettings{MaxBytes: 8 << 10}); err != nil {

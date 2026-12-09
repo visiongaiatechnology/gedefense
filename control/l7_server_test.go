@@ -16,6 +16,7 @@ import (
 )
 
 func TestL7TLSClientHelloUnixSocketEndToEnd(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.Socket = filepath.Join(t.TempDir(), "inspect.sock")
 	cfg.RequirePeerCredentials = true
@@ -78,6 +79,7 @@ func TestL7TLSClientHelloUnixSocketEndToEnd(t *testing.T) {
 }
 
 func TestL7UnixSocketEndToEndWithPeerCredentials(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.Socket = filepath.Join(t.TempDir(), "inspect.sock")
 	cfg.RequirePeerCredentials = true
@@ -138,6 +140,7 @@ func TestL7UnixSocketEndToEndWithPeerCredentials(t *testing.T) {
 }
 
 func TestPrepareL7SocketRefusesSymlink(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
 	if err := os.WriteFile(target, []byte("do not remove"), 0o600); err != nil {
@@ -156,6 +159,7 @@ func TestPrepareL7SocketRefusesSymlink(t *testing.T) {
 }
 
 func TestL7ServerRejectsUnknownEnvelopeFields(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.Socket = filepath.Join(t.TempDir(), "inspect.sock")
 	engine, err := NewL7Engine(cfg, nil, nil)
@@ -196,6 +200,7 @@ func TestL7ServerRejectsUnknownEnvelopeFields(t *testing.T) {
 }
 
 func TestPrepareL7SocketRequiresPreprovisionedRuntimeDirectory(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "missing", "inspect.sock")
 	if err := prepareL7SocketPath(path); err == nil {
 		t.Fatal("expected missing runtime directory to be rejected")
@@ -203,6 +208,7 @@ func TestPrepareL7SocketRequiresPreprovisionedRuntimeDirectory(t *testing.T) {
 }
 
 func TestPrepareL7SocketRejectsSymlinkRuntimeAncestor(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	realDir := filepath.Join(root, "real")
 	if err := os.Mkdir(realDir, 0o700); err != nil {
@@ -218,6 +224,7 @@ func TestPrepareL7SocketRejectsSymlinkRuntimeAncestor(t *testing.T) {
 }
 
 func TestPrepareL7SocketRejectsWritableRuntimeDirectory(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	runtimeDir := filepath.Join(root, "runtime")
 	if err := os.Mkdir(runtimeDir, 0o700); err != nil {
@@ -232,6 +239,7 @@ func TestPrepareL7SocketRejectsWritableRuntimeDirectory(t *testing.T) {
 }
 
 func TestL7ConnectionLimitIsBounded(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		concurrent int
 		want       int

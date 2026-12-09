@@ -72,6 +72,7 @@ func (f *titanAPIFixture) doReview(target, body, token, requestID string) *httpt
 }
 
 func TestTitanAPIAuthentication(t *testing.T) {
+	t.Parallel()
 	fixture := newTitanAPIFixture(t, nil)
 	unauthorized := fixture.do(fixture.server.titanStatus, http.MethodGet, "/api/v1/titan/status", "", "", "")
 	if unauthorized.Code != http.StatusUnauthorized {
@@ -88,6 +89,7 @@ func TestTitanAPIAuthentication(t *testing.T) {
 }
 
 func TestTitanAPIStatusAndEventsShapes(t *testing.T) {
+	t.Parallel()
 	fixture := newTitanAPIFixture(t, nil)
 	event := fixture.rig.observe(fixture.rig.write("api.bin", "payload"), TitanChangeCreated)
 	statusRecorder := fixture.do(fixture.server.titanStatus, http.MethodGet, "/api/v1/titan/status", "", titanAPIToken, "")
@@ -142,6 +144,7 @@ func TestTitanAPIStatusAndEventsShapes(t *testing.T) {
 }
 
 func TestTitanAPIPolicyMutation(t *testing.T) {
+	t.Parallel()
 	fixture := newTitanAPIFixture(t, nil)
 	noRequestID := fixture.do(fixture.server.titanSetPolicy, http.MethodPost, "/api/v1/titan/policy", `{"mode":"CONTAIN","armed":true,"auto_contain":true,"reason":"operator enables containment"}`, titanAPIToken, "")
 	if noRequestID.Code != http.StatusConflict {
@@ -187,6 +190,7 @@ func TestTitanAPIPolicyMutation(t *testing.T) {
 }
 
 func TestTitanAPIReviewAndQuarantine(t *testing.T) {
+	t.Parallel()
 	fixture := newTitanAPIFixture(t, nil)
 	event := fixture.rig.observe(fixture.rig.write("review-api.bin", "payload"), TitanChangeCreated)
 	invalidBody := fixture.doReview("/api/v1/titan/events/"+event.ID+"/review", `{"decision":"NOPE","reason":"operator supplies an invalid review decision"}`, titanAPIToken, "titan-api-review-bad-1")
@@ -228,6 +232,7 @@ func TestTitanAPIReviewAndQuarantine(t *testing.T) {
 }
 
 func TestTitanAPIContainment(t *testing.T) {
+	t.Parallel()
 	fixture := newTitanAPIFixture(t, nil)
 	event := fixture.rig.observe(fixture.rig.write("contain-api.bin", "payload"), TitanChangeCreated)
 	unknown := fixture.do(fixture.server.titanContain, http.MethodPost, "/api/v1/titan/contain", `{"event_id":"deadbeefdeadbeef","reason":"operator contains an unknown event identifier"}`, titanAPIToken, "titan-api-contain-unknown")
@@ -264,6 +269,7 @@ func TestTitanAPIContainment(t *testing.T) {
 }
 
 func TestTitanAPIUnavailableAndMalformedInput(t *testing.T) {
+	t.Parallel()
 	// An API server whose state carries no Titan engine must return the explicit
 	// unavailable state instead of a fabricated success.
 	bareState := NewState(titanTestVersion, Config{})

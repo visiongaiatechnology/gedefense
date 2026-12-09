@@ -110,6 +110,8 @@ type maintenanceProc struct {
 	Exe            string
 	ScriptVerified bool
 	CgroupUnit     string
+	CgroupPath     string
+	PanelVerified  bool
 }
 
 // ransomMaintenanceProbe is a variable so the escalation contract is testable
@@ -122,27 +124,6 @@ var ransomProcExeHook = func(pid int) (string, error) {
 	return os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
 }
 
-// ransomMaintenanceExempt reports whether an automatic tree kill must not be
-// issued for the frozen TGID, and why. The operator allow-list wins over the
-// heuristic chain (both release the freeze, but the reason is operator-auditable).
-func (e *XDREngine) ransomMaintenanceExempt(event CoreRansomEvent) (string, bool) {
-	if e == nil {
-		return "", false
-	}
-	// The allow-list is operator intent. It only exists once the settings store
-	// is initialized; before that (and in synthetic tests) the verified
-	// maintenance chain is the only exemption source.
-	if e.settings != nil {
-		if exe, err := ransomProcExeHook(event.TGID); err == nil && exe != "" {
-			if e.allowedProcess(exe) {
-				return "operator allow_processes: " + filepath.Clean(exe), true
-			}
-		}
-	}
-	return ransomMaintenanceProbe(event.TGID)
-}
-
-// verifiedMaintenanceChain walks the live ancestry of one TGID and reports the
 // verified maintenance member (or the empty string when nothing verifies).
 func verifiedMaintenanceChain(pid int) (string, bool) {
 	if pid <= 1 {
@@ -284,15 +265,19 @@ func readMaintenanceProc(pid int) (maintenanceProc, bool) {
 		}
 		exe = target
 	}
-	return maintenanceProc{
+	cgroupPath := readMaintenanceCgroupPath(pid)
+	entry := maintenanceProc{
 		PID:            pid,
 		PPID:           ppid,
 		Comm:           comm,
 		EUID:           euid,
 		Exe:            exe,
 		ScriptVerified: maintenanceScriptVerified(pid, comm),
-		CgroupUnit:     readMaintenanceCgroupUnit(pid),
-	}, true
+		CgroupUnit:     maintenanceUnitFromCgroupPath(cgroupPath),
+		CgroupPath:     cgroupPath,
+	}
+	entry.PanelVerified = panelProcessVerified(pid, comm, entry.CgroupUnit, exe)
+	return entry, true
 }
 
 func readBoundedMaintenanceFile(path string) ([]byte, error) {
@@ -356,28 +341,6 @@ func readMaintenanceEffectiveUID(pid int) (uint32, error) {
 		return uint32(euid), nil
 	}
 	return 0, fmt.Errorf("proc status has no uid line")
-}
-
-// readMaintenanceCgroupUnit extracts the last `.service` component of the
-// unified cgroup path, if any.
-func readMaintenanceCgroupUnit(pid int) string {
-	raw, err := readBoundedMaintenanceFile(fmt.Sprintf("/proc/%d/cgroup", pid))
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		parts := strings.SplitN(line, ":", 3)
-		if len(parts) != 3 {
-			continue
-		}
-		path := parts[2]
-		unit := path[strings.LastIndexByte(path, '/')+1:]
-		if len(unit) <= 128 && strings.HasSuffix(unit, ".service") &&
-			!strings.ContainsAny(unit, " \t\r") {
-			return unit
-		}
-	}
-	return ""
 }
 
 // readMaintenanceCmdline parses the NUL-separated argv, bounded in bytes and

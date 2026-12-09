@@ -154,6 +154,7 @@ func (f *parserCellFixture) openCell(t *testing.T, ttlSeconds int) ParserCellRun
 // ------------------------------------------------------------------- tests
 
 func TestParserCellsManagerDefaultOffIsInert(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, false)
 	status := fixture.manager.Status()
 	if status.Enabled || status.Available || status.Helper != "disabled" {
@@ -175,6 +176,7 @@ func TestParserCellsManagerDefaultOffIsInert(t *testing.T) {
 }
 
 func TestParserCellsManagerMissingHelperIsCapabilityMissing(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 	settings := parserCellTestSettingsStore(t, cfg, true)
@@ -198,6 +200,7 @@ func TestParserCellsManagerMissingHelperIsCapabilityMissing(t *testing.T) {
 }
 
 func TestParserCellsManagerStateMachineAndExport(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	fixture.helper.set(func(h *parserCellFakeHelper) { h.export = []byte("untrusted parser export") })
 	runtime := fixture.openCell(t, 120)
@@ -252,6 +255,7 @@ func TestParserCellsManagerStateMachineAndExport(t *testing.T) {
 }
 
 func TestParserCellsManagerTTLIsEvidenceFirst(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	runtime := fixture.openCell(t, 5)
 	if runtime.State != parserCellStateIsolated {
@@ -274,6 +278,7 @@ func TestParserCellsManagerTTLIsEvidenceFirst(t *testing.T) {
 }
 
 func TestParserCellsManagerAdmissionRejects(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	fixture.updateCells(t, func(settings *ParserCellsFabricSettings) { settings.Profiles = []string{"media-thumb"} })
 	input, err := fixture.manager.StageInput([]byte("document"))
@@ -325,6 +330,7 @@ func (f *parserCellFixture) openCellExpectError(t *testing.T) (ParserCellRuntime
 }
 
 func TestParserCellsManagerConcurrencyLimit(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	fixture.updateCells(t, func(settings *ParserCellsFabricSettings) { settings.MaxConcurrent = 1 })
 	fixture.helper.set(func(h *parserCellFakeHelper) { h.export = nil })
@@ -337,6 +343,7 @@ func TestParserCellsManagerConcurrencyLimit(t *testing.T) {
 }
 
 func TestParserCellsManagerIncidentDispatch(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	runtime := fixture.openCell(t, 120)
 	if handled, err := fixture.manager.BurnForIncident(runtime.CgroupID, 50, "INC-LOW", "below threshold"); handled || err != nil {
@@ -390,6 +397,7 @@ func (f *parserCellFixture) enableStyx(t *testing.T) {
 }
 
 func TestParserCellsManagerHelperRestartMarksCellsLost(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	runtime := fixture.openCell(t, 120)
 	fixture.manager.health(fixture.manager.now())
@@ -405,6 +413,7 @@ func TestParserCellsManagerHelperRestartMarksCellsLost(t *testing.T) {
 }
 
 func TestParserCellsManagerReconcileAdoptsUnknownCells(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	adoptedUUID := strings.Repeat("e", 32)
 	fixture.helper.set(func(h *parserCellFakeHelper) {
@@ -425,6 +434,7 @@ func TestParserCellsManagerReconcileAdoptsUnknownCells(t *testing.T) {
 }
 
 func TestParserCellsStagingFileModeIsHelperCompatible(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	// The control unit ships UMask=0077: without the explicit chmod the staged
 	// document would be 0600 and the helper's config::validate_input (exactly 0640)
@@ -449,6 +459,7 @@ func TestParserCellsStagingFileModeIsHelperCompatible(t *testing.T) {
 }
 
 func TestParserCellsManagerWaylandProfileIsRefusedFailClosed(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixtureWith(t, true, func(cfg *ParserCellsConfig) {
 		cfg.WaylandProfiles = []string{"wayland-viewer"}
 	})
@@ -480,6 +491,7 @@ func TestParserCellsManagerWaylandProfileIsRefusedFailClosed(t *testing.T) {
 }
 
 func TestParserCellsManagerExportImportBounds(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	fixture.updateCells(t, func(settings *ParserCellsFabricSettings) { settings.MaxExportBytes = 1024 })
 	fixture.helper.set(func(h *parserCellFakeHelper) { h.export = []byte(strings.Repeat("X", 2048)) })

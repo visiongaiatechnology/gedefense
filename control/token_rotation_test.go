@@ -17,6 +17,7 @@ import (
 // running process, without a restart. Before the live re-read, the platform kept comparing against the
 // copy it loaded at start-up, so a stolen token survived every rotation.
 func TestRotatingTheTokenEndsEveryExistingSession(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "dashboard.token")
 	first, err := loadOrCreateToken(path)
 	if err != nil {
@@ -96,6 +97,7 @@ func TestRotatingTheTokenEndsEveryExistingSession(t *testing.T) {
 // the file, so the fresh token was rejected and the compromised old one stayed accepted
 // until the next restart.
 func TestRotationBeforeFirstAuthenticatedRequestTakesEffect(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "dashboard.token")
 	startupToken, err := loadOrCreateToken(path)
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 // 250, the last-known-good generation was preserved, and the operator saw a CRITICAL feed
 // whose contents were entirely valid.
 func TestJSONFeedIgnoresMetadataStrings(t *testing.T) {
+	t.Parallel()
 	const document = `{"cidr":"1.10.16.0/20","sblid":"SBL256894","rir":"apnic"}
 {"cidr":"1.10.32.0/19","sblid":"SBL256895","rir":"apnic"}
 {"cidr":"2001:db8::/32","sblid":"SBL256896","rir":"ripencc"}
@@ -50,6 +51,7 @@ func TestJSONFeedIgnoresMetadataStrings(t *testing.T) {
 // not become a way for a corrupt feed to pass: a value that is address-shaped and invalid
 // is still a malformed entry, and enough of them still trip the integrity guard.
 func TestJSONFeedStillRejectsAddressShapedGarbage(t *testing.T) {
+	t.Parallel()
 	var builder strings.Builder
 	for i := 0; i < 100; i++ {
 		builder.WriteString(`{"cidr":"999.999.999.999/33","sblid":"x"}` + "\n")
@@ -76,6 +78,7 @@ func TestJSONFeedStillRejectsAddressShapedGarbage(t *testing.T) {
 // TestJSONFeedOfPureNoiseIsAFailure closes the hole that skipping could open. A document
 // that carried content and yielded no address at all is a broken feed, not an empty one.
 func TestJSONFeedOfPureNoiseIsAFailure(t *testing.T) {
+	t.Parallel()
 	const document = `{"note":"this feed moved to another url","contact":"abuse@example.invalid"}
 `
 	set := map[string]struct{}{}
@@ -93,6 +96,7 @@ func TestJSONFeedOfPureNoiseIsAFailure(t *testing.T) {
 
 // TestCouldBeNetworkToken pins the classifier the fix depends on.
 func TestCouldBeNetworkToken(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{"1.10.16.0/20", "2001:db8::/32", "::1", "10.0.0.1", "fe80::1/64", "0.0.0.0/0"} {
 		if !couldBeNetworkToken(value) {
 			t.Errorf("%q should be treated as a possible address", value)

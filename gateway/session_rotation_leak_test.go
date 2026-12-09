@@ -12,6 +12,7 @@ import (
 // the new rotation overwrites previousID; otherwise len(sessions) grows by one per
 // rotation and capacity-based eviction no longer matches the real session count.
 func TestSessionRotationDoesNotLeakRegistryEntries(t *testing.T) {
+	t.Parallel()
 	registry := newSessionRegistry()
 	now := time.Unix(1_800_000_000, 0)
 	registry.now = func() time.Time { return now }
@@ -66,6 +67,7 @@ func TestSessionRotationDoesNotLeakRegistryEntries(t *testing.T) {
 // aliases instead of the least recently used live session. With the fix, creating
 // maxEntries sessions and rotating them keeps the eviction policy meaningful.
 func TestSessionRotationLeakDoesNotDistortCapacityEviction(t *testing.T) {
+	t.Parallel()
 	registry := newSessionRegistry()
 	registry.maxEntries = 4
 	now := time.Unix(1_800_000_000, 0)

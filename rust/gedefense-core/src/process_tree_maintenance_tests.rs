@@ -3,13 +3,18 @@
 //! predicates below, so the security contract is tested without touching a real
 //! process table and without signaling anything.
 
+use crate::process_tree::panel_maintenance::{
+    panel_path_allowed, PANEL_MAINTENANCE_SYSTEMD_UNITS, PANEL_TRUSTED_ROOTS,
+};
 use crate::process_tree::{
     is_maintenance_unit, maintenance_chain_verified, maintenance_chain_verified_in,
-    maintenance_proc_verified, maintenance_script_path_allowed, MaintenanceProc,
-    MAINTENANCE_INTERPRETER_COMMS, MAINTENANCE_SCRIPT_ROOTS, MAINTENANCE_SYSTEMD_UNITS,
-    MAINTENANCE_TRUSTED_ROOTS, MAX_MAINTENANCE_ANCESTRY,
+    maintenance_proc_verified, maintenance_script_path_allowed, panel_maintenance_proc_verified,
+    panel_maintenance_signal_exempt, MaintenanceProc, MAINTENANCE_INTERPRETER_COMMS,
+    MAINTENANCE_SCRIPT_ROOTS, MAINTENANCE_SYSTEMD_UNITS, MAINTENANCE_TRUSTED_ROOTS,
+    MAX_MAINTENANCE_ANCESTRY,
 };
 use crate::ransom::{MAINTENANCE_RENAME_COMMS, TRUSTED_COMMS};
+use gedefense_common::{RANSOM_SIGNAL_ENTROPY_BURST, RANSOM_SIGNAL_RENAME_STORM};
 
 fn entry(pid: i32, ppid: i32, comm: &str, euid: u32, exe: &str) -> MaintenanceProc {
     MaintenanceProc {
@@ -20,6 +25,7 @@ fn entry(pid: i32, ppid: i32, comm: &str, euid: u32, exe: &str) -> MaintenancePr
         exe: exe.to_owned(),
         script_verified: false,
         cgroup_unit: String::new(),
+        panel_verified: false,
     }
 }
 
@@ -234,7 +240,7 @@ fn ancestor_walk_is_bounded_and_cycle_safe() {
     // A verified ancestor beyond the depth budget must not be reached.
     let mut table = Vec::new();
     let mut pid = 1000;
-    for index in 0..(u32::from(MAX_MAINTENANCE_ANCESTRY) + 5) {
+    for _index in 0..(u32::from(MAX_MAINTENANCE_ANCESTRY) + 5) {
         table.push(entry(pid, pid - 1, "worker", 0, "/usr/bin/worker"));
         pid -= 1;
     }
@@ -281,4 +287,103 @@ fn live_chain_probe_is_bounded_and_never_panics() {
         ),
         Err(error) => panic!("live maintenance probe failed: {error}"),
     }
+}
+
+// ---------------------------------------------------------------- panel AP2
+
+fn with_panel(mut entry: MaintenanceProc, unit: &str, verified: bool) -> MaintenanceProc {
+    entry.cgroup_unit = unit.to_owned();
+    entry.panel_verified = verified;
+    entry
+}
+
+#[test]
+fn panel_units_and_roots_are_closed_and_webroots_are_never_allowed() {
+    assert_eq!(PANEL_MAINTENANCE_SYSTEMD_UNITS.len(), 10);
+    for unit in PANEL_MAINTENANCE_SYSTEMD_UNITS {
+        assert!(unit.ends_with(".service"));
+        assert!(!unit.contains('/'));
+    }
+    for root in PANEL_TRUSTED_ROOTS {
+        assert!(root.starts_with('/') && root.ends_with('/'));
+    }
+    for path in [
+        "/www/server/panel/BT-Task",
+        "/www/server/panel/pyenv/bin/python3.12",
+        "/usr/local/psa/bin/sw-engine",
+        "/opt/psa/admin/sbin/sw-cp-serverd",
+        "/usr/local/cpanel/3rdparty/bin/perl",
+        "/usr/local/directadmin/directadmin",
+        "/usr/local/hestia/bin/v-add-user",
+        "/usr/local/CyberCP/bin/python3",
+        "/usr/local/ispconfig/server/server.php",
+        "/opt/keyhelp/php/8.3/sbin/php-fpm",
+    ] {
+        assert!(
+            panel_path_allowed(path),
+            "closed panel path rejected: {path}"
+        );
+    }
+    for path in [
+        "/www/wwwroot/site/index.php",
+        "/var/www/vhosts/example.com/httpdocs/x",
+        "/home/user/public_html/x",
+        "/home/user/web/x",
+        "/home/user/htdocs/x",
+        "/home/clp/htdocs/app/bin/console",
+        "/www/server/panel/../wwwroot/evil",
+        "relative/www/server/panel/BT-Task",
+        "",
+    ] {
+        assert!(
+            !panel_path_allowed(path),
+            "webroot/non-panel path accepted: {path}"
+        );
+    }
+}
+
+#[test]
+fn panel_maintenance_requires_root_closed_unit_and_verified_process() {
+    let entry = with_panel(
+        self::entry(
+            700,
+            1,
+            "python3.12",
+            0,
+            "/www/server/panel/pyenv/bin/python3.12",
+        ),
+        "btpanel.service",
+        true,
+    );
+    assert!(panel_maintenance_proc_verified(&entry));
+    // comm is only part of the proof: a spoofed known interpreter without the
+    // verified cgroup/path facts is not exempt.
+    let mut spoof = entry.clone();
+    spoof.panel_verified = false;
+    assert!(!panel_maintenance_proc_verified(&spoof));
+    let mut non_root = entry.clone();
+    non_root.euid = 1000;
+    assert!(!panel_maintenance_proc_verified(&non_root));
+    let mut user_unit = entry.clone();
+    user_unit.cgroup_unit = "user@1000.service".to_owned();
+    assert!(!panel_maintenance_proc_verified(&user_unit));
+    let mut unknown_unit = entry;
+    unknown_unit.cgroup_unit = "bt-panel.service".to_owned();
+    assert!(!panel_maintenance_proc_verified(&unknown_unit));
+}
+
+#[test]
+fn panel_maintenance_is_rename_storm_only() {
+    assert!(panel_maintenance_signal_exempt(
+        RANSOM_SIGNAL_RENAME_STORM,
+        true
+    ));
+    assert!(!panel_maintenance_signal_exempt(
+        RANSOM_SIGNAL_ENTROPY_BURST,
+        true
+    ));
+    assert!(!panel_maintenance_signal_exempt(
+        RANSOM_SIGNAL_RENAME_STORM,
+        false
+    ));
 }

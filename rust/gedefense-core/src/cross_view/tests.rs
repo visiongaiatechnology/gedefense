@@ -1,7 +1,9 @@
+use crate::cross_view::{link_tamper_comparable, ClassScan};
+
 #[cfg(test)]
 mod tests {
+    use super::super::modtrace::*;
     use super::super::*;
-use super::super::modtrace::*;
 
     fn encode(event: &CrossViewEvent) -> [u8; 64] {
         let mut raw = [0u8; 64];
@@ -787,4 +789,33 @@ use super::super::modtrace::*;
     }
 
     const _: () = assert!(CROSS_VIEW_MAX_REPORT_BYTES <= 4096);
+}
+
+#[test]
+fn link_tamper_is_suppressed_for_denied_or_incomplete_program_views() {
+    // The live incident: `BPF_PROG_GET_FD_BY_ID` returned EPERM, the program
+    // class stayed empty, and the visible links were compared against it. A
+    // denied/truncated/incomplete view must never produce a LINK_TAMPER.
+    let denied = ClassScan::default();
+    assert!(!link_tamper_comparable(&denied, false));
+
+    let mut visible = ClassScan::default();
+    visible.visible.push(170);
+    visible.complete = true;
+    assert!(link_tamper_comparable(&visible, true));
+
+    let mut truncated = visible.clone();
+    truncated.truncated = true;
+    assert!(!link_tamper_comparable(&truncated, true));
+
+    let mut partially_denied = visible.clone();
+    partially_denied.probes_denied = 1;
+    partially_denied.complete = false;
+    assert!(!link_tamper_comparable(&partially_denied, true));
+
+    let mut not_enumerated = visible.clone();
+    assert!(!link_tamper_comparable(&not_enumerated, false));
+
+    not_enumerated.visible.clear();
+    assert!(!link_tamper_comparable(&not_enumerated, true));
 }

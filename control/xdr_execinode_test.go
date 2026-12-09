@@ -49,6 +49,7 @@ func execInodeTestEvent(pid int, ino uint64, action uint8, ts uint64) CoreExecIn
 }
 
 func TestExecInodeGateReportHonestStates(t *testing.T) {
+	t.Parallel()
 	engine := newExecInodeTestEngine(&fakeExecInodeCore{})
 	if got := engine.ExecInodeGateReport(); got.State != "unavailable" || got.Capability != "missing" {
 		t.Fatalf("missing capability reported as %+v", got)
@@ -77,6 +78,7 @@ func TestExecInodeGateReportHonestStates(t *testing.T) {
 }
 
 func TestExecInodeMismatchCreatesObserveOnlyIncident(t *testing.T) {
+	t.Parallel()
 	engine := newExecInodeTestEngine(&fakeExecInodeCore{})
 	now := time.Now().UTC()
 	engine.consumeExecInodeEvents(
@@ -108,6 +110,7 @@ func TestExecInodeMismatchCreatesObserveOnlyIncident(t *testing.T) {
 }
 
 func TestExecInodeDenyCorrelatesOrStandsAlone(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	standalone := newExecInodeTestEngine(&fakeExecInodeCore{})
 	standalone.consumeExecInodeEvents(
@@ -146,6 +149,7 @@ func TestExecInodeDenyCorrelatesOrStandsAlone(t *testing.T) {
 }
 
 func TestExecInodeCommFallbackIsReportedOnce(t *testing.T) {
+	t.Parallel()
 	engine := newExecInodeTestEngine(&fakeExecInodeCore{})
 	now := time.Now().UTC()
 	engine.consumeExecInodeEvents([]CoreExecInodeEvent{
@@ -167,6 +171,7 @@ func TestExecInodeCommFallbackIsReportedOnce(t *testing.T) {
 }
 
 func TestExecInodePollSamplesStatusAndDrainsEvents(t *testing.T) {
+	t.Parallel()
 	fake := &fakeExecInodeCore{
 		status: CoreExecInodeStatus{Enabled: true, OffsetsOK: true, Trusted: 3},
 		events: []CoreExecInodeEvent{

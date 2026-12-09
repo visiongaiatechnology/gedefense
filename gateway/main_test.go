@@ -9,6 +9,7 @@ import (
 )
 
 func TestHardenedTLSConfigPrioritizesPostQuantumWithClassicalFallback(t *testing.T) {
+	t.Parallel()
 	want := []tls.CurveID{
 		tls.SecP384r1MLKEM1024,
 		tls.X25519MLKEM768,
@@ -32,6 +33,7 @@ func TestHardenedTLSConfigPrioritizesPostQuantumWithClassicalFallback(t *testing
 }
 
 func TestProxyDirectorStripsPublicOriginAndRewritesHost(t *testing.T) {
+	t.Parallel()
 	backend, _ := url.Parse("http://127.0.0.1:9844")
 	g := &gateway{backend: backend, backendToken: "0123456789abcdef0123456789abcdef"}
 	p := g.newProxy()
@@ -58,6 +60,7 @@ func TestProxyDirectorStripsPublicOriginAndRewritesHost(t *testing.T) {
 }
 
 func TestSameOrigin(t *testing.T) {
+	t.Parallel()
 	g := &gateway{publicHost: "203.0.113.10:9843", publicOrigin: "https://203.0.113.10:9843"}
 	req := httptest.NewRequest(http.MethodPost, "https://203.0.113.10:9843/login", nil)
 	req.Header.Set("Origin", "https://203.0.113.10:9843")

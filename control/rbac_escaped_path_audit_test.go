@@ -11,6 +11,7 @@ import (
 )
 
 func TestCriticalManagementActionUsesEscapedRequestPath(t *testing.T) {
+	t.Parallel()
 	critical, err := http.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/quarantine/prune", nil)
 	if err != nil {
 		t.Fatal(err)

@@ -45,6 +45,7 @@ func decodeHealthPayload(t *testing.T, recorder *httptest.ResponseRecorder) map[
 }
 
 func TestBootHealthRequiresAuthenticatedCore(t *testing.T) {
+	t.Parallel()
 	server, state := newPanelStatusServer()
 	offline := callLocalHealth(t, server, "/bootz")
 	if offline.Code != http.StatusServiceUnavailable {
@@ -62,6 +63,7 @@ func TestBootHealthRequiresAuthenticatedCore(t *testing.T) {
 }
 
 func TestPanelStatusTurnsRedForUnacknowledgedFinding(t *testing.T) {
+	t.Parallel()
 	server, state := newPanelStatusServer()
 	state.SetCore(true, "native")
 
@@ -82,6 +84,7 @@ func TestPanelStatusTurnsRedForUnacknowledgedFinding(t *testing.T) {
 }
 
 func TestPanelAndBootHealthRejectNonLoopbackClients(t *testing.T) {
+	t.Parallel()
 	server, _ := newPanelStatusServer()
 	for _, path := range []string{"/bootz", "/panelz"} {
 		recorder := httptest.NewRecorder()

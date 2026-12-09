@@ -74,6 +74,14 @@ func newL7InlineProducerFixture(t *testing.T, mode string, mutate func(*L7Config
 	cfg.Mode = mode
 	cfg.InlineEnabled = true
 	cfg.InlineSocket = filepath.Join(t.TempDir(), "edge.sock")
+	if len(cfg.InlineSocket) > 95 {
+		shortDir, mkErr := os.MkdirTemp("", "l7-")
+		if mkErr != nil {
+			t.Fatal(mkErr)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(shortDir) })
+		cfg.InlineSocket = filepath.Join(shortDir, "e.sock")
+	}
 	cfg.InlineUpstream = "http://" + upstream.Listener.Addr().String()
 	cfg.InlineMaxResponseBytes = 64 << 10
 	if mutate != nil {
@@ -150,6 +158,7 @@ func l7InlineProducerStatus(t *testing.T, service *L7EdgeService) map[string]any
 // -> inline edge -> real TCP upstream. The benign request must reach the upstream and
 // the status must report the inline edge as an attached, verified producer.
 func TestL7InlineEdgeEndToEndBenignTraffic(t *testing.T) {
+	t.Parallel()
 	service, _, client, upstream, _ := newL7InlineProducerFixture(t, "block", nil, nil)
 
 	status, body := l7InlineProducerDo(t, client, l7InlineProducerRequest(t, http.MethodGet, "/health", nil, nil))
@@ -192,6 +201,7 @@ func TestL7InlineEdgeEndToEndBenignTraffic(t *testing.T) {
 // upstream. The path-traversal case is the LFI form (stream wrapper + traversal), which
 // is what crosses the configured block threshold at the default policy.
 func TestL7InlineEdgeBlocksPayloadsBeforeUpstream(t *testing.T) {
+	t.Parallel()
 	service, engine, client, upstream, _ := newL7InlineProducerFixture(t, "block", nil, nil)
 	engine.canBlock = func() bool { return true }
 
@@ -251,6 +261,7 @@ func TestL7InlineEdgeBlocksPayloadsBeforeUpstream(t *testing.T) {
 // as a finding. Either outcome (forwarded or blocked) is acceptable; silently passing
 // without a finding is not.
 func TestL7InlineEdgeStillDetectsBelowBlockThreshold(t *testing.T) {
+	t.Parallel()
 	service, engine, client, _, _ := newL7InlineProducerFixture(t, "block", nil, nil)
 	engine.canBlock = func() bool { return true }
 
@@ -269,6 +280,7 @@ func TestL7InlineEdgeStillDetectsBelowBlockThreshold(t *testing.T) {
 // upstream response, the second (fast) request must still be inspected and
 // forwarded instead of being refused as "inspection busy".
 func TestL7InlineEdgeSlowUpstreamDoesNotHoldTheInspectionSlot(t *testing.T) {
+	t.Parallel()
 	slowReached := make(chan struct{}, 1)
 	slowRelease := make(chan struct{})
 	released := false
@@ -339,6 +351,7 @@ func TestL7InlineEdgeSlowUpstreamDoesNotHoldTheInspectionSlot(t *testing.T) {
 // the real proxy path: the upstream body must arrive byte-identical and the response
 // counters must move.
 func TestL7InlineEdgeInspectsResponseAndPreservesBody(t *testing.T) {
+	t.Parallel()
 	const leak = "SQLSTATE[42000]: syntax error near secret_table"
 	service, _, client, _, _ := newL7InlineProducerFixture(t, "block", nil, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
@@ -369,6 +382,7 @@ func TestL7InlineEdgeInspectsResponseAndPreservesBody(t *testing.T) {
 // same-UID client is authorized, a foreign identity is refused before inspection, and
 // the reserved self-test path works without a permanent producer policy entry.
 func TestL7InlineEdgePeerCredentialPolicy(t *testing.T) {
+	t.Parallel()
 	t.Run("authorized_same_identity", func(t *testing.T) {
 		_, _, client, upstream, _ := newL7InlineProducerFixture(t, "block", nil, nil)
 		status, _ := l7InlineProducerDo(t, client, l7InlineProducerRequest(t, http.MethodGet, "/peer", nil, nil))
@@ -428,6 +442,7 @@ func TestL7InlineEdgePeerCredentialPolicy(t *testing.T) {
 // and Connection-nominated headers must not be forwarded, spoofed X-Forwarded-* values
 // are replaced by the peer-attested identity, and internal proxy metadata never leaks.
 func TestL7InlineEdgeHardensForwardingHeaders(t *testing.T) {
+	t.Parallel()
 	_, _, client, upstream, _ := newL7InlineProducerFixture(t, "block", nil, nil)
 
 	request := l7InlineProducerRequest(t, http.MethodGet, "/headers", nil, map[string]string{
@@ -465,6 +480,7 @@ func TestL7InlineEdgeHardensForwardingHeaders(t *testing.T) {
 // over the configured limit and a header block over the configured limit are refused
 // before the upstream is contacted.
 func TestL7InlineEdgeEnforcesLimitsBeforeUpstream(t *testing.T) {
+	t.Parallel()
 	t.Run("oversized_body", func(t *testing.T) {
 		_, _, client, upstream, cfg := newL7InlineProducerFixture(t, "block", func(cfg *L7Config) {
 			cfg.MaxBodyBytes = 1024
@@ -507,6 +523,7 @@ func TestL7InlineEdgeEnforcesLimitsBeforeUpstream(t *testing.T) {
 // defect: after inline traffic established the producer, the self-test evidence writer
 // updated the shared status. That later writer must not erase the attachment verdict.
 func TestL7InlineProducerStatusSurvivesLaterPublisher(t *testing.T) {
+	t.Parallel()
 	service, _, client, _, _ := newL7InlineProducerFixture(t, "block", nil, nil)
 	if status, _ := l7InlineProducerDo(t, client, l7InlineProducerRequest(t, http.MethodGet, "/health", nil, nil)); status != http.StatusOK {
 		t.Fatalf("benign request failed: %d", status)
@@ -534,6 +551,7 @@ func TestL7InlineProducerStatusSurvivesLaterPublisher(t *testing.T) {
 // TestL7InlineStatusJSONIsValid guards the wire format itself: the derived status must
 // stay valid JSON with the documented field names.
 func TestL7InlineStatusJSONIsValid(t *testing.T) {
+	t.Parallel()
 	service, _, client, _, _ := newL7InlineProducerFixture(t, "block", nil, nil)
 	if status, _ := l7InlineProducerDo(t, client, l7InlineProducerRequest(t, http.MethodGet, "/health", nil, nil)); status != http.StatusOK {
 		t.Fatalf("benign request failed: %d", status)

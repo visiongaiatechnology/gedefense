@@ -50,6 +50,28 @@ type L7EdgeService struct {
 	lastRequestUnix          atomic.Int64
 	lastErrMu                sync.RWMutex
 	lastErr                  string
+
+	// Inline-upstream watchdog state.
+	//
+	// upstreamNetwork/upstreamAddress are the parsed dial target of the boot
+	// configuration. The watchdog uses them directly instead of re-reading the live
+	// settings: l7.inline_upstream is a restart-class setting, so a probe must observe
+	// the same origin the proxy was built for, not a revision the listener never
+	// adopted.
+	upstreamNetwork string
+	upstreamAddress string
+	// probeInterval/probeTimeout default to the package bounds and are only lowered by
+	// tests that must not wait a real interval.
+	probeInterval time.Duration
+	probeTimeout  time.Duration
+	// probeUpstream is the injected probe used by tests; nil means the real bounded
+	// TCP/Unix dial.
+	probeUpstream  func(context.Context) error
+	watchdogMu     sync.Mutex
+	watchdogCancel context.CancelFunc
+	watchdogDone   chan struct{}
+	upstreamMu     sync.Mutex
+	upstreamHealth l7InlineUpstreamHealth
 }
 
 func NewL7EdgeService(cfg L7Config, engine *L7Engine, state *State) (*L7EdgeService, error) {
@@ -68,6 +90,12 @@ func NewL7EdgeService(cfg L7Config, engine *L7Engine, state *State) (*L7EdgeServ
 	}
 	service := &L7EdgeService{cfg: cfg, live: engine.live, engine: engine, state: state, errors: make(chan error, 1)}
 	service.proxy = service.newReverseProxy(upstream, network, address)
+	service.upstreamNetwork = network
+	service.upstreamAddress = address
+	// Until the first probe completes, the status says that health is unproven rather
+	// than leaving an empty error next to healthy=false, which would read as a failure
+	// without a cause.
+	service.upstreamHealth.lastError = l7InlineUpstreamErrNotProbed
 	return service, nil
 }
 
@@ -162,6 +190,11 @@ func (s *L7EdgeService) Start() error {
 		},
 	}
 	s.publishStatus(true)
+	// Publish the initial "not probed" upstream state, then start the single bounded
+	// observation goroutine. It probes immediately, so the placeholder is replaced
+	// within one probe timeout instead of surviving the first interval.
+	s.publishInlineUpstreamStatus()
+	s.startInlineUpstreamWatchdog()
 	go func() {
 		err := s.server.Serve(s.listener)
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -659,6 +692,9 @@ func (s *L7EdgeService) publishStatus(healthy bool) {
 func (s *L7EdgeService) Errors() <-chan error { return s.errors }
 
 func (s *L7EdgeService) Shutdown(ctx context.Context) error {
+	// The watch loop is cancelled first; a probe in flight is bounded by the probe
+	// timeout, so a shutdown deadline can never be stretched by the watchdog.
+	s.stopInlineUpstreamWatchdog(ctx)
 	if !s.cfg.InlineEnabled || s.server == nil {
 		return nil
 	}

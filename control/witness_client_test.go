@@ -48,9 +48,7 @@ type witnessStubServer struct {
 func newWitnessStubServer(t *testing.T) *witnessStubServer {
 	t.Helper()
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	if err != nil { t.Fatal(err) }
 	stub := &witnessStubServer{t: t, privateKey: privateKey, publicKey: publicKey}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/challenge", stub.handleChallenge)
@@ -154,9 +152,7 @@ func (s *witnessStubServer) testCertificateSPKI() string {
 func witnessClientFixture(t *testing.T, stub *witnessStubServer, mutate func(*WitnessFabricSettings, *witnessClientConfig)) *witnessHTTPClient {
 	t.Helper()
 	keyPath := filepath.Join(t.TempDir(), "witness.pub")
-	if err := os.WriteFile(keyPath, stub.publicKey, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(keyPath, stub.publicKey, 0o600); err != nil { t.Fatal(err) }
 	settings := defaultWitnessFabricSettings()
 	settings.Enabled = true
 	settings.Mode = witnessModeHTTP
@@ -184,42 +180,32 @@ func witnessPushFixture(t *testing.T, client *witnessHTTPClient) WitnessCheckpoi
 	t.Helper()
 	ledger, _ := evidenceFixture(t)
 	challenge, err := client.Challenge(context.Background())
-	if err != nil {
-		t.Fatalf("challenge: %v", err)
-	}
+	if err != nil { t.Fatalf("challenge: %v", err) }
 	return witnessFixtureCheckpoint(t, ledger, func(checkpoint *WitnessCheckpoint) {
 		checkpoint.Challenge = challenge
 	})
 }
 
 func TestWitnessClientVerifiesSignedReceiptAndSequence(t *testing.T) {
+	t.Parallel()
 	stub := newWitnessStubServer(t)
 	client := witnessClientFixture(t, stub, nil)
 	checkpoint := witnessPushFixture(t, client)
 	receipt, err := client.Push(context.Background(), checkpoint)
-	if err != nil {
-		t.Fatalf("push: %v", err)
-	}
+	if err != nil { t.Fatalf("push: %v", err) }
 	if receipt.CheckpointID != checkpoint.CheckpointID || receipt.WitnessSeq != 1 {
 		t.Fatalf("unexpected receipt: %+v", receipt)
 	}
-	if err := VerifyWitnessReceipt(receipt, stub.publicKey); err != nil {
-		t.Fatalf("the stub receipt does not verify: %v", err)
-	}
-	if client.LastWitnessSeq() != 1 {
-		t.Fatalf("client sequence = %d, want 1", client.LastWitnessSeq())
-	}
+	if err := VerifyWitnessReceipt(receipt, stub.publicKey); err != nil { t.Fatalf("the stub receipt does not verify: %v", err) }
+	if client.LastWitnessSeq() != 1 { t.Fatalf("client sequence = %d, want 1", client.LastWitnessSeq()) }
 	// A second checkpoint receives sequence 2 and is accepted.
 	second := witnessPushFixture(t, client)
-	if _, err := client.Push(context.Background(), second); err != nil {
-		t.Fatalf("second push: %v", err)
-	}
-	if client.LastWitnessSeq() != 2 {
-		t.Fatalf("client sequence = %d, want 2", client.LastWitnessSeq())
-	}
+	if _, err := client.Push(context.Background(), second); err != nil { t.Fatalf("second push: %v", err) }
+	if client.LastWitnessSeq() != 2 { t.Fatalf("client sequence = %d, want 2", client.LastWitnessSeq()) }
 }
 
 func TestWitnessClientRejectsLooseTransportConfiguration(t *testing.T) {
+	t.Parallel()
 	stub := newWitnessStubServer(t)
 	cases := map[string]func(*WitnessFabricSettings){
 		"http downgrade": func(w *WitnessFabricSettings) { w.Endpoint = "http://witness.example" },
@@ -249,6 +235,7 @@ func TestWitnessClientRejectsLooseTransportConfiguration(t *testing.T) {
 }
 
 func TestWitnessClientProductionDialerBlocksSSRF(t *testing.T) {
+	t.Parallel()
 	stub := newWitnessStubServer(t)
 	settings := defaultWitnessFabricSettings()
 	settings.Enabled = true
@@ -272,6 +259,7 @@ func TestWitnessClientProductionDialerBlocksSSRF(t *testing.T) {
 }
 
 func TestWitnessClientRejectsPinMismatchAndRedirects(t *testing.T) {
+	t.Parallel()
 	stub := newWitnessStubServer(t)
 	client := witnessClientFixture(t, stub, func(settings *WitnessFabricSettings, _ *witnessClientConfig) {
 		settings.PinnedServerSPKI = strings.Repeat("00", 32)
@@ -298,6 +286,7 @@ func TestWitnessClientRejectsPinMismatchAndRedirects(t *testing.T) {
 }
 
 func TestWitnessClientBoundsTimeoutAndResponseSize(t *testing.T) {
+	t.Parallel()
 	stub := newWitnessStubServer(t)
 	stub.slow = 1500 * time.Millisecond
 	client := witnessClientFixture(t, stub, func(settings *WitnessFabricSettings, _ *witnessClientConfig) {
@@ -323,6 +312,7 @@ func TestWitnessClientBoundsTimeoutAndResponseSize(t *testing.T) {
 }
 
 func TestWitnessClientRetriesOnlyTransientAnswers(t *testing.T) {
+	t.Parallel()
 	serverError := newWitnessStubServer(t)
 	serverError.challengeStatus = http.StatusInternalServerError
 	retrying := witnessClientFixture(t, serverError, func(settings *WitnessFabricSettings, _ *witnessClientConfig) {
@@ -349,6 +339,7 @@ func TestWitnessClientRetriesOnlyTransientAnswers(t *testing.T) {
 }
 
 func TestWitnessChallengeCacheEnforcesOnceAndTTL(t *testing.T) {
+	t.Parallel()
 	cache := newWitnessChallengeCache(120 * time.Second)
 	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
 	if err := cache.issue("", now); err == nil {
@@ -378,6 +369,7 @@ func TestWitnessChallengeCacheEnforcesOnceAndTTL(t *testing.T) {
 }
 
 func TestWitnessClientRejectsDuplicateAndEmptyChallenges(t *testing.T) {
+	t.Parallel()
 	duplicate := newWitnessStubServer(t)
 	duplicate.fixedNonce = "deadbeef"
 	duplicateClient := witnessClientFixture(t, duplicate, nil)
@@ -397,6 +389,7 @@ func TestWitnessClientRejectsDuplicateAndEmptyChallenges(t *testing.T) {
 }
 
 func TestWitnessClientRejectsInventoryOfInvalidReceipts(t *testing.T) {
+	t.Parallel()
 	foreignCheckpoint := func(receipt *WitnessReceipt) {
 		receipt.CheckpointID = strings.Repeat("cd", 16)
 	}
@@ -440,6 +433,7 @@ func TestWitnessClientRejectsInventoryOfInvalidReceipts(t *testing.T) {
 // TestWitnessSPKIPinComparisonIsConstantTimeShape pins the helper the production
 // VerifyConnection uses; it is shared by the injected-transport wrapper.
 func TestWitnessSPKIPinComparison(t *testing.T) {
+	t.Parallel()
 	stub := newWitnessStubServer(t)
 	certificate := stub.server.Certificate()
 	pin, err := hex.DecodeString(stub.testCertificateSPKI())
@@ -461,6 +455,7 @@ func TestWitnessSPKIPinComparison(t *testing.T) {
 // the injected test transport does not itself exercise: no environment proxy, no
 // redirects, TLS >= 1.2 and the configured timeout.
 func TestWitnessClientProductionTransportIsHardened(t *testing.T) {
+	t.Parallel()
 	settings := defaultWitnessFabricSettings()
 	settings.Enabled = true
 	settings.Mode = witnessModeHTTP

@@ -27,6 +27,7 @@ func writeExecutable(t *testing.T, path string, mode os.FileMode) {
 }
 
 func TestValidateCandidateExecutableAcceptsRegularExecutableInsideSlot(t *testing.T) {
+	t.Parallel()
 	tree := t.TempDir()
 	candidate := filepath.Join(tree, "bin", "gedefense-control")
 	writeExecutable(t, candidate, 0o755)
@@ -43,6 +44,7 @@ func TestValidateCandidateExecutableAcceptsRegularExecutableInsideSlot(t *testin
 }
 
 func TestValidateCandidateExecutableRejectsUnsafePaths(t *testing.T) {
+	t.Parallel()
 	tree := t.TempDir()
 	// Missing binary: fail closed.
 	if _, err := validateCandidateExecutable(tree); err == nil {
@@ -77,6 +79,7 @@ func TestValidateCandidateExecutableRejectsUnsafePaths(t *testing.T) {
 }
 
 func TestResolveBpftoolPathUsesFixedCandidatesOnly(t *testing.T) {
+	t.Parallel()
 	notFound := func(string) (os.FileInfo, error) {
 		return nil, os.ErrNotExist
 	}
@@ -128,6 +131,7 @@ func (info fakeInfo) Sys() any {
 }
 
 func TestResolveBpftoolPathRejectsUnsafeExplicitPath(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	regular := filepath.Join(root, "bpftool")
 	writeExecutable(t, regular, 0o755)
@@ -151,6 +155,7 @@ func TestResolveBpftoolPathRejectsUnsafeExplicitPath(t *testing.T) {
 }
 
 func TestBoundedPreflightTimeout(t *testing.T) {
+	t.Parallel()
 	if got := boundedPreflightTimeout(0); got != minPreflightTimeout {
 		t.Fatalf("zero timeout: got %s", got)
 	}
@@ -166,6 +171,7 @@ func TestBoundedPreflightTimeout(t *testing.T) {
 }
 
 func TestPreflightSuiteStrictModeValidatesCandidate(t *testing.T) {
+	t.Parallel()
 	opts := defaultOptions()
 	opts.strictExecValidation = true
 	checks, err := runPreflightSuite(t.TempDir(), opts, nil, func() int { return 1000 }, func() bool { return false }, func(string) updater.PreflightReport {
@@ -178,6 +184,7 @@ func TestPreflightSuiteStrictModeValidatesCandidate(t *testing.T) {
 }
 
 func TestPreflightSuiteStrictModeInvalidBpftoolFailsClosed(t *testing.T) {
+	t.Parallel()
 	tree := t.TempDir()
 	writeExecutable(t, filepath.Join(tree, "bin", "gedefense-control"), 0o755)
 	opts := defaultOptions()
@@ -202,6 +209,7 @@ func TestPreflightSuiteStrictModeInvalidBpftoolFailsClosed(t *testing.T) {
 }
 
 func TestPreflightInvocationUsesAbsoluteValidatedPaths(t *testing.T) {
+	t.Parallel()
 	tree := t.TempDir()
 	candidate := filepath.Join(tree, "bin", "gedefense-control")
 	writeExecutable(t, candidate, 0o755)
@@ -257,6 +265,7 @@ func TestPreflightInvocationUsesAbsoluteValidatedPaths(t *testing.T) {
 }
 
 func TestExecCommandRunnerUsesMinimalEnvironment(t *testing.T) {
+	t.Parallel()
 	code, output, err := execCommandRunner(5*time.Second, "/usr/bin/env")
 	if err != nil || code != 0 {
 		t.Fatalf("env: code=%d err=%v", code, err)

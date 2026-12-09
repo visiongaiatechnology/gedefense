@@ -10,6 +10,7 @@ import (
 )
 
 func TestInspectRequestBlocksChunkedGETBody(t *testing.T) {
+	t.Parallel()
 	cfg := validConfig()
 	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/", nil)
 	request.TransferEncoding = []string{"chunked"}

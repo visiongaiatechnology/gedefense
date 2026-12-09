@@ -1,3 +1,8 @@
+use crate::net_parse::IngressWindow;
+use crate::titan_exec::{
+    MAX_TITAN_EXEC_POLICIES, MAX_TITAN_EXEC_SCOPES, TITAN_EXEC_EVENT_RING_BYTES,
+    TITAN_EXEC_OFFSETS_ENTRIES,
+};
 use aya_ebpf::{
     bindings::BPF_F_NO_PREALLOC,
     macros::map,
@@ -7,11 +12,6 @@ use core::mem;
 use gedefense_common::{
     FlowEvent, TitanExecEvent, MAX_BLOCKLIST_ENTRIES_V4, MAX_BLOCKLIST_ENTRIES_V6,
     STYX_FLOW_EVENT_WIRE_BYTES, TITAN_EXEC_EVENT_WIRE_BYTES,
-};
-use crate::net_parse::IngressWindow;
-use crate::titan_exec::{
-    MAX_TITAN_EXEC_POLICIES, MAX_TITAN_EXEC_SCOPES, TITAN_EXEC_EVENT_RING_BYTES,
-    TITAN_EXEC_OFFSETS_ENTRIES,
 };
 
 const MAX_ALLOWLIST_ENTRIES: u32 = 65_536;
@@ -77,7 +77,15 @@ pub(crate) static INGRESS_EVENTS_EMITTED: PerCpuArray<u64> = PerCpuArray::with_m
 #[map]
 pub(crate) static INGRESS_RING_DROPS: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
 #[map]
-pub(crate) static INGRESS_TRACK_INSERT_FAILURES: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
+pub(crate) static INGRESS_TRACK_INSERT_FAILURES: PerCpuArray<u64> =
+    PerCpuArray::with_max_entries(1, 0);
+/// P1 (CVE-2026-139281 mitigation): IPv6 fragments dropped before conntrack.
+#[map]
+pub(crate) static IPV6_GUARD_FRAGMENT_DROPS: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
+/// P1: overlong/unsupported IPv6 extension-header chains dropped before conntrack.
+#[map]
+pub(crate) static IPV6_GUARD_EXT_HEADER_DROPS: PerCpuArray<u64> =
+    PerCpuArray::with_max_entries(1, 0);
 
 #[map]
 pub(crate) static CELL_LSM_POLICIES: HashMap<u64, u8> =
@@ -148,6 +156,7 @@ pub(crate) static EGRESS_POLICY_DROPS: PerCpuArray<u64> = PerCpuArray::with_max_
 #[map]
 pub(crate) static TITAN_EXEC_STATE: Array<u64> = Array::with_max_entries(1, 0);
 #[map]
+#[rustfmt::skip]
 pub(crate) static TITAN_EXEC_OFFSETS: Array<u32> = Array::with_max_entries(TITAN_EXEC_OFFSETS_ENTRIES, 0);
 #[map]
 pub(crate) static TITAN_EXEC_MODE: HashMap<u64, u8> =
@@ -156,6 +165,7 @@ pub(crate) static TITAN_EXEC_MODE: HashMap<u64, u8> =
 pub(crate) static TITAN_EXEC_POLICY: HashMap<[u8; 16], [u8; 16]> =
     HashMap::with_max_entries(MAX_TITAN_EXEC_POLICIES, BPF_F_NO_PREALLOC);
 #[map]
+#[rustfmt::skip]
 pub(crate) static TITAN_EXEC_EVENTS: RingBuf = RingBuf::with_byte_size(TITAN_EXEC_EVENT_RING_BYTES, 0);
 #[map]
 pub(crate) static TITAN_EXEC_EVENTS_EMITTED: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);

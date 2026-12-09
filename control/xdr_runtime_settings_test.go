@@ -61,6 +61,7 @@ func TestBehaviorLearningFollowsRuntimeToggle(t *testing.T) {
 }
 
 func TestBehaviorExecBurstThresholdHotReload(t *testing.T) {
+	t.Parallel()
 	model := &BehaviorModel{
 		enabled: true, warmup: 2, zscore: 3.5, minConnections: 2,
 		execBurst: 12, maxProfiles: 64, maxPorts: 64, profiles: make(map[string]*behaviorProfile),

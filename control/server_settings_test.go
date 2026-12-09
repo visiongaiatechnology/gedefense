@@ -41,6 +41,7 @@ func putSettings(t *testing.T, server *APIServer, body string) *httptest.Respons
 }
 
 func TestSettingsAPIRejectsStaleRevision(t *testing.T) {
+	t.Parallel()
 	server, settings, _ := settingsAPIFixture(t)
 	staleRevision := settings.Get().Revision + 1
 	body := `{"revision":` + uintString(staleRevision) + `,"alert_score":41}`
@@ -50,6 +51,7 @@ func TestSettingsAPIRejectsStaleRevision(t *testing.T) {
 }
 
 func TestSettingsAPIRestrictsRuleWiringToObserveOrDegraded(t *testing.T) {
+	t.Parallel()
 	server, settings, release := settingsAPIFixture(t)
 	if _, err := release.Transition(ReleasePhaseCanary, "PROMOTE:CANARY", "verify settings phase boundary"); err != nil {
 		t.Fatal(err)

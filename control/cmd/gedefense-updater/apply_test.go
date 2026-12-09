@@ -25,6 +25,7 @@ func (env *workerTestEnv) currentVersion(t *testing.T) string {
 }
 
 func TestWorkerApplyDirectBundle(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	bundle := env.buildBundle(t, "6.4.0", "bundle-6.4.0")
 	args := append([]string{"--apply"}, append(env.commonArgs(), bundle)...)
@@ -43,6 +44,7 @@ func TestWorkerApplyDirectBundle(t *testing.T) {
 }
 
 func TestWorkerApplyStagedJobFile(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	env.buildBundle(t, "6.4.0", "bundle-6.4.0")
 	jobPath := env.writeJob(t, "update.vgtupdate", "bundle-6.4.0")
@@ -58,6 +60,7 @@ func TestWorkerApplyStagedJobFile(t *testing.T) {
 }
 
 func TestWorkerHealthRollback(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	first := env.buildBundle(t, "6.4.0", "bundle-6.4.0")
 	if code := run(append([]string{"--apply"}, append(env.commonArgs(), first)...), env.deps); code != exitOK {
@@ -77,6 +80,7 @@ func TestWorkerHealthRollback(t *testing.T) {
 }
 
 func TestWorkerPreflightFailureBlocksCommit(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	env.hook = func(*updater.VerifiedRelease) error { return errors.New("critical preflight failed") }
 	env.buildBundle(t, "6.4.0", "bundle-6.4.0")
@@ -100,6 +104,7 @@ func TestWorkerPreflightFailureBlocksCommit(t *testing.T) {
 }
 
 func TestWorkerVerificationFailure(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	bundle := env.buildBundle(t, "6.4.0", "bundle-6.4.0")
 	if err := os.Remove(filepath.Join(bundle, "SHA256SUMS")); err != nil {
@@ -114,6 +119,7 @@ func TestWorkerVerificationFailure(t *testing.T) {
 }
 
 func TestWorkerHealthTokenUnavailableFailsClosed(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	env.deps.readToken = func(string) (string, error) { return "", errors.New("token unreadable") }
 	bundle := env.buildBundle(t, "6.4.0", "bundle-6.4.0")
@@ -126,6 +132,7 @@ func TestWorkerHealthTokenUnavailableFailsClosed(t *testing.T) {
 }
 
 func TestWorkerRejectsDowngradeByDefault(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	first := env.buildBundle(t, "6.4.1", "bundle-6.4.1")
 	if code := run(append([]string{"--apply"}, append(env.commonArgs(), first)...), env.deps); code != exitOK {

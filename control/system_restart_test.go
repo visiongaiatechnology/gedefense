@@ -29,6 +29,7 @@ func restartFixture(t *testing.T) (*APIServer, *State, *int32Recorder) {
 	}
 
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, fabricTestToken)
+	server.restartDelay = 20 * time.Millisecond
 
 	// Each test gets a fresh limiter: the production one is a process-wide singleton and
 	// would make the tests order-dependent.
@@ -55,7 +56,7 @@ func waitForExit(t *testing.T, recorder *int32Recorder) {
 		if time.Now().After(deadline) {
 			t.Fatal("the pending restart never exited")
 		}
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(2 * time.Millisecond)
 	}
 }
 

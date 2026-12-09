@@ -14,6 +14,7 @@ import (
 )
 
 func TestChronosFIM_CompleteScanAndMerkleRoot(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	rootDir := filepath.Join(tempDir, "sys_root")
 	_ = os.MkdirAll(filepath.Join(rootDir, "bin"), 0755)
@@ -59,6 +60,7 @@ func TestChronosFIM_CompleteScanAndMerkleRoot(t *testing.T) {
 }
 
 func TestChronosFIM_ResumableScan(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	rootDir := filepath.Join(tempDir, "large_root")
 	_ = os.MkdirAll(rootDir, 0755)
@@ -110,6 +112,7 @@ func TestChronosFIM_ResumableScan(t *testing.T) {
 // full scans therefore re-read nothing and returned the old Merkle root, so a file changed after
 // the first completed round was never seen.
 func TestChronosFIMCompletedCheckpointForcesAFreshFullWalk(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	rootDir := filepath.Join(tempDir, "root")
 	if err := os.MkdirAll(rootDir, 0o755); err != nil {
@@ -198,6 +201,7 @@ func TestChronosFIMCompletedCheckpointForcesAFreshFullWalk(t *testing.T) {
 // AEAD binding is its only authenticity proof, so an unencrypted document must not be resumed.
 // The scanner starts a fresh full walk instead and replaces the file with a sealed one.
 func TestChronosFIMRejectsPlaintextCheckpoint(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	rootDir := filepath.Join(tempDir, "root")
 	if err := os.MkdirAll(rootDir, 0o755); err != nil {
@@ -254,6 +258,7 @@ func TestChronosFIMRejectsPlaintextCheckpoint(t *testing.T) {
 // resume whose LastVisitedPath disappeared used to skip the whole root and report an empty walk
 // as complete.
 func TestChronosFIMResumeSurvivesADeletedMarker(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	rootDir := filepath.Join(tempDir, "root")
 	if err := os.MkdirAll(rootDir, 0o755); err != nil {
@@ -297,6 +302,7 @@ func TestChronosFIMResumeSurvivesADeletedMarker(t *testing.T) {
 }
 
 func TestChronosFIM_BatchCheckpointDoesNotDeadlockAndAllowsPolicyReads(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	rootDir := filepath.Join(tempDir, "batch_root")
 	if err := os.MkdirAll(rootDir, 0o755); err != nil {

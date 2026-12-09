@@ -13,6 +13,7 @@ import (
 )
 
 func TestCoreSelfGuardStatusParserStrict(t *testing.T) {
+	t.Parallel()
 	valid := "enabled=1:pins=3:missing=1:replaced=1:canary=active:canary_runs=4:canary_failures=1:events=5:dropped=2"
 	status, err := parseCoreSelfGuardStatus(valid)
 	if err != nil {
@@ -69,6 +70,7 @@ func TestCoreSelfGuardStatusParserStrict(t *testing.T) {
 }
 
 func TestCoreSelfGuardEventsParserStrict(t *testing.T) {
+	t.Parallel()
 	// detail "EXEC_EVENTS" hex-encoded; two record kinds.
 	valid := "2|1700000000000:1:1:455845435f4556454e5453,1700000000001:3:4:"
 	events, dropped, err := parseCoreSelfTamperEvents(valid)
@@ -123,6 +125,7 @@ func TestCoreSelfGuardEventsParserStrict(t *testing.T) {
 }
 
 func TestCoreSelfGuardCommandErrorMapping(t *testing.T) {
+	t.Parallel()
 	if err := mapSelfGuardCommandError(nil); err != nil {
 		t.Fatalf("nil error was mapped: %v", err)
 	}
@@ -144,6 +147,7 @@ func TestCoreSelfGuardCommandErrorMapping(t *testing.T) {
 }
 
 func TestCoreSelfGuardSetResponseStrict(t *testing.T) {
+	t.Parallel()
 	if err := parseCoreSelfGuardSetResponse(true, "armed"); err != nil {
 		t.Fatalf("valid armed answer rejected: %v", err)
 	}

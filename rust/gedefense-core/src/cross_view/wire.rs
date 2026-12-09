@@ -166,7 +166,15 @@ pub(super) fn link_program_tamper(
     now_ms: u64,
     link_id: u32,
     visible_progs: &HashSet<u32>,
+    progs_enumerated: bool,
 ) -> Option<CrossViewEvent> {
+    // P0 (2026-12-08): never compare a link against an empty/incomplete program
+    // set. A capability gap in BPF_PROG_GET_FD_BY_ID (EPERM/EACCES) or a
+    // truncated probe leaves `visible_progs` empty; emitting LINK_TAMPER from
+    // that state turned every own link into a critical false alarm.
+    if !progs_enumerated || visible_progs.is_empty() {
+        return None;
+    }
     let fd = bpf_fd_by_id(BPF_CMD_LINK_GET_FD_BY_ID, link_id).ok()?;
     let info = bpf_object_info(fd.as_raw_fd())?;
     let prog_id = info.link_prog_id?;

@@ -12,6 +12,7 @@ import (
 // TestInstallFreshRelease installs a signed bundle into an empty root and
 // checks the resulting slot layout, artifact modes and symlink state.
 func TestInstallFreshRelease(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	result, err := installMaterial(t, updater, material, VerifyOptions{})
@@ -53,6 +54,7 @@ func TestInstallFreshRelease(t *testing.T) {
 
 // TestInstallUpgradeAndRollback runs two releases and rolls back afterwards.
 func TestInstallUpgradeAndRollback(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	first := buildBundleMaterial(t, signer, "6.4.0")
 	if _, err := installMaterial(t, updater, first, VerifyOptions{}); err != nil {
@@ -80,6 +82,7 @@ func TestInstallUpgradeAndRollback(t *testing.T) {
 
 // TestInstallRejectsDowngradeByDefault covers anti-rollback defaults.
 func TestInstallRejectsDowngradeByDefault(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	higher := buildBundleMaterial(t, signer, "6.4.1")
 	if _, err := installMaterial(t, updater, higher, VerifyOptions{}); err != nil {
@@ -106,6 +109,7 @@ func TestInstallRejectsDowngradeByDefault(t *testing.T) {
 
 // TestInstallExplicitDowngradeWithAuditHook covers the explicit recovery path.
 func TestInstallExplicitDowngradeWithAuditHook(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	if _, err := installMaterial(t, updater, buildBundleMaterial(t, signer, "6.4.1"), VerifyOptions{}); err != nil {
 		t.Fatalf("install 6.4.1: %v", err)
@@ -135,6 +139,7 @@ func TestInstallExplicitDowngradeWithAuditHook(t *testing.T) {
 // TestInstallDowngradeRequiresAuditHook proves the explicit flag alone is not
 // sufficient and a failing audit hook blocks the downgrade.
 func TestInstallDowngradeRequiresAuditHook(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	if _, err := installMaterial(t, updater, buildBundleMaterial(t, signer, "6.4.1"), VerifyOptions{}); err != nil {
 		t.Fatalf("install 6.4.1: %v", err)
@@ -159,6 +164,7 @@ func TestInstallDowngradeRequiresAuditHook(t *testing.T) {
 // TestInstallFreshHostAcceptsAnyVersion proves no anti-rollback check exists on
 // a host without a current slot.
 func TestInstallFreshHostAcceptsAnyVersion(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	if _, err := installMaterial(t, updater, buildBundleMaterial(t, signer, "1.2.3"), VerifyOptions{}); err != nil {
 		t.Fatalf("fresh install of 1.2.3: %v", err)
@@ -168,6 +174,7 @@ func TestInstallFreshHostAcceptsAnyVersion(t *testing.T) {
 // TestInstallWithUpdateWindow checks that the window marker is created and
 // cleaned up around a verified commit.
 func TestInstallWithUpdateWindow(t *testing.T) {
+	t.Parallel()
 	runDirectory := t.TempDir()
 	window, err := NewUpdateWindow(runDirectory, testFixedTime)
 	if err != nil {
@@ -189,6 +196,7 @@ func TestInstallWithUpdateWindow(t *testing.T) {
 // TestInstallWindowConflictLeavesForeignMarker covers the fail-closed conflict
 // path: a window for another release blocks the install and is not removed.
 func TestInstallWindowConflictLeavesForeignMarker(t *testing.T) {
+	t.Parallel()
 	runDirectory := t.TempDir()
 	window, err := NewUpdateWindow(runDirectory, testFixedTime)
 	if err != nil {
@@ -211,6 +219,7 @@ func TestInstallWindowConflictLeavesForeignMarker(t *testing.T) {
 // TestInstallCommitFailureCleansStagingAndWindow covers cleanup on a commit
 // error (an existing release slot directory blocks promotion).
 func TestInstallCommitFailureCleansStagingAndWindow(t *testing.T) {
+	t.Parallel()
 	runDirectory := t.TempDir()
 	window, err := NewUpdateWindow(runDirectory, testFixedTime)
 	if err != nil {
@@ -230,6 +239,7 @@ func TestInstallCommitFailureCleansStagingAndWindow(t *testing.T) {
 // TestInstallInvalidBundleLeavesNoTrace covers a signature failure during
 // Install: no slot, no staging directory and no current change.
 func TestInstallInvalidBundleLeavesNoTrace(t *testing.T) {
+	t.Parallel()
 	updater, signer := newTestUpdater(t)
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	material.document.Signature = "AAAA"
@@ -253,6 +263,7 @@ func TestInstallInvalidBundleLeavesNoTrace(t *testing.T) {
 
 // TestCleanupStaging removes only managed staging directories.
 func TestCleanupStaging(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	stagingA := filepath.Join(updater.ReleasesDir(), "6.4.0.staging-aaaaaaaaaaaaaaaa")
 	stagingB := filepath.Join(updater.ReleasesDir(), "staging-bbbbbbbbbbbbbbbb")
@@ -282,6 +293,7 @@ func TestCleanupStaging(t *testing.T) {
 
 // TestCommitRequiresVerifiedRelease rejects nil and foreign verified releases.
 func TestCommitRequiresVerifiedRelease(t *testing.T) {
+	t.Parallel()
 	updater, _ := newTestUpdater(t)
 	if _, err := updater.Commit(nil); !errors.Is(err, ErrStaging) {
 		t.Fatalf("nil verified release: got %v", err)

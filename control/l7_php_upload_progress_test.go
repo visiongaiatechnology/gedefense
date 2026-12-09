@@ -47,6 +47,7 @@ func phpProgressRequest(t *testing.T, body, contentType string) L7InspectionRequ
 // upload-progress handler itself, which runs before auto_prepend_file. The L7 edge can only
 // protect that path if it recognises the trigger field before PHP sees it.
 func TestL7DetectsPHPSessionUploadProgressField(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +67,7 @@ func TestL7DetectsPHPSessionUploadProgressField(t *testing.T) {
 }
 
 func TestL7UploadProgressFieldIsCaseInsensitiveAndOnce(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -96,6 +98,7 @@ func TestL7UploadProgressFieldIsCaseInsensitiveAndOnce(t *testing.T) {
 }
 
 func TestL7OrdinaryUploadDoesNotRaiseUploadProgressFinding(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -111,6 +114,7 @@ func TestL7OrdinaryUploadDoesNotRaiseUploadProgressFinding(t *testing.T) {
 }
 
 func TestL7UploadProgressFindingIsHighSeverity(t *testing.T) {
+	t.Parallel()
 	detector := &l7UploadDetector{}
 	body, contentType := phpProgressMultipartBody(t, "PHP_SESSION_UPLOAD_PROGRESS", true)
 	req := phpProgressRequest(t, body, contentType)
@@ -143,6 +147,7 @@ func TestL7UploadProgressFindingIsHighSeverity(t *testing.T) {
 // The rule must appear in the administrable catalogue with its real metadata, not as an empty
 // disabled entry: an operator tunes it from the same surface as every other built-in rule.
 func TestUploadProgressRuleIsDescribedInTheRuleRegistry(t *testing.T) {
+	t.Parallel()
 	for _, entry := range describeL7RuleCatalog() {
 		if entry.ID != "L7.PHP.SESSION_UPLOAD_PROGRESS" {
 			continue

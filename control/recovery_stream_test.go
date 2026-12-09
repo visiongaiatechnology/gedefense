@@ -6,6 +6,7 @@ import (
 )
 
 func TestDashboardHTTPServerKeepsSSEWriteDeadlineUnbounded(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 
@@ -21,6 +22,7 @@ func TestDashboardHTTPServerKeepsSSEWriteDeadlineUnbounded(t *testing.T) {
 }
 
 func TestDefaultKineticTelemetryDoesNotClaimVerifiedIngress(t *testing.T) {
+	t.Parallel()
 	telemetry := DefaultKineticTelemetry()
 	sensor, ok := telemetry.Coverage.Sensors["xdp_ingress"]
 	if !ok {

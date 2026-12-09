@@ -105,6 +105,7 @@ func newTestTransactionEngine(
 }
 
 func TestTransactionLifecyclePersistsEncryptedHistory(t *testing.T) {
+	t.Parallel()
 	applier := &memoryTransactionApplier{value: "before"}
 	evidenceCount := 0
 	engine, path, storage := newTestTransactionEngine(
@@ -162,6 +163,7 @@ func containsEncryptedSchema(raw []byte) bool {
 }
 
 func TestTransactionFailsClosedWhenEvidenceUnavailable(t *testing.T) {
+	t.Parallel()
 	applier := &memoryTransactionApplier{value: "before"}
 	engine, _, _ := newTestTransactionEngine(
 		t,
@@ -184,6 +186,7 @@ func TestTransactionFailsClosedWhenEvidenceUnavailable(t *testing.T) {
 }
 
 func TestTransactionInterruptedApplyRequiresRecovery(t *testing.T) {
+	t.Parallel()
 	applier := &memoryTransactionApplier{value: "before"}
 	engine, path, storage := newTestTransactionEngine(
 		t, applier, func(EvidenceRecord) error { return nil },
@@ -225,6 +228,7 @@ func TestTransactionInterruptedApplyRequiresRecovery(t *testing.T) {
 }
 
 func TestAppliedTransactionReconcilesAfterRestartAndDetectsRuntimeDrift(t *testing.T) {
+	t.Parallel()
 	applier := &memoryTransactionApplier{value: "before"}
 	engine, path, storage := newTestTransactionEngine(
 		t, applier, func(EvidenceRecord) error { return nil },
@@ -307,6 +311,7 @@ func (c *memorySysctlCore) HardeningProfileCompareSet(expected, desired string) 
 }
 
 func TestSysctlProfileApplierAppliesVerifiesAndReverses(t *testing.T) {
+	t.Parallel()
 	core := &memorySysctlCore{values: make(map[string]string), persistent: "absent"}
 	applier := NewSysctlTransactionApplier(core)
 	profile := applier.profiles["linux-server-balanced"]
@@ -341,6 +346,7 @@ func TestSysctlProfileApplierAppliesVerifiesAndReverses(t *testing.T) {
 }
 
 func TestSysctlProfileRollsBackPartialFailure(t *testing.T) {
+	t.Parallel()
 	core := &memorySysctlCore{values: make(map[string]string), persistent: "absent"}
 	applier := NewSysctlTransactionApplier(core)
 	profile := applier.profiles["linux-server-balanced"]
@@ -373,6 +379,7 @@ func TestSysctlProfileRollsBackPartialFailure(t *testing.T) {
 }
 
 func TestSysctlProfileRollsBackRuntimeWhenPersistenceFails(t *testing.T) {
+	t.Parallel()
 	core := &memorySysctlCore{
 		values:          make(map[string]string),
 		persistent:      "absent",
@@ -408,6 +415,7 @@ func TestSysctlProfileRollsBackRuntimeWhenPersistenceFails(t *testing.T) {
 // records, the silent downgrade FIND-015 closed. Structurally valid plaintext (with a matching
 // PreviewHash, to prove that digest is not authentication) must be refused hard.
 func TestTransactionStoreRefusesUnauthenticatedLegacyPlaintext(t *testing.T) {
+	t.Parallel()
 	applier := &memoryTransactionApplier{value: "before"}
 	_, path, storage := newTestTransactionEngine(
 		t, applier, func(EvidenceRecord) error { return nil },
@@ -464,6 +472,7 @@ func TestTransactionStoreRefusesUnauthenticatedLegacyPlaintext(t *testing.T) {
 // contract: a store that is an envelope but whose authenticated bytes were modified must be
 // rejected by the AES-GCM tag, and the engine must block new mutations until an operator heals it.
 func TestTransactionStoreTamperedCiphertextFailsClosed(t *testing.T) {
+	t.Parallel()
 	applier := &memoryTransactionApplier{value: "before"}
 	engine, path, storage := newTestTransactionEngine(
 		t, applier, func(EvidenceRecord) error { return nil },

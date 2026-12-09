@@ -18,6 +18,7 @@ import (
 // blocked the only interface-level remedy, and the self-test was refused too - which
 // meant the operator saw an evidence failure reported as a traffic-path failure.
 func TestEvidenceGateDoesNotSealItsOwnExits(t *testing.T) {
+	t.Parallel()
 	exempt := []string{
 		"/api/v1/release/emergency-stop",
 		"/api/v1/l7/selftest",
@@ -51,6 +52,7 @@ func TestEvidenceGateDoesNotSealItsOwnExits(t *testing.T) {
 // TestSelfTestSurvivesAnUnavailableEvidenceLedger proves the exemption works end to end
 // through the auth middleware, not only in the predicate.
 func TestSelfTestSurvivesAnUnavailableEvidenceLedger(t *testing.T) {
+	t.Parallel()
 	server, state := evidenceGateFixture(t)
 
 	// A gated mutation must be refused, so the gate is demonstrably still active.
@@ -133,6 +135,7 @@ func evidenceGateFixture(t *testing.T) (*APIServer, *State) {
 // A refusal by the platform carries its own outcome, so the operator is not sent looking
 // at the traffic path for a problem that lives in the evidence ledger.
 func TestSelfTestRefusalIsNotReportedAsATrafficVerdict(t *testing.T) {
+	t.Parallel()
 	source := embeddedWebFile(t, "l7-integration.js")
 
 	start := strings.Index(source, "async function runSelfTest()")
@@ -175,6 +178,7 @@ func TestSelfTestRefusalIsNotReportedAsATrafficVerdict(t *testing.T) {
 // full with every mutation refused and no indication that the remedy was a setting they
 // own - the state the platform was actually found in.
 func TestEvidenceGateNamesTheConditionItIsRefusing(t *testing.T) {
+	t.Parallel()
 	server, state := evidenceGateFixture(t)
 
 	gated := fabricRequest(t, server, http.MethodPost, "/api/v1/settings/system/preview", []byte(`{}`))

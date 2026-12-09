@@ -164,6 +164,7 @@ func saveFeedState(t *testing.T, manager *FeedManager, id string, mutate func(*F
 }
 
 func TestPersistentStateSignedAdoptedAndTamperRefused(t *testing.T) {
+	t.Parallel()
 	env := newThreatIntelStateTestEnv(t)
 	cfg := env.localSigningFeedConfig()
 	manager := NewFeedManager(cfg, env.stateDir)
@@ -269,6 +270,7 @@ func seedAnchoredState(t *testing.T, env *threatIntelStateTestEnv, version uint6
 }
 
 func TestPersistentStateManifestAnchorAdoptedAndTamperRefused(t *testing.T) {
+	t.Parallel()
 	env := newThreatIntelStateTestEnv(t)
 	cfg := env.manifestAnchorFeedConfig()
 
@@ -324,6 +326,7 @@ func TestPersistentStateManifestAnchorAdoptedAndTamperRefused(t *testing.T) {
 }
 
 func TestPersistentStateUnsignedLegacyDocumentIsQuarantined(t *testing.T) {
+	t.Parallel()
 	publicKey, _ := testFeedSigningKeypair(t)
 	dir := t.TempDir()
 	stateDir := filepath.Join(dir, "state")
@@ -382,6 +385,7 @@ func TestPersistentStateUnsignedLegacyDocumentIsQuarantined(t *testing.T) {
 }
 
 func TestPersistentStateUnauthenticatedPipelineKeepsLegacyMigration(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	statePath := filepath.Join(dir, "threat-intel-state.json")
 	doc := `{
@@ -409,6 +413,7 @@ func TestPersistentStateUnauthenticatedPipelineKeepsLegacyMigration(t *testing.T
 }
 
 func TestPersistentStatePersistenceRefusedWithoutAuthenticatedFormat(t *testing.T) {
+	t.Parallel()
 	// A manifest gate is configured but no trust anchor is provisioned: the
 	// manager may not write an unsigned state file, because that file would be
 	// exactly the downgrade the integrity check exists for.

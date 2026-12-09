@@ -325,6 +325,27 @@ func validateTUFProtectionEntry(entry TUFProtectionEntry, limits TUFSemanticGuar
 	return nil
 }
 
+// tufProtectionDiff counts the active protection entries of `previous` and how
+// many of them are absent or inactive in `next`. The arithmetic is shared by the
+// guard and the analysis/tests so an operator can reproduce a rejection without
+// re-implementing the semantics.
+func tufProtectionDiff(previous, next TUFProtectionSnapshot) (total, deleted int) {
+	nextByID := make(map[string]TUFProtectionEntry, len(next.Entries))
+	for _, entry := range next.Entries {
+		nextByID[entry.ID] = entry
+	}
+	for _, entry := range previous.Entries {
+		if !entry.Active || !tufIsProtectionKind(entry.Kind) {
+			continue
+		}
+		total++
+		if retained, ok := nextByID[entry.ID]; !ok || !retained.Active {
+			deleted++
+		}
+	}
+	return total, deleted
+}
+
 // GuardTUFProtectionUpdate is the local semantic anti-poisoning gate. It
 // compares the previously active protection generation with the candidate one
 // and returns a typed *TUFError for the first violated rule in deterministic
@@ -360,17 +381,7 @@ func GuardTUFProtectionUpdate(previous, next TUFProtectionSnapshot, limits TUFSe
 		}
 	}
 	// Diff budget: integer math, exactly 20 % is accepted, more is rejected.
-	total := 0
-	deleted := 0
-	for _, entry := range previous.Entries {
-		if !entry.Active || !tufIsProtectionKind(entry.Kind) {
-			continue
-		}
-		total++
-		if retained, ok := nextByID[entry.ID]; !ok || !retained.Active {
-			deleted++
-		}
-	}
+	total, deleted := tufProtectionDiff(previous, next)
 	if total > 0 && deleted*100 > total*limits.MaxDeletionPercent {
 		return newTUFError(TUFReasonDiffBudget,
 			fmt.Sprintf("feed update deletes %d of %d active protection entries (limit %d%%)",

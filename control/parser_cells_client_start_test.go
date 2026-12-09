@@ -9,6 +9,7 @@ import (
 )
 
 func TestParserCellsExportDescriptorIsCloseOnExec(t *testing.T) {
+	t.Parallel()
 	helper := newParserCellFakeHelper(t)
 	helper.set(func(h *parserCellFakeHelper) { h.export = []byte("cloexec-export") })
 	client := helper.client(t)

@@ -16,6 +16,7 @@ import (
 // ------------------------------------------------------- parser batch bounds
 
 func TestStyxFlowParserMatchesRaisedCoreBatchCeiling(t *testing.T) {
+	t.Parallel()
 	if maxStyxFlowEventsPerResponse != 64 {
 		t.Fatalf("flow batch ceiling is %d, the core sends at most 64", maxStyxFlowEventsPerResponse)
 	}
@@ -63,6 +64,7 @@ func TestStyxFlowParserMatchesRaisedCoreBatchCeiling(t *testing.T) {
 // ------------------------------------------------------------ flow metrics
 
 func TestStyxFlowMetricsHealthyWindow(t *testing.T) {
+	t.Parallel()
 	engine, _, clock := newStyxXDRFixture(t, activeBeaconConfig())
 	t0 := clock.Now()
 	engine.recordStyxFlowHealth(CoreStyxFlowHealth{Emitted: 100, RingDrops: 0}, t0)
@@ -90,6 +92,7 @@ func TestStyxFlowMetricsHealthyWindow(t *testing.T) {
 }
 
 func TestStyxFlowMetricsDegradeOnDropRatioNotOnEnforcement(t *testing.T) {
+	t.Parallel()
 	engine, state, clock := newStyxXDRFixture(t, activeBeaconConfig())
 	t0 := clock.Now()
 	engine.recordStyxFlowHealth(CoreStyxFlowHealth{Emitted: 1000, RingDrops: 0, PolicyDrops: 0}, t0)
@@ -128,6 +131,7 @@ func TestStyxFlowMetricsDegradeOnDropRatioNotOnEnforcement(t *testing.T) {
 }
 
 func TestStyxFlowMetricsDegradeOnDrainLagAndStaleHealth(t *testing.T) {
+	t.Parallel()
 	engine, _, clock := newStyxXDRFixture(t, activeBeaconConfig())
 	t0 := clock.Now()
 	engine.recordStyxFlowHealth(CoreStyxFlowHealth{Emitted: 10}, t0)
@@ -159,6 +163,7 @@ func TestStyxFlowMetricsDegradeOnDrainLagAndStaleHealth(t *testing.T) {
 }
 
 func TestStyxFlowMetricsOffAndUnavailableAreNotDegraded(t *testing.T) {
+	t.Parallel()
 	offCfg := activeBeaconConfig()
 	offCfg.Mode = StyxModeOff
 	offEngine, _, _ := newStyxXDRFixture(t, offCfg)
@@ -175,6 +180,7 @@ func TestStyxFlowMetricsOffAndUnavailableAreNotDegraded(t *testing.T) {
 }
 
 func TestStyxStatusViewSeparatesEnforcementFromTelemetry(t *testing.T) {
+	t.Parallel()
 	server, _, engine := styxAPIFixture(t)
 	now := time.Now().UTC()
 	engine.recordStyxFlowHealth(CoreStyxFlowHealth{Emitted: 500, RingDrops: 3, PolicyDrops: 0}, now)

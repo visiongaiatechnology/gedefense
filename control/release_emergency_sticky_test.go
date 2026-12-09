@@ -24,6 +24,7 @@ import (
 // every other error may not. The test asserts the error class first, so it can never pass for the
 // wrong reason.
 func TestAnUnreadableEmergencyMarkerCountsAsAnActiveStop(t *testing.T) {
+	t.Parallel()
 	blocker := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)

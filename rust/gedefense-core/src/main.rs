@@ -49,7 +49,10 @@ mod credential_guard;
 #[cfg(test)]
 mod credential_guard_tests;
 #[cfg(test)]
+#[cfg(test)]
 mod process_tree_maintenance_tests;
+#[cfg(test)]
+mod process_tree_systemd_tests;
 mod quarantine;
 mod ransom;
 #[cfg(test)]

@@ -98,6 +98,7 @@ func newHybridFixture(t *testing.T) *hybridFixture {
 
 // TestHybridEnvelopeRoundTrip covers canonical marshal/parse and the getters.
 func TestHybridEnvelopeRoundTrip(t *testing.T) {
+	t.Parallel()
 	fixture := newHybridFixture(t)
 	if len(fixture.encoded) > MaxHybridEnvelopeSize {
 		t.Fatalf("envelope size %d exceeds MaxHybridEnvelopeSize %d", len(fixture.encoded), MaxHybridEnvelopeSize)
@@ -137,6 +138,7 @@ func TestHybridEnvelopeRoundTrip(t *testing.T) {
 // TestHybridEnvelopeKeyIDs covers the optional key identifiers and their
 // consistency rules.
 func TestHybridEnvelopeKeyIDs(t *testing.T) {
+	t.Parallel()
 	fixture := newHybridFixture(t)
 	mlKeyID := bytes.Repeat([]byte{0xa1}, 32)
 	slhKeyID := bytes.Repeat([]byte{0xb2}, 16)
@@ -178,6 +180,7 @@ func TestHybridEnvelopeKeyIDs(t *testing.T) {
 // receives the canonical signed message (domain bytes followed by the artifact
 // message).
 func TestHybridVerifyBothValid(t *testing.T) {
+	t.Parallel()
 	fixture := newHybridFixture(t)
 	if err := VerifyHybridEnvelope(fixture.envelope, fixture.domain, fixture.message, fixture.publicKey, fixture.slhPublicKey, fixture.verifier); err != nil {
 		t.Fatalf("VerifyHybridEnvelope: %v", err)
@@ -199,6 +202,7 @@ func TestHybridVerifyBothValid(t *testing.T) {
 
 // TestHybridVerifyMLTampered rejects a single-bit change in the ML-DSA-87 part.
 func TestHybridVerifyMLTampered(t *testing.T) {
+	t.Parallel()
 	fixture := newHybridFixture(t)
 	mlSignature := fixture.envelope.MLDSA87Signature()
 	mlSignature[len(mlSignature)/2] ^= 0x01
@@ -214,6 +218,7 @@ func TestHybridVerifyMLTampered(t *testing.T) {
 // TestHybridVerifySLHTampered rejects a changed SLH-DSA part even when the
 // ML-DSA-87 part is valid: both signatures are mandatory.
 func TestHybridVerifySLHTampered(t *testing.T) {
+	t.Parallel()
 	fixture := newHybridFixture(t)
 	slhSignature := append([]byte(nil), fixture.slhSignature...)
 	slhSignature[len(slhSignature)-1] ^= 0x01
@@ -234,6 +239,7 @@ func TestHybridVerifySLHTampered(t *testing.T) {
 // TestHybridVerifyNoPartialSuccess covers both-invalid and single-invalid
 // combinations: there is no one-of-two success path.
 func TestHybridVerifyNoPartialSuccess(t *testing.T) {
+	t.Parallel()
 	fixture := newHybridFixture(t)
 	mlSignature := fixture.envelope.MLDSA87Signature()
 	mlSignature[0] ^= 0x01
@@ -258,6 +264,7 @@ func TestHybridVerifyNoPartialSuccess(t *testing.T) {
 // TestHybridVerifyDomainMismatch binds the envelope to the caller's pinned
 // trust purpose.
 func TestHybridVerifyDomainMismatch(t *testing.T) {
+	t.Parallel()
 	fixture := newHybridFixture(t)
 	if err := VerifyHybridEnvelope(fixture.envelope, DomainForensics, fixture.message, fixture.publicKey, fixture.slhPublicKey, fixture.verifier); !errors.Is(err, ErrHybridDomain) {
 		t.Fatalf("wrong expected domain: got %v, want ErrHybridDomain", err)
@@ -269,6 +276,7 @@ func TestHybridVerifyDomainMismatch(t *testing.T) {
 
 // TestHybridVerifyMissingComponents rejects nil/invalid verification inputs.
 func TestHybridVerifyMissingComponents(t *testing.T) {
+	t.Parallel()
 	fixture := newHybridFixture(t)
 	if err := VerifyHybridEnvelope(nil, fixture.domain, fixture.message, fixture.publicKey, fixture.slhPublicKey, fixture.verifier); !errors.Is(err, ErrHybridParse) {
 		t.Fatalf("nil envelope: got %v, want ErrHybridParse", err)
@@ -291,6 +299,7 @@ func TestHybridVerifyMissingComponents(t *testing.T) {
 // TestHybridEnvelopeStrictSignatureLengths rejects non-fixed-size signatures at
 // construction time.
 func TestHybridEnvelopeStrictSignatureLengths(t *testing.T) {
+	t.Parallel()
 	fixture := newHybridFixture(t)
 	mlSignature := fixture.envelope.MLDSA87Signature()
 	if _, err := NewHybridEnvelope(fixture.domain, mlSignature[:len(mlSignature)-1], fixture.slhSignature, nil, nil); !errors.Is(err, ErrHybridSignatureEncoding) {
@@ -307,6 +316,7 @@ func TestHybridEnvelopeStrictSignatureLengths(t *testing.T) {
 // TestHybridParseStrictRejection mutates a valid encoding and proves every
 // structural violation is rejected.
 func TestHybridParseStrictRejection(t *testing.T) {
+	t.Parallel()
 	base := newHybridFixture(t).encoded
 	domainLen := int(binary.BigEndian.Uint16(base[hybridDomainLenOffset:]))
 
@@ -441,6 +451,7 @@ func TestHybridParseStrictRejection(t *testing.T) {
 
 // TestCanonicalHybridMessage pins the canonical signed bytes.
 func TestCanonicalHybridMessage(t *testing.T) {
+	t.Parallel()
 	message := []byte("artifact bytes")
 	canonical, err := CanonicalHybridMessage(DomainReleaseManifest, message)
 	if err != nil {

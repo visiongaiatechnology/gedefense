@@ -11,6 +11,7 @@ import (
 )
 
 func TestAirlock_ValidPNG(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	inspector, err := NewAirlockInspector(tempDir, 10<<20)
 	if err != nil {
@@ -36,6 +37,7 @@ func TestAirlock_ValidPNG(t *testing.T) {
 }
 
 func TestAirlock_DisguisedExecutable(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	inspector, _ := NewAirlockInspector(tempDir, 10<<20)
 
@@ -60,6 +62,7 @@ func TestAirlock_DisguisedExecutable(t *testing.T) {
 }
 
 func TestAirlock_PolyglotScriptPayload(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	inspector, _ := NewAirlockInspector(tempDir, 10<<20)
 
@@ -84,6 +87,7 @@ func TestAirlock_PolyglotScriptPayload(t *testing.T) {
 }
 
 func TestAirlock_ActiveContentUploadsAreDetected(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	inspector, _ := NewAirlockInspector(tempDir, 10<<20)
 
@@ -126,6 +130,7 @@ func TestAirlock_ActiveContentUploadsAreDetected(t *testing.T) {
 }
 
 func TestAirlock_MIMEActiveContentMismatch(t *testing.T) {
+	t.Parallel()
 	inspector, _ := NewAirlockInspector(t.TempDir(), 10<<20)
 	svgPayload := []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>")
 	if result, err := inspector.InspectBytes("innocent.png", svgPayload); err == nil || result == nil || result.IsClean {
@@ -134,6 +139,7 @@ func TestAirlock_MIMEActiveContentMismatch(t *testing.T) {
 }
 
 func TestAirlock_StageInJail(t *testing.T) {
+	t.Parallel()
 	tempDir := t.TempDir()
 	jailDir := filepath.Join(tempDir, "jail")
 	_ = os.MkdirAll(jailDir, 0700)
@@ -176,6 +182,7 @@ func TestAirlock_StageInJail(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestAirlock_InspectFileRejectsPathsOutsideStagingRoot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	inspector, err := NewAirlockInspector(root, 10<<20)
 	if err != nil {
@@ -217,6 +224,7 @@ func TestAirlock_InspectFileRejectsPathsOutsideStagingRoot(t *testing.T) {
 }
 
 func TestAirlock_InspectFileRejectsSymlinks(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	inspector, err := NewAirlockInspector(root, 10<<20)
 	if err != nil {
@@ -249,6 +257,7 @@ func TestAirlock_InspectFileRejectsSymlinks(t *testing.T) {
 }
 
 func TestAirlock_InspectFileScansBeyond64KiB(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	inspector, err := NewAirlockInspector(root, 10<<20)
 	if err != nil {
@@ -290,6 +299,7 @@ func TestAirlock_InspectFileScansBeyond64KiB(t *testing.T) {
 }
 
 func TestAirlock_ScriptCapableExtensionsAreFlaggedTopLevel(t *testing.T) {
+	t.Parallel()
 	inspector, err := NewAirlockInspector(t.TempDir(), 10<<20)
 	if err != nil {
 		t.Fatal(err)
@@ -321,6 +331,7 @@ func TestAirlock_ScriptCapableExtensionsAreFlaggedTopLevel(t *testing.T) {
 }
 
 func TestAirlock_InspectFileRejectsBeyondScanBudget(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	inspector, err := NewAirlockInspector(root, 100<<20)
 	if err != nil {

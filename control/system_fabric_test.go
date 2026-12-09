@@ -49,6 +49,7 @@ func systemFabricPayload(t *testing.T, settings *SettingsStore, mutate func(fabr
 // TestSystemRateLimitRevisionTakesEffect proves the limiter is live and that a
 // tightening revision clamps buckets that already exceed the new allowance.
 func TestSystemRateLimitRevisionTakesEffect(t *testing.T) {
+	t.Parallel()
 	limiter := NewRateLimiter(6000, 1000)
 	now := time.Unix(1700000000, 0).UTC()
 	// Fill the bucket for one identity up to the old burst.
@@ -91,6 +92,7 @@ func TestSystemRateLimitRevisionTakesEffect(t *testing.T) {
 // TestSystemEventCacheRevisionTrimsImmediately proves a tightened ring budget is
 // applied to the current state rather than only to future events.
 func TestSystemEventCacheRevisionTrimsImmediately(t *testing.T) {
+	t.Parallel()
 	state := NewState("test", defaultConfig())
 	for index := 0; index < 200; index++ {
 		state.AddEvent(Event{Severity: "info", Kind: "test", Source: "test", Message: "filler"})
@@ -115,6 +117,7 @@ func TestSystemEventCacheRevisionTrimsImmediately(t *testing.T) {
 // TestSystemPayloadCeilingIsEnforcedBeforeHandlers proves the ceiling is applied
 // in the middleware, so a handler cannot be reached with a larger body.
 func TestSystemPayloadCeilingIsEnforcedBeforeHandlers(t *testing.T) {
+	t.Parallel()
 	server, settings, _, _ := systemFixture(t)
 	// Practical fixture ceiling: the validator refuses anything below 64 KiB, so a
 	// large but valid body proves the middleware bound rather than the handler's.
@@ -144,6 +147,7 @@ func TestSystemPayloadCeilingIsEnforcedBeforeHandlers(t *testing.T) {
 
 // TestSystemSettingsRejectUnsafeConfiguration covers the validator.
 func TestSystemSettingsRejectUnsafeConfiguration(t *testing.T) {
+	t.Parallel()
 	server, settings, _, _ := systemFixture(t)
 	cases := []struct {
 		name   string
@@ -180,6 +184,7 @@ func TestSystemSettingsRejectUnsafeConfiguration(t *testing.T) {
 // TestSystemMetricsExpositionCanBeDisabled proves the switch removes the endpoint
 // instead of serving an empty document.
 func TestSystemMetricsExpositionCanBeDisabled(t *testing.T) {
+	t.Parallel()
 	server, settings, _, _ := systemFixture(t)
 
 	before := fabricRequest(t, server, http.MethodGet, "/metrics", nil)
@@ -199,6 +204,7 @@ func TestSystemMetricsExpositionCanBeDisabled(t *testing.T) {
 // TestSystemDocumentWithoutNamespaceStillAuthenticates guards the migration path
 // for a settings document written before the System namespace existed.
 func TestSystemDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "runtime.key")
@@ -252,6 +258,7 @@ func TestSystemDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 }
 
 func TestFabricSystemSchemaRegistryCoversEveryAdvertisedKey(t *testing.T) {
+	t.Parallel()
 	server, settings, _, _ := systemFixture(t)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/settings/schema", nil)
 	if rec.Code != http.StatusOK {
@@ -326,6 +333,7 @@ func TestFabricSystemSchemaRegistryCoversEveryAdvertisedKey(t *testing.T) {
 }
 
 func TestSystemBudgetAuditIsStable(t *testing.T) {
+	t.Parallel()
 	settings := defaultSystemFabricSettings(Config{})
 	first := systemBudgetAudit(settings)
 	for attempt := 0; attempt < 5; attempt++ {

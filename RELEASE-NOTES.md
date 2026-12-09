@@ -1,6 +1,24 @@
 # Release Notes
 
-## 6.4.1 — 2026-12-06 — GeDefense Compliance Readiness (NIS2 / BSIG / ISO 27001 / BSI) & Botnet-/Protokollierungs-Hotfix *(Current release)*
+## 6.4.2 — 2026-12-09 — GeDefense Vasili Edition (Community Edition / CE) *(Current release)*
+
+**`6.4.2` ist das Stabilitäts-, Hosting-Panel-Kompatibilitäts- und Incident-Remediation-Release auf Basis von `6.4.1`.** Es schützt `systemd`-Kerndienste und verifizierte Hosting-Panel-Wartungsprozesse vor `XDR.RANSOM_RENAME_STORM`-Self-DoS ohne `comm`-Spoof-Schwächung, automatisiert die Wiederherstellung nach reinen Kernel-Update-Reboots (`PROMOTE:CANARY → PROMOTE:ENFORCE`), beseitigt `PID 0` / `XDR.BPF_LINK_TAMPER`-Fehlalarme bei eingeschränkter BPF-Enumeration, ergänzt eine XDP-/TC-Pre-Conntrack-Abwehr für `CVE-2026-139281` sowie einen passiven L7-Inline-Upstream-Watchdog und einen rein lesenden Panel-Preflight (`AP1`–`AP5`).
+
+### Highlights (`2026-12-08` / `2026-12-09`)
+- **Systemd-Infrastruktur & Hosting-Panel-Schutz ohne `comm`-Bypass:** 3-Schichten-Schutz (`EXEC_INODE_ALLOW_RANSOM_POOL_META`, kernel-eigene `/system.slice/<unit>`-Cgroup + `eUID` + root-owned symlink-freie Panel-Pfade für aaPanel, Plesk, cPanel/EA4, DirectAdmin, HestiaCP, CyberPanel, KeyHelp, OpenLiteSpeed, ISPConfig) ausschließlich für `XDR.RANSOM_RENAME_STORM`; `XDR.RANSOM_ENTROPY_BURST` und `MEMFD_EXEC` bleiben voll aktiv.
+- **Auto-Recovery nach reinem Kernel-Update-Reboot (`control/startup_auto_ladder.go`):** Automatische Ladder `PROMOTE:CANARY` → `PROMOTE:ENFORCE` bei reinem Kernel-Wechsel (Node/Interface unverändert, `KernelPolicyState=verified-enforce`, keine Blocker).
+- **`PID 0` / `XDR.BPF_LINK_TAMPER`-Fix (`cross_view/{bpf_ids.rs,wire.rs}`):** Isolierte `EPERM`/`EACCES`-Zählung statt Abbruch falscher Link-Tamper-Alarme bei inkompletter Programmsicht.
+- **IPv6 Pre-Conntrack-Härtung (`CVE-2026-139281`):** XDP- und TC-Guard verwirft IPv6-Fragmente (`44`) und >4-Hop-Extension-Chains vor `nf_conntrack` mit `INGRESS_HEALTH`-Zählern (ICMPv6 NDP/PMTU bleibt erlaubt).
+- **L7-Inline-Watchdog, Panel-Preflight & Titan-Diagnose (`AP3`–`AP5`):** Passiver TCP/Unix-Dial-Watchdog (`10 s`, 2-Fehler-Hysterese, keine Auto-Restarts), read-only `panel_preflight` (`panel.unit_conflict`, `panel.httpd_stop_race`, `panel.titan_untrusted_binary`) sowie Titan-Exec-Reason-Codes `11–13`.
+
+### Artefakte & Verifikation (`6.4.2`)
+- **Signierte Artefakte:** `VGT_GeDefense_V6_6.4.2_OneClick.run` (`SHA256: 00adb0bfb8c401b036108bd1d1299e476ce340678057ed0add441f035b05e252`), `VGT_GeDefense_V6_6.4.2_Source.zip` (`SHA256: c546047e0460a829910c648cf796f2382619e24bd163e82122200e4110fd5c07`), `dist/` (7 Artefakte auf `6.4.2` / `VGT4`).
+- **Lokal & Zielhost:** Rust (`common` 113, `core` 340/0/5, `cell-helper` 47/0/1, `ebpf` Release), Go `control` + `gateway` `-race`, `validate-linux-integration.py`, `SECURITY AUDIT PASS`, `DIST CONSISTENCY PASS` sowie Live-Rollout auf Ubuntu Kernel `7.0.0-44-generic` (`enforce`, `gaps=[]`, `l7.inline_upstream_healthy=true`, `panel_preflight=ok`).
+- **Ehrlich NOT_TESTED:** Live-Kernel-Update-Reboot-Ladder im realen Boot, echter `apt`-Re-Exec-Sturm, Live-IPv6-Traffic, künstlicher L7-Upstream-Flap und eigener HardRed-1.3-Lauf für `6.4.2`.
+
+Details: [`CHANGELOG.md`](CHANGELOG.md)
+
+## 6.4.1 — 2026-12-06 — GeDefense Compliance Readiness (NIS2 / BSIG / ISO 27001 / BSI) & Botnet-/Protokollierungs-Hotfix
 
 **`6.4.1` ist das EU/DE-Compliance-Readiness-Release und zugleich der aus der Live-Analyse vom 2026-12-06 vorgezogene P0-Hotfix** gegen synchrone Krypto-/Disk-Überlast durch Botnet-/Scan-Traffic. Es baut auf `6.4.0` (Post-Quantum-Kryptografie + nativer A/B-Offline-Updater) auf; Track A (`6.3.2`) und `6.4.0` bleiben vollständig enthalten.
 
@@ -14,20 +32,20 @@
 - **TTFA/Prevention:** Kernel-Drains 1 s → 100 ms (CrossView 200 ms); selektive `bpf_prog`-/io_uring-Prevention über Trust-Maps, `-EPERM` + Evidence/`sec_crit` im `enforce`-Modus, `observe` strikt non-blocking, Go-Sync verifizierter Loader-/Worker-Inodes, Evidence-first-Containment nur für untrusted Drop-Root-/Shell-Lineage.
 
 ### Audit-Remediation `VGT-AUDIT-20261206-6410`
-Die unabhängige Sicherheitsprüfung des 6.4.1-Stands (1 CRITICAL, 11 HIGH, 8 MEDIUM, 3 LOW) ist vollständig abgearbeitet: atomarer Parser-Cell-cgroup-Attach (FIND-001), Symlink-sichere Privilege-Boundary mit `gedefense-access-secret-copy` (FIND-002), comm-Spoof-Kill-Schutz (FIND-003), io_uring-TGID-Lifecycle (FIND-004), BPF-Guard-Wire-Contract (FIND-005), atomare Gateway-Session-Rotation (FIND-006), lesende Observer-Exports (FIND-007), PQC-Sidecar/Cutover (FIND-008), L7-/Feed-/Titan-/XDR-Härtungen inkl. `EscapedPath()` `%2F`-Parität und newest-first `/api/v1/l7/findings` (FIND-009–012, FIND-021), sowie Evidence-Recovery/Gzip/Upload/Updater/RBAC/PID-Reuse/Policy/Supply-Chain/Containment-Channels `CONTAIN_ADD`/`ALLOW_ADD` (FIND-013–023) und die Ketten CHAIN-001–005. Details: [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md).
+Die unabhängige Gegenprüfung des 6.4.1-Stands (1 CRITICAL, 11 HIGH, 8 MEDIUM, 3 LOW) ist vollständig abgearbeitet: atomarer Parser-Cell-cgroup-Attach (FIND-001), comm-Spoof-Schutz (FIND-003), io_uring-TGID-Lifecycle (FIND-004), BPF-Guard-Wire-Contract (FIND-005), Gateway-Session-Rotation (FIND-006), lesende Observer-Exports (FIND-007), PQC-Sidecar/Cutover (FIND-008), L7-/Feed-/Titan-/XDR-Härtungen (FIND-009–012), Evidence-Recovery/Gzip/Upload/Updater/RBAC/PID-Reuse/Policy/Supply-Chain (FIND-013–023) und die Ketten CHAIN-001…005. Details: [`docs/V6.4.1-AUDIT-REMEDIATION.md`](docs/V6.4.1-AUDIT-REMEDIATION.md). Lokaler Gate-Lauf `AUDIT_GATE_EXIT=0`; Live-Kernel-BPF/LSM und Live-A/B-Cutover bleiben als NOT_TESTED dokumentiert.
 
 ### Artefakte
-- `VGT_GeDefense_V6_6.4.1_OneClick.run`, `GeDefense-6.4.1-Desktop-OneClick.run`, `GeDefense-6.4.1-OneClick.run`, `VGT_GeDefense_V6_6.4.1_AB-Update.tar.gz`, `VGT_GeDefense_V6_6.4.1_Source.zip` (mit offline-signierten Ed25519/Release-Index-Ankern; `dist/` 7 Artefakte kohärent auf `6.4.1` / `VGT4`).
-- Nach dem A/B-Finalize muss `gedefense-control` kontrolliert neu gestartet werden, damit der neue `6.4.1`-Code und die Compliance-UI den aktiven Slot übernehmen.
+- `VGT_GeDefense_V6_6.4.1_AB-Update.tar.gz` (signiert mit dem **offline** Release-Key), `gedefense-control`/`gedefense-core`/`gedefense-updater`/`gedefense-access` 6.4.1, `dist/` 7 Artefakte @ 6.4.1.
+- Nach dem A/B-Finalize muss `gedefense-control` kontrolliert neu gestartet werden, damit der neue 6.4.1-Code und die Compliance-UI den aktiven Slot übernehmen.
 
-### Verifikationsstatus & Operator-Abnahme (`6.4.1`)
-- **Lokal & CI:** Go-/Race-/Vet-/Fuzz-/Gateway-Suites, Rust (`common`/`core`/`cell-helper` + eBPF release build), `SECURITY AUDIT PASS`, `DIST CONSISTENCY PASS (7/7 @ 6.4.1)`, Install-Smoke und Offline-A/B-Bundle-Prüfung bestanden.
-- **Snapshot-Benchmark (`Ubuntu 24.04` / Linux HWE 7.0, `03l-gedefense-6.4.1-max`):** `VGT HardRed 1.3.0` **`96.18 / 100 (PASS)`** (Efficacy `96.12`, FP `100.00` = 0 FP, Latency `93.00`, Overhead `95.51`, Anti-Spyware `S16–S20` `96.0` mit `100 %` Prevention & `127,9 ms` Median-TTFA) sowie `ARES 1.3` Adaptive Resilience **`94.73`** (`54/54` unterbrochene Ketten, `0` FP).
-- **Betreiber-Abnahme auf Zielhosts:** TPM-Live-Attestierung, produktionsspezifische PQC-Key-Rotation und echte Systemd-/APT-Ketten außerhalb der Benchmark-VM verbleiben in der Verantwortung des Zielbetriebs.
+### Ehrlich NOT_TESTED
+- Echter Kernel-/LSM-/CAP_BPF-Lauf der neuen Prevention und HardRed-1.3-Re-Run (`AS-S16`/`AS-S17`/`AS-S19`, TTFA < 250 ms) auf Zielhost/VM.
+- Live-A/B-Update `6.4.0 → 6.4.1` auf einem Zielhost inkl. Health-Gate/Rollback/Restart und Live-Verifikation (`FIM=VERIFIED`, `AP-0=active`, `protection=enforce`, `blockers: []`).
+- Echter Botnet-Burst auf Produktionshardware (Unit-/Burst-Tests belegen O(1)-Deckel und Batch-Commits).
 
-Details: [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md) · [`CHANGELOG.md`](CHANGELOG.md)
+Details: [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md)
 
-## 6.4.0 — 2026-12-03 — GeDefense Vasili Edition (Community Edition / CE)
+## 6.4.0 — 2026-12-03 — GeDefense Vasili Edition (Community Edition / CE) *(Current release)*
 
 **`6.4.0` ist das Krypto- und Update-Release (Track B des Masterplans) auf Basis von `6.3.2`.** Es migriert die GeDefense-Vertrauenskette auf Post-Quantum-Signaturen (`ML-DSA-87` FIPS 204, `SLH-DSA-SHAKE-256s` FIPS 205, hybride Dual-Signatur für Root-/Offline-Artefakte) und MACs (`KMAC256`/`HMAC-SHA-512`, Core-IPC `VGT4`), und liefert den nativen, serverlosen A/B-Offline-Updater mit signierten Bundles, Preflight, Health-Gate, Auto-Rollback und Kernel-Schutz-Kontinuität. Track A (`6.3.2`: Ransom-Wartungsschutz, AIDE-Canary-Exclusion, RAM-/Event-Flut-Hygiene, Operations-Hygiene) ist enthalten und bleibt wirksam.
 

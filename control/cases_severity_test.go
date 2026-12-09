@@ -8,6 +8,7 @@ import "testing"
 // were dropped by the case gate while state.go recorded a successful ingest, so the
 // highest-scored detections of the product never reached the case store.
 func TestCaseEngineIngestsDisplayFormSeverity(t *testing.T) {
+	t.Parallel()
 	engine, _, _ := newTestCaseEngine(t, func(EvidenceRecord) error { return nil })
 
 	if err := engine.IngestIncident(testCaseIncident("incident-upper", "CRITICAL")); err != nil {
@@ -30,6 +31,7 @@ func TestCaseEngineIngestsDisplayFormSeverity(t *testing.T) {
 
 // Trim plus lower-case must cover the whole producer surface, not one spelling.
 func TestCaseEngineAcceptsMixedCaseProducerSeverities(t *testing.T) {
+	t.Parallel()
 	for _, severity := range []string{"CRITICAL", "Critical", " critical ", "HIGH", "High"} {
 		engine, _, _ := newTestCaseEngine(t, func(EvidenceRecord) error { return nil })
 		if err := engine.IngestIncident(testCaseIncident("incident-"+severity, severity)); err != nil {
@@ -45,6 +47,7 @@ func TestCaseEngineAcceptsMixedCaseProducerSeverities(t *testing.T) {
 // error here would feed noteCaseHistoryFailure and degrade the platform for an
 // incident that is correctly not a case.
 func TestCaseEngineKeepsObservationSeveritiesCased(t *testing.T) {
+	t.Parallel()
 	for _, severity := range []string{"info", "low", "INFO", "Low"} {
 		engine, _, _ := newTestCaseEngine(t, func(EvidenceRecord) error { return nil })
 		if err := engine.IngestIncident(testCaseIncident("incident-"+severity, severity)); err != nil {
@@ -59,6 +62,7 @@ func TestCaseEngineKeepsObservationSeveritiesCased(t *testing.T) {
 // A value outside the closed vocabulary is a producer bug. It must be reported so
 // noteCaseHistoryFailure can surface it, instead of the store claiming success.
 func TestCaseEngineRejectsUnknownSeverity(t *testing.T) {
+	t.Parallel()
 	engine, _, _ := newTestCaseEngine(t, func(EvidenceRecord) error { return nil })
 	if err := engine.IngestIncident(testCaseIncident("incident-unknown", "catastrophic")); err == nil {
 		t.Fatal("an unknown severity must be reported, got nil")
@@ -72,6 +76,7 @@ func TestCaseEngineRejectsUnknownSeverity(t *testing.T) {
 // direct AddIncident callers. It must normalise before the fingerprint, the case
 // engine and the dashboard snapshot see the value.
 func TestStateAddIncidentNormalisesDisplaySeverity(t *testing.T) {
+	t.Parallel()
 	state := NewState("test", defaultConfig())
 	engine, _, _ := newTestCaseEngine(t, func(EvidenceRecord) error { return nil })
 	if err := state.AttachCases(engine); err != nil {

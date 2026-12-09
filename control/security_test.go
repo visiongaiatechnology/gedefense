@@ -8,6 +8,7 @@ import (
 )
 
 func TestDashboardTokenIsStrictPrivate256BitMaterial(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "dashboard.token")
 	token, err := loadOrCreateToken(path)
@@ -32,6 +33,7 @@ func TestDashboardTokenIsStrictPrivate256BitMaterial(t *testing.T) {
 }
 
 func TestSecretFilesRejectSymlinkAndPermissiveModes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	realPath := filepath.Join(dir, "real.key")
 	if err := os.WriteFile(realPath, make([]byte, 32), 0o600); err != nil {
@@ -67,6 +69,7 @@ func TestSecretFilesRejectSymlinkAndPermissiveModes(t *testing.T) {
 }
 
 func TestTokenComparisonUsesFixedLengthDigests(t *testing.T) {
+	t.Parallel()
 	if !tokenEqual("operator-secret", "operator-secret") {
 		t.Fatal("equal tokens were rejected")
 	}

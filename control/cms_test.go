@@ -14,6 +14,7 @@ import (
 )
 
 func TestCMSDetectsWordPressAndRelaxesAdminWithoutLogin(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	engine := NewCMSEngine(filepath.Join(dir, "settings.json"), filepath.Join(dir, "bridge.key"))
 	req := l7NormalizedRequest{Host: "example.test", Path: "/wp-admin/post.php", Method: http.MethodPost}
@@ -32,6 +33,7 @@ func TestCMSDetectsWordPressAndRelaxesAdminWithoutLogin(t *testing.T) {
 }
 
 func TestCMSBridgeDecryptsLeaseAndRejectsTampering(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "bridge.log")
 	engine := NewCMSEngine(filepath.Join(dir, "settings.json"), filepath.Join(dir, "bridge.key"))

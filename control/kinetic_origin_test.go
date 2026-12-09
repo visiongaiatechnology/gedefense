@@ -10,6 +10,7 @@ import (
 // level 1 list contains networks already observed attacking, so correlating it would
 // mean recording known-bad sources and letting them through.
 func TestFireholLevelOneIsEnforcedAsBlock(t *testing.T) {
+	t.Parallel()
 	var found bool
 	for _, source := range DefaultThreatFeedSources {
 		if source.ID != "firehol-level-1" {
@@ -31,6 +32,7 @@ func TestFireholLevelOneIsEnforcedAsBlock(t *testing.T) {
 // reported zero blocked while the kernel was dropping that exact address. Enforcement
 // has two paths and both must be visible.
 func TestBlockedSourcesIncludeFeedEnforcement(t *testing.T) {
+	t.Parallel()
 	index := NewThreatIndex()
 	// Replace takes the canonical CIDR form the feed parser produces: a bare address is
 	// normalised to /32 or /128 before it reaches the index. Passing a bare address
@@ -69,6 +71,7 @@ func TestBlockedSourcesIncludeFeedEnforcement(t *testing.T) {
 // position. A host whose only addresses are private cannot be geolocated, and the
 // result must say so rather than place the marker somewhere on earth.
 func TestKineticOriginIsHonestAboutWhatItCannotResolve(t *testing.T) {
+	t.Parallel()
 	server := &APIServer{}
 	origin := server.resolveKineticOrigin()
 
@@ -93,6 +96,7 @@ func TestKineticOriginIsHonestAboutWhatItCannotResolve(t *testing.T) {
 // TestPrivateAddressClassificationMatchesTheRedactor proves the map and the forensics
 // redaction agree on what counts as internal, so the two cannot drift apart.
 func TestPrivateAddressClassificationMatchesTheRedactor(t *testing.T) {
+	t.Parallel()
 	internal := []string{"10.0.0.1", "172.16.5.4", "192.168.1.1", "127.0.0.1", "100.64.0.1", "169.254.1.1"}
 	for _, raw := range internal {
 		if !isPrivateAddress(net.ParseIP(raw)) {

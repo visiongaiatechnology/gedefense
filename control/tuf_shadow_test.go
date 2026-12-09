@@ -10,6 +10,7 @@ import (
 )
 
 func TestTufShadowParseAcceptsBoundedDocuments(t *testing.T) {
+	t.Parallel()
 	text := []byte("# comment\n203.0.113.7\n198.51.100.9 ; annotation\n2001:db8::9\n")
 	document, err := ShadowParseFeedBytes(text, DefaultTUFShadowLimits(1000, 1<<20))
 	if err != nil {
@@ -43,6 +44,7 @@ func TestTufShadowParseAcceptsBoundedDocuments(t *testing.T) {
 }
 
 func TestTufShadowParseRejectsOutOfBoundDocuments(t *testing.T) {
+	t.Parallel()
 	baseLimits := DefaultTUFShadowLimits(1000, 1<<20)
 
 	tooLarge := make([]byte, 4096)
@@ -92,6 +94,7 @@ func TestTufShadowParseRejectsOutOfBoundDocuments(t *testing.T) {
 }
 
 func TestTufShadowValidateFeedBytesIntegrationPoint(t *testing.T) {
+	t.Parallel()
 	if err := tufShadowValidateFeedBytes(nil, 100, 1<<20); err != nil {
 		t.Fatalf("empty document must keep the existing empty-download semantics: %v", err)
 	}

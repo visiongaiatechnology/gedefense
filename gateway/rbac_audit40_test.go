@@ -11,6 +11,7 @@ import (
 )
 
 func TestGatewayCriticalRouteUsesEscapedRequestPath(t *testing.T) {
+	t.Parallel()
 	critical := httptest.NewRequest(http.MethodPost, "http://127.0.0.1/api/v1/quarantine/prune", nil)
 	if !gatewayCriticalRouteRequest(critical) {
 		t.Fatal("plain critical request not classified")
@@ -29,6 +30,7 @@ func TestGatewayCriticalRouteUsesEscapedRequestPath(t *testing.T) {
 }
 
 func TestGatewayCriticalRouteRejectsPathDesync(t *testing.T) {
+	t.Parallel()
 	critical := []string{
 		"/api/v1/quarantine/prune",
 		"/api/v1/xdr/review/abc-123/ack",

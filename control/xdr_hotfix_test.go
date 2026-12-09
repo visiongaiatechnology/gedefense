@@ -9,6 +9,7 @@ import (
 // F-HOTFIX-3 regression: a contain decision must never fall through to an
 // untracked SIGSTOP when the reversible response engine is unavailable.
 func TestContainRefusesUntrackedFreezeWithoutResponseEngine(t *testing.T) {
+	t.Parallel()
 	cfg := Config{}
 	cfg.XDR.DedupeSeconds = 120
 	state := NewState("test", cfg)

@@ -65,6 +65,7 @@ func v6AutoArmFixture(t *testing.T) (Config, *State, *SettingsStore, *ReleaseCon
 }
 
 func TestV6SafeAutoArmOnEnforceAndRespectOverride(t *testing.T) {
+	t.Parallel()
 	_, _, settings, release := v6AutoArmFixture(t)
 
 	initial := settings.Get()

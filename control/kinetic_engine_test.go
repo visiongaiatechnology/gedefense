@@ -16,6 +16,7 @@ func newTestKineticEngine(t *testing.T) (*KineticEngine, *State) {
 }
 
 func TestKineticSingleIPRateTrigger(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	srcIP := net.ParseIP("203.0.113.50")
 	now := time.Now().UTC().Truncate(time.Minute)
@@ -68,6 +69,7 @@ func TestKineticSingleIPRateTrigger(t *testing.T) {
 }
 
 func TestKineticVelocityBurstTrigger(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	srcIP := net.ParseIP("203.0.113.99")
 	now := time.Now().UTC()
@@ -102,6 +104,7 @@ func TestKineticVelocityBurstTrigger(t *testing.T) {
 }
 
 func TestKineticSubnetV4Aggregation(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC()
 
@@ -144,6 +147,7 @@ func TestKineticSubnetV4Aggregation(t *testing.T) {
 }
 
 func TestKineticSubnetV6Aggregation(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC()
 
@@ -187,6 +191,7 @@ func TestKineticSubnetV6Aggregation(t *testing.T) {
 }
 
 func TestKineticPortscanDetection(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	srcIP := net.ParseIP("203.0.113.77")
 	now := time.Now().UTC()
@@ -219,6 +224,7 @@ func TestKineticPortscanDetection(t *testing.T) {
 }
 
 func TestKineticManagementAllowlistImmunity(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	// 192.0.2.10 was in allowlist
 	allowlistedIP := net.ParseIP("192.0.2.10")
@@ -242,6 +248,7 @@ func TestKineticManagementAllowlistImmunity(t *testing.T) {
 }
 
 func TestKineticMalformedTCPFlags(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	srcIP := net.ParseIP("203.0.113.88")
 	now := time.Now().UTC()
@@ -272,6 +279,7 @@ func TestKineticMalformedTCPFlags(t *testing.T) {
 }
 
 func TestKineticSweepAndEviction(t *testing.T) {
+	t.Parallel()
 	eng, state := newTestKineticEngine(t)
 	srcIP := net.ParseIP("203.0.113.111")
 	now := time.Now().UTC()
@@ -306,6 +314,7 @@ func TestKineticSweepAndEviction(t *testing.T) {
 }
 
 func TestKineticAggregatedTCPFlagsDoNotInflateVelocity(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC()
 
@@ -341,6 +350,7 @@ func TestKineticAggregatedTCPFlagsDoNotInflateVelocity(t *testing.T) {
 }
 
 func TestKineticNeutralCarryoverUsesExactCounters(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC()
 
@@ -372,6 +382,7 @@ func TestKineticNeutralCarryoverUsesExactCounters(t *testing.T) {
 }
 
 func TestKineticKernelWindowEpochPreventsIPCBatchVelocityMerge(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC()
 	src := net.ParseIP("203.0.113.201")
@@ -395,6 +406,7 @@ func TestKineticKernelWindowEpochPreventsIPCBatchVelocityMerge(t *testing.T) {
 }
 
 func TestKineticIPRateDoesNotAccumulateAcrossMinuteBoundary(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC().Truncate(time.Minute)
 	src := net.ParseIP("203.0.113.202")
@@ -418,6 +430,7 @@ func TestKineticIPRateDoesNotAccumulateAcrossMinuteBoundary(t *testing.T) {
 }
 
 func TestKineticSYNFloodUsesCurrentMinuteHandshakeBalance(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC().Truncate(time.Minute)
 	src := net.ParseIP("203.0.113.203")
@@ -451,6 +464,7 @@ func TestKineticSYNFloodUsesCurrentMinuteHandshakeBalance(t *testing.T) {
 }
 
 func TestKineticLowSlowScanSurvivesMinuteIdleHistory(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC()
 	src := net.ParseIP("203.0.113.205")
@@ -477,6 +491,7 @@ func TestKineticLowSlowScanSurvivesMinuteIdleHistory(t *testing.T) {
 }
 
 func TestKineticSubnetWindowsDoNotAccumulateForever(t *testing.T) {
+	t.Parallel()
 	t.Run("ipv4-24", func(t *testing.T) {
 		eng, _ := newTestKineticEngine(t)
 		now := time.Now().UTC()
@@ -521,6 +536,7 @@ func TestKineticSubnetWindowsDoNotAccumulateForever(t *testing.T) {
 }
 
 func TestKineticHighVolumeEstablishedTCPDataDoesNotCountAsAttackAttempts(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC().Truncate(time.Minute)
 	src := net.ParseIP("203.0.113.210")
@@ -546,6 +562,7 @@ func TestKineticHighVolumeEstablishedTCPDataDoesNotCountAsAttackAttempts(t *test
 }
 
 func TestKineticWideV4IsCampaignOnlyAndNeverDirectBlock(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC().Truncate(time.Minute)
 	ips := []net.IP{
@@ -582,6 +599,7 @@ func TestKineticWideV4IsCampaignOnlyAndNeverDirectBlock(t *testing.T) {
 }
 
 func TestKineticRuntimeDisableStopsDetection(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	cfg := defaultConfig()
 	runtime := defaultRuntimeSettings(cfg).Kinetic
@@ -598,6 +616,7 @@ func TestKineticRuntimeDisableStopsDetection(t *testing.T) {
 }
 
 func TestKineticRuntimeSYNThresholdIsHotReloaded(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	cfg := defaultConfig()
 	runtime := defaultRuntimeSettings(cfg).Kinetic

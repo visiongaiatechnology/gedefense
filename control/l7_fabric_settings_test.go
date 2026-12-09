@@ -69,6 +69,7 @@ func decodeFabricView(t *testing.T, body []byte) FabricModuleView {
 }
 
 func TestFabricL7HotRevisionReachesLiveSnapshot(t *testing.T) {
+	t.Parallel()
 	server, settings, _, engine := l7FabricFixture(t)
 
 	payload := l7MutationPayload(t, settings, func(fabric *L7FabricSettings) {
@@ -118,6 +119,7 @@ func TestFabricL7HotRevisionReachesLiveSnapshot(t *testing.T) {
 }
 
 func TestFabricL7RestartClassIsPersistedButNotSilentlyActivated(t *testing.T) {
+	t.Parallel()
 	server, settings, release, engine := l7FabricFixture(t)
 	before := engine.LiveSettings().MaxConcurrent
 
@@ -173,6 +175,7 @@ func TestFabricL7RestartClassIsPersistedButNotSilentlyActivated(t *testing.T) {
 }
 
 func TestFabricL7RuleRegistrySuppressesDetection(t *testing.T) {
+	t.Parallel()
 	server, settings, _, engine := l7FabricFixture(t)
 	request := l7Request("/search?q=%3Cscript%3Ealert(1)%3C/script%3E")
 
@@ -214,6 +217,7 @@ func TestFabricL7RuleRegistrySuppressesDetection(t *testing.T) {
 }
 
 func TestFabricL7AlertOnlyRulesCannotAuthoriseABlock(t *testing.T) {
+	t.Parallel()
 	settings := defaultConfig().L7
 	fabric := defaultL7FabricSettings(settings)
 	fabric.Rules = []L7RuleOverride{{ID: "L7.XSS.SCRIPT_TAG", Enabled: true, Score: 200, Confidence: 99, AlertOnly: true}}
@@ -245,6 +249,7 @@ func TestFabricL7AlertOnlyRulesCannotAuthoriseABlock(t *testing.T) {
 }
 
 func TestFabricL7RejectsUnsafeCombinations(t *testing.T) {
+	t.Parallel()
 	server, settings, _, _ := l7FabricFixture(t)
 	cases := []struct {
 		name   string
@@ -296,6 +301,7 @@ func TestFabricL7RejectsUnsafeCombinations(t *testing.T) {
 // the Application Defense namespace existed. Such a document must still
 // authenticate and must be upgraded in place rather than rejected.
 func TestFabricL7DocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.L7.Enabled = true
 	dir := t.TempDir()
@@ -347,6 +353,7 @@ func TestFabricL7DocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 }
 
 func TestFabricL7ModuleViewExposesEffectiveAndComputedTruth(t *testing.T) {
+	t.Parallel()
 	server, _, _, _ := l7FabricFixture(t)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/settings/l7", nil)
 	if rec.Code != http.StatusOK {
@@ -376,6 +383,7 @@ func TestFabricL7ModuleViewExposesEffectiveAndComputedTruth(t *testing.T) {
 }
 
 func TestFabricL7SchemaRegistryCoversEveryAdvertisedKey(t *testing.T) {
+	t.Parallel()
 	server, settings, _, _ := l7FabricFixture(t)
 
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/settings/schema", nil)

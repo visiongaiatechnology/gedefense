@@ -15,6 +15,7 @@ import (
 )
 
 func TestGIEFCapabilityMapping(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name           string
 		rule           string
@@ -89,6 +90,7 @@ func TestGIEFCapabilityMapping(t *testing.T) {
 }
 
 func TestGIEFCorrelationQualityMatrix(t *testing.T) {
+	t.Parallel()
 	// Kernel-proven evidence plus the cryptographic platform-integrity checks may
 	// claim OBSERVED. SELF_TAMPER is explicitly part of the closed OBSERVED set.
 	observedRules := []string{
@@ -164,6 +166,7 @@ func TestGIEFCorrelationQualityMatrix(t *testing.T) {
 }
 
 func TestGIEFSensorMetadataMayOnlyDowngradeCorrelation(t *testing.T) {
+	t.Parallel()
 	engine := newGIEFTestEngine(t, false, "", true)
 	// A kernel finding whose own sensor declared that its evidence chain could
 	// not be verified (e.g. AP-5 LINKER_HOOK without a usable package database).
@@ -200,6 +203,7 @@ func TestGIEFSensorMetadataMayOnlyDowngradeCorrelation(t *testing.T) {
 }
 
 func TestGIEFSBCFamilyTableIsClosedAndComplete(t *testing.T) {
+	t.Parallel()
 	// The closed family set is exactly the eight AP-6 families.
 	families := []string{
 		SBCFamilyProvenance, SBCFamilyExecution, SBCFamilyKernel, SBCFamilyCredential,
@@ -340,6 +344,7 @@ var giefRuleLiteralPattern = regexp.MustCompile(`"(XDR\.[A-Z0-9_.]+)"`)
 // families, and every id the closed tables do not know lands on the documented
 // default family and is counted.
 func TestGIEFSBCFamilySourceScan(t *testing.T) {
+	t.Parallel()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatalf("read package directory: %v", err)
@@ -401,6 +406,7 @@ func TestGIEFSBCFamilySourceScan(t *testing.T) {
 }
 
 func TestGIEFPrefixTableIsLongestFirst(t *testing.T) {
+	t.Parallel()
 	// Deterministic classification requires that a more specific prefix is
 	// always consulted before a shorter one that also matches.
 	for i := 1; i < len(giefRulePrefixClassifications); i++ {
@@ -413,6 +419,7 @@ func TestGIEFPrefixTableIsLongestFirst(t *testing.T) {
 }
 
 func TestGIEFPriorChainMetadataDoesNotClassifyCurrentFinding(t *testing.T) {
+	t.Parallel()
 	engine := newGIEFTestEngine(t, false, "", true)
 	// The correlator places prior chain nodes before the finding's own node. A
 	// prior node's declaration must not classify (or downgrade) the current

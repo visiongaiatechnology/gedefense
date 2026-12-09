@@ -16,6 +16,7 @@ import "testing"
 // start must refuse, while test fixtures may still build a plaintext store deliberately. Should this
 // test ever fail, the vulnerability is back - not a formatting problem.
 func TestAnEmptyStorageKeyPathIsRefusedAtStartup(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		mutate func(*Config)

@@ -54,6 +54,7 @@ func threatIntelPayload(t *testing.T, settings *SettingsStore, mutate func(fabri
 }
 
 func TestFabricThreatIntelHotRevisionReachesLiveFeedManager(t *testing.T) {
+	t.Parallel()
 	server, settings, feeds := threatIntelFixture(t)
 
 	payload := threatIntelPayload(t, settings, func(fabric *ThreatIntelFabricSettings) {
@@ -106,6 +107,7 @@ func TestFabricThreatIntelHotRevisionReachesLiveFeedManager(t *testing.T) {
 }
 
 func TestFabricThreatIntelRejectsUnsafeConfiguration(t *testing.T) {
+	t.Parallel()
 	server, settings, _ := threatIntelFixture(t)
 	cases := []struct {
 		name   string
@@ -158,6 +160,7 @@ func TestFabricThreatIntelRejectsUnsafeConfiguration(t *testing.T) {
 }
 
 func TestFabricThreatIntelCompositionIsDeterministicAndPriorityOrdered(t *testing.T) {
+	t.Parallel()
 	_, settings, feeds := threatIntelFixture(t)
 	fabric := effectiveThreatIntelSettings(settings.Get())
 	fabric.Enabled = true
@@ -193,6 +196,7 @@ func TestFabricThreatIntelCompositionIsDeterministicAndPriorityOrdered(t *testin
 }
 
 func TestThreatIntelValidationPolicyRejectsCorruptDownloads(t *testing.T) {
+	t.Parallel()
 	policy := ThreatIntelValidationSettings{IPv4Enabled: true, IPv6Enabled: true, MalformedEntryPermille: 250, GenerationPolicy: "bump"}
 
 	// A feed that is mostly garbage must be refused so the active generation is
@@ -256,6 +260,7 @@ func TestThreatIntelValidationPolicyRejectsCorruptDownloads(t *testing.T) {
 }
 
 func TestThreatIntelRetryClassificationAndTransportPolicy(t *testing.T) {
+	t.Parallel()
 	if threatFeedRetryable(nil) {
 		t.Fatal("a successful attempt was classified as retryable")
 	}
@@ -300,6 +305,7 @@ func TestThreatIntelRetryClassificationAndTransportPolicy(t *testing.T) {
 }
 
 func TestThreatIntelGenerationPolicyKeepsIdenticalDownloadsStable(t *testing.T) {
+	t.Parallel()
 	items := []string{"203.0.113.1/32", "203.0.113.2/32"}
 	digest := computeFingerprint(items)
 	state := &FeedGenerationState{ID: "feodo-c2", Action: FeedActionBlock, LastGoodItems: items, LastGoodGen: 1, LastGoodFingerprint: digest}
@@ -326,6 +332,7 @@ func TestThreatIntelGenerationPolicyKeepsIdenticalDownloadsStable(t *testing.T) 
 }
 
 func TestThreatIntelKernelDiffBudgetRefusesOversizedDiff(t *testing.T) {
+	t.Parallel()
 	_, settings, feeds := threatIntelFixture(t)
 	// Kernel-diff mechanics are tested independently of the signed-manifest gate
 	// (the gate itself has its own regression tests).
@@ -366,6 +373,7 @@ func TestThreatIntelKernelDiffBudgetRefusesOversizedDiff(t *testing.T) {
 // migration path for a settings document written before the Threat
 // Intelligence namespace existed.
 func TestThreatIntelDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Feeds.Enabled = true
 	dir := t.TempDir()
@@ -422,6 +430,7 @@ func TestThreatIntelDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 }
 
 func TestFabricThreatIntelSchemaRegistryCoversEveryAdvertisedKey(t *testing.T) {
+	t.Parallel()
 	server, settings, _ := threatIntelFixture(t)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/settings/schema", nil)
 	if rec.Code != http.StatusOK {
@@ -492,6 +501,7 @@ func TestFabricThreatIntelSchemaRegistryCoversEveryAdvertisedKey(t *testing.T) {
 }
 
 func TestThreatIntelFeedStatusIsTimeAware(t *testing.T) {
+	t.Parallel()
 	settings := defaultThreatIntelFabricSettings(FeedConfig{}, DefaultThreatFeedSources)
 	settings.StaleWarningMinutes = 60
 	settings.StaleCriticalMinutes = 120
@@ -514,6 +524,7 @@ func TestThreatIntelFeedStatusIsTimeAware(t *testing.T) {
 }
 
 func TestThreatIntelApplyEndpointPublishesStagedGeneration(t *testing.T) {
+	t.Parallel()
 	server, settings, feeds := threatIntelFixture(t)
 	feeds.mu.Lock()
 	feeds.cfg.RequireSignedManifest = false

@@ -13,6 +13,7 @@ import (
 )
 
 func TestAppendBatchCrashTailWithMultipleRecordsRecovers(t *testing.T) {
+	t.Parallel()
 	ledger, _ := evidenceFixture(t)
 	for index := 0; index < 2; index++ {
 		if _, err := ledger.Append(EvidenceRecord{Severity: "info", Kind: "audit40-sealed", Source: "test", Message: "sealed"}); err != nil {
@@ -50,6 +51,7 @@ func TestAppendBatchCrashTailWithMultipleRecordsRecovers(t *testing.T) {
 }
 
 func TestArchivedRecoveryFileRejectsSymlinkAndGzipBomb(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	archive := filepath.Join(dir, "archive")
 	if err := os.MkdirAll(archive, 0o700); err != nil {

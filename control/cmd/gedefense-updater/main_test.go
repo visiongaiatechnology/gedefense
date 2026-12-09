@@ -164,6 +164,7 @@ func (env *workerTestEnv) writeJob(t *testing.T, name, bundleName string) string
 }
 
 func TestWorkerCLIBasics(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	if code := run(nil, env.deps); code != exitUsage {
 		t.Fatalf("no args: exit %d, want %d", code, exitUsage)
@@ -181,6 +182,7 @@ func TestWorkerCLIBasics(t *testing.T) {
 }
 
 func TestWorkerStatusEmptyState(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	args := append([]string{"--status"}, env.commonArgs()...)
 	if code := run(args, env.deps); code != exitOK {
@@ -192,6 +194,7 @@ func TestWorkerStatusEmptyState(t *testing.T) {
 }
 
 func TestWorkerRollbackWithoutPreviousFails(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	args := append([]string{"--rollback"}, env.commonArgs()...)
 	if code := run(args, env.deps); code != exitState {
@@ -200,6 +203,7 @@ func TestWorkerRollbackWithoutPreviousFails(t *testing.T) {
 }
 
 func TestWorkerCleanupStaging(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	stale := filepath.Join(env.root, "releases", "6.4.0.staging-deadbeef")
 	if err := os.MkdirAll(stale, 0o755); err != nil {
@@ -215,6 +219,7 @@ func TestWorkerCleanupStaging(t *testing.T) {
 }
 
 func TestWorkerJobResolutionErrors(t *testing.T) {
+	t.Parallel()
 	env := newWorkerTestEnv(t)
 	// No staged job directory at all.
 	args := []string{"--apply", "--root", env.root, "--staged-dir", filepath.Join(env.root, "missing-staged"), "--run-dir", env.run, "--token-file", filepath.Join(env.root, "unused-token"), "--health-window", "45s", "--health-poll-interval", "1s"}
@@ -237,6 +242,7 @@ func TestWorkerJobResolutionErrors(t *testing.T) {
 }
 
 func TestProductionDependenciesWireWindowAndHealthClients(t *testing.T) {
+	t.Parallel()
 	deps := productionDependencies()
 	if deps == nil {
 		t.Fatal("productionDependencies returned nil")

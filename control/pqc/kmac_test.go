@@ -61,6 +61,7 @@ func nistKMACMessage200(t *testing.T) []byte {
 // TestKMAC256NISTKnownAnswers checks the three published NIST SP 800-185
 // KMAC256 samples (64-byte tags).
 func TestKMAC256NISTKnownAnswers(t *testing.T) {
+	t.Parallel()
 	key := nistKMACKey(t)
 	cases := []struct {
 		name    string
@@ -103,6 +104,7 @@ func TestKMAC256NISTKnownAnswers(t *testing.T) {
 // TestKMAC256XOFNISTKnownAnswers checks the three published NIST SP 800-185
 // KMACXOF256 samples (64-byte output).
 func TestKMAC256XOFNISTKnownAnswers(t *testing.T) {
+	t.Parallel()
 	key := nistKMACKey(t)
 	cases := []struct {
 		name    string
@@ -147,6 +149,7 @@ func TestKMAC256XOFNISTKnownAnswers(t *testing.T) {
 // expected values come from the independent reference implementation described
 // in the file header; they are regression cross-checks, not NIST KATs.
 func TestKMAC256ReferenceCrossChecks(t *testing.T) {
+	t.Parallel()
 	key := nistKMACKey(t)
 	message := nistKMACMessage4(t)
 	custom := []byte("My Tagged Application")
@@ -203,6 +206,7 @@ func TestKMAC256ReferenceCrossChecks(t *testing.T) {
 // construction binds L (right_encode(L)): a 32-byte tag is not the prefix of a
 // 64-byte tag at the same inputs.
 func TestKMAC256OutputLengthIsNotTruncation(t *testing.T) {
+	t.Parallel()
 	key := nistKMACKey(t)
 	message := nistKMACMessage4(t)
 	custom := []byte("My Tagged Application")
@@ -221,6 +225,7 @@ func TestKMAC256OutputLengthIsNotTruncation(t *testing.T) {
 
 // TestKMAC256XOFPrefixProperty proves the extendable-output prefix property.
 func TestKMAC256XOFPrefixProperty(t *testing.T) {
+	t.Parallel()
 	key := nistKMACKey(t)
 	message := nistKMACMessage200(t)
 	short, err := KMAC256XOF(key, []byte("domain"), message, 32)
@@ -239,6 +244,7 @@ func TestKMAC256XOFPrefixProperty(t *testing.T) {
 // TestKMAC256DomainAndKeySeparation checks that the customization string and
 // the key contribute to the tag.
 func TestKMAC256DomainAndKeySeparation(t *testing.T) {
+	t.Parallel()
 	message := nistKMACMessage4(t)
 	first, err := KMAC256([]byte("0123456789abcdef0123456789abcdef"), []byte("domain-a"), message, 32)
 	if err != nil {
@@ -262,6 +268,7 @@ func TestKMAC256DomainAndKeySeparation(t *testing.T) {
 
 // TestKMAC256StrictBounds checks the documented input bounds.
 func TestKMAC256StrictBounds(t *testing.T) {
+	t.Parallel()
 	if _, err := KMAC256(nil, nil, nil, 0); !errors.Is(err, ErrKMACOutputLength) {
 		t.Fatalf("zero output length: got %v, want ErrKMACOutputLength", err)
 	}
@@ -288,6 +295,7 @@ func TestKMAC256StrictBounds(t *testing.T) {
 // TestDeriveKey checks the KDF helper, including its strict domain and master
 // key requirements.
 func TestDeriveKey(t *testing.T) {
+	t.Parallel()
 	master := bytes.Repeat([]byte{0x5a}, 32)
 	first, err := DeriveKey(master, DomainKDF, []byte("evidence-key"), 32)
 	if err != nil {
@@ -322,6 +330,7 @@ func TestDeriveKey(t *testing.T) {
 // against directly derived expectations (left_encode(0), left_encode(24),
 // right_encode(0), encode_string("abc") and bytepad).
 func TestSP800185Encoders(t *testing.T) {
+	t.Parallel()
 	if got := leftEncode(0); !bytes.Equal(got, []byte{0x01, 0x00}) {
 		t.Fatalf("leftEncode(0): got %x", got)
 	}

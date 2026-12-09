@@ -135,6 +135,7 @@ func newParserCellFakeKernelDynamic(core parserCellKernelCore, settings func() R
 }
 
 func TestParserCellsKernelAppliesAndRemovesEveryAvailableLayer(t *testing.T) {
+	t.Parallel()
 	core := &parserCellFakeCore{}
 	kernel := newParserCellFakeKernel(core, parserCellKernelSettings(true, false), true)
 	layers, err := kernel.Apply(4242, parserCellKernelSettings(true, false))
@@ -163,6 +164,7 @@ func TestParserCellsKernelAppliesAndRemovesEveryAvailableLayer(t *testing.T) {
 }
 
 func TestParserCellsKernelReassertsDynamicScopes(t *testing.T) {
+	t.Parallel()
 	core := &parserCellFakeCore{}
 	settings := parserCellKernelSettings(true, false)
 	kernel := newParserCellFakeKernel(core, settings, true)
@@ -182,6 +184,7 @@ func TestParserCellsKernelReassertsDynamicScopes(t *testing.T) {
 }
 
 func TestParserCellsKernelCapabilityHonesty(t *testing.T) {
+	t.Parallel()
 	// No BPF-LSM: neither L2 nor L4 may be claimed, StyX stays available if enabled.
 	core := &parserCellFakeCore{}
 	settings := parserCellKernelSettings(true, true)
@@ -218,6 +221,7 @@ func TestParserCellsKernelCapabilityHonesty(t *testing.T) {
 }
 
 func TestParserCellsKernelAcknowledgementFailureIsReported(t *testing.T) {
+	t.Parallel()
 	core := &parserCellFakeCore{setErr: errors.New("core rejected the cell")}
 	settings := parserCellKernelSettings(false, false)
 	kernel := newParserCellFakeKernel(core, settings, true)
@@ -234,6 +238,7 @@ func TestParserCellsKernelAcknowledgementFailureIsReported(t *testing.T) {
 }
 
 func TestParserCellsManagerRequireHostLayers(t *testing.T) {
+	t.Parallel()
 	// L1-only default: the helper sandbox is enough even without host layers.
 	fixture := newParserCellFixture(t, true)
 	settings := parserCellKernelSettings(false, false)
@@ -284,6 +289,7 @@ func TestParserCellsManagerRequireHostLayers(t *testing.T) {
 }
 
 func TestParserCellsManagerPreparesBeforeHostLayersAndStartsAfterACK(t *testing.T) {
+	t.Parallel()
 	complete := newParserCellFixture(t, true)
 	complete.enableStyx(t)
 	core := &parserCellFakeCore{}
@@ -329,6 +335,7 @@ func TestParserCellsManagerPreparesBeforeHostLayersAndStartsAfterACK(t *testing.
 }
 
 func TestParserCellsManagerStartFailureIsFailClosed(t *testing.T) {
+	t.Parallel()
 	fixture := newParserCellFixture(t, true)
 	fixture.helper.set(func(h *parserCellFakeHelper) { h.startErr = "start-unverified" })
 	_, err := fixture.openCellExpectError(t)

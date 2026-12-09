@@ -30,7 +30,7 @@ import (
 	"github.com/visiongaiatechnology/gedefense/control/internal/updater"
 )
 
-var version = "6.4.1"
+var version = "6.4.2"
 
 const (
 	exitOK             = 0

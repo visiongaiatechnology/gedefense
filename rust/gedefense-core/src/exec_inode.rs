@@ -255,6 +255,30 @@ const MAINTENANCE_RENAME_PATHS: &[&str] = &[
     "/usr/bin/fc-cache",
     "/usr/bin/glib-compile-schemas",
 ];
+/// Packaged systemd infrastructure daemons: skip only the metadata
+/// (rename/unlink) signal; the entropy-burst signal stays live.
+///
+/// P0 (2026-12-08): during a systemd re-exec/daemon restart these services
+/// legitimately rename under `/run` and `/var/log/journal`, which tripped the
+/// rename-storm freeze. The kernel inode identity is available even when
+/// `/proc/<pid>/exe` is unreadable without CAP_SYS_PTRACE, so this is a
+/// non-spoofable kernel-side filter. The userspace cgroup protection remains as
+/// defense in depth for kernels where the inode gate degrades.
+const SYSTEM_SERVICE_RENAME_PATHS: &[&str] = &[
+    "/usr/lib/systemd/systemd-networkd",
+    "/lib/systemd/systemd-networkd",
+    "/usr/lib/systemd/systemd-udevd",
+    "/lib/systemd/systemd-udevd",
+    "/usr/bin/udevadm",
+    "/usr/lib/systemd/systemd-journald",
+    "/lib/systemd/systemd-journald",
+    "/usr/lib/systemd/systemd-resolved",
+    "/lib/systemd/systemd-resolved",
+    "/usr/lib/systemd/systemd-timesyncd",
+    "/lib/systemd/systemd-timesyncd",
+    "/usr/lib/systemd/systemd-logind",
+    "/lib/systemd/systemd-logind",
+];
 /// Pooled web/DB service workers: skip the metadata (rename/unlink) signal only;
 /// the entropy signal stays live. Exact known packager paths; a missing path is
 /// skipped and counted, never guessed by a glob.
@@ -274,19 +298,75 @@ const POOL_SERVICE_PATHS: &[&str] = &[
     "/www/server/php/84/sbin/php-fpm",
     "/www/server/php/85/sbin/php-fpm",
     "/www/server/php/86/sbin/php-fpm",
+    "/www/server/panel/webserver/sbin/webserver",
+    "/www/server/redis/src/redis-server",
+    "/www/server/memcached/bin/memcached",
+    "/www/server/pure-ftpd/sbin/pure-ftpd",
     "/www/server/nginx/sbin/nginx",
     "/www/server/apache/bin/httpd",
     "/www/server/mysql/bin/mysqld",
     "/www/server/mysql/bin/mariadbd",
+    // Plesk Obsidian / sw-cp-server.
+    "/usr/sbin/sw-cp-serverd",
+    "/usr/sbin/sw-engine",
+    "/usr/lib/plesk-9.0/sw-cp-serverd",
     // Plesk / OpenLiteSpeed packaged binaries.
+    "/opt/plesk/php/8.0/sbin/php-fpm",
     "/opt/plesk/php/8.1/sbin/php-fpm",
     "/opt/plesk/php/8.2/sbin/php-fpm",
     "/opt/plesk/php/8.3/sbin/php-fpm",
     "/opt/plesk/php/8.4/sbin/php-fpm",
     "/opt/plesk/php/8.5/sbin/php-fpm",
     "/opt/plesk/php/8.6/sbin/php-fpm",
+    // cPanel/WHM EasyApache 4 and cPanel's third-party PHP builds. These are
+    // exact version directories, never a glob; a missing version is skipped and
+    // counted by the normal resolver.
+    "/usr/local/cpanel/3rdparty/php/80/sbin/php-fpm",
+    "/usr/local/cpanel/3rdparty/php/81/sbin/php-fpm",
+    "/usr/local/cpanel/3rdparty/php/82/sbin/php-fpm",
+    "/usr/local/cpanel/3rdparty/php/83/sbin/php-fpm",
+    "/usr/local/cpanel/3rdparty/php/84/sbin/php-fpm",
+    "/usr/local/cpanel/3rdparty/php/85/sbin/php-fpm",
+    "/usr/local/cpanel/3rdparty/php/86/sbin/php-fpm",
+    "/opt/cpanel/ea-php80/root/usr/sbin/php-fpm",
+    "/opt/cpanel/ea-php81/root/usr/sbin/php-fpm",
+    "/opt/cpanel/ea-php82/root/usr/sbin/php-fpm",
+    "/opt/cpanel/ea-php83/root/usr/sbin/php-fpm",
+    "/opt/cpanel/ea-php84/root/usr/sbin/php-fpm",
+    "/opt/cpanel/ea-php85/root/usr/sbin/php-fpm",
+    "/opt/cpanel/ea-php86/root/usr/sbin/php-fpm",
+    "/usr/sbin/httpd",
+    // DirectAdmin CustomBuild PHP.
+    "/usr/local/php80/sbin/php-fpm",
+    "/usr/local/php81/sbin/php-fpm",
+    "/usr/local/php82/sbin/php-fpm",
+    "/usr/local/php83/sbin/php-fpm",
+    "/usr/local/php84/sbin/php-fpm",
+    "/usr/local/php85/sbin/php-fpm",
+    "/usr/local/php86/sbin/php-fpm",
+    // KeyHelp managed PHP pools.
+    "/opt/keyhelp/php/8.0/sbin/php-fpm",
+    "/opt/keyhelp/php/8.1/sbin/php-fpm",
+    "/opt/keyhelp/php/8.2/sbin/php-fpm",
+    "/opt/keyhelp/php/8.3/sbin/php-fpm",
+    "/opt/keyhelp/php/8.4/sbin/php-fpm",
+    "/opt/keyhelp/php/8.5/sbin/php-fpm",
+    "/opt/keyhelp/php/8.6/sbin/php-fpm",
+    // OpenLiteSpeed / CyberPanel. `litespeed` may be a symlink on some hosts;
+    // the resolver rejects it and `openlitespeed`/`lswsctrl.open` remain the
+    // non-symlink identities. `lsphp` is a real packaged binary.
     "/usr/local/lsws/bin/openlitespeed",
     "/usr/local/lsws/bin/litespeed",
+    "/usr/local/lsws/bin/lswsctrl.open",
+    "/usr/local/lsws/lsphp80/bin/lsphp",
+    "/usr/local/lsws/lsphp81/bin/lsphp",
+    "/usr/local/lsws/lsphp82/bin/lsphp",
+    "/usr/local/lsws/lsphp83/bin/lsphp",
+    "/usr/local/lsws/lsphp84/bin/lsphp",
+    "/usr/local/lsws/lsphp85/bin/lsphp",
+    "/usr/local/lsws/lsphp86/bin/lsphp",
+    // Sury / HestiaCP / CloudPanel OS PHP-FPM bindings.
+    "/usr/sbin/php-fpm8.0",
     "/usr/sbin/nginx",
     "/usr/sbin/mariadbd",
     "/usr/sbin/mysqld",
@@ -403,33 +483,5 @@ fn resolve_executable_identity(path: &Path) -> Result<(u32, u64), BoxError> {
 mod tests;
 
 #[cfg(test)]
-mod ap1_mail_tests {
-    use super::SYSTEM_RANSOM_PATHS;
-
-    #[test]
-    fn dovecot_binaries_are_full_ransom_exempt() {
-        for path in [
-            "/usr/sbin/dovecot",
-            "/usr/lib/dovecot/imap",
-            "/usr/lib/dovecot/lmtp",
-            "/usr/lib/dovecot/pop3",
-            "/usr/lib/dovecot/anvil",
-            "/usr/lib/dovecot/config",
-        ] {
-            assert!(
-                SYSTEM_RANSOM_PATHS.contains(&path),
-                "missing FULL ransom path {path}"
-            );
-        }
-        for path in [
-            "/usr/lib/dovecot/auth",
-            "/usr/lib/dovecot/log",
-            "/usr/lib/dovecot/*",
-        ] {
-            assert!(
-                !SYSTEM_RANSOM_PATHS.contains(&path),
-                "unexpected generic path {path}"
-            );
-        }
-    }
-}
+#[path = "exec_inode_ap1_tests.rs"]
+mod ap1_mail_tests;

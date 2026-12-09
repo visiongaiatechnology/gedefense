@@ -19,6 +19,7 @@ import (
 // The guard therefore rejects an empty credential before any comparison, whatever the expected value
 // is. This test exists because the naive version of the rotation feature would have been green.
 func TestAnEmptyCredentialNeverAuthenticates(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		token string

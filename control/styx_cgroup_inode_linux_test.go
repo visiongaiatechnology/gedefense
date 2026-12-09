@@ -15,6 +15,7 @@ import (
 )
 
 func TestStyxSystemCgroupResolverUsesKernfsInode(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "cgroup.controllers"), []byte("cpu memory pids\n"), 0o644); err != nil {
 		t.Fatal(err)

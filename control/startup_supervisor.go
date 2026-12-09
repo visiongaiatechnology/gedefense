@@ -155,6 +155,8 @@ type StartupSupervisor struct {
 	modules      []startupModule
 	identity     func(context.Context) (startupIdentity, error)
 	reArm        func(reason string) (ReleaseStatus, error)
+	readiness    func(target string) (ReleaseReadiness, error)
+	transition   func(target, confirmation, reason string) (ReleaseStatus, error)
 	status       func() ReleaseStatus
 	reportSink   func(StartupReport)
 	now          func() time.Time
@@ -164,10 +166,12 @@ type StartupSupervisor struct {
 	healAttempts int
 	qualifyPath  string
 
-	mu       sync.Mutex
-	passes   int
-	lastArm  time.Time
-	lastSeen string
+	mu           sync.Mutex
+	passes       int
+	lastArm      time.Time
+	lastSeen     string
+	ladderActive bool
+	ladderKey    string
 }
 
 // StartupSupervisorConfig is the operator-facing shape of the settings.
@@ -392,6 +396,14 @@ func (s *StartupSupervisor) arm(ctx context.Context, report StartupReport) {
 		}
 		log.Printf("startup self-check: protection re-armed immediately; %s", reason)
 	case startupReArmLadder:
+		// A pure kernel change on the already-qualified node/interface is the
+		// nightly-update case: the self-check is green, the previous kernel
+		// enforcement is still verified, and the platform must not wait for a
+		// dashboard click. Start the visible canary ladder automatically; a
+		// node/interface change (hardware/VM clone) still requires the operator.
+		if kernelOnlyHostChange(qualified.identity(), current) {
+			s.startKernelOnlyAutoLadder(ctx, current, reason)
+		}
 		log.Printf("startup self-check: %s - using the visible canary ladder instead of an immediate re-arm", reason)
 	case startupReArmEmergencyStop:
 		log.Printf("startup self-check: %s", reason)

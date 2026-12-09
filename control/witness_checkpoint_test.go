@@ -20,12 +20,7 @@ import (
 // The contracts here describe one property: a witness checkpoint is a durable, coherent,
 // domain-separated statement about a ledger head, and nothing else leaves the host.
 
-func witnessMust(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
+func witnessMust(t *testing.T, err error) { t.Helper(); if err != nil { t.Fatal(err) } }
 
 func sealEvidenceHeadForTest(t *testing.T, ledger *EvidenceLedger, checkpoint evidenceCheckpoint) {
 	t.Helper()
@@ -33,9 +28,7 @@ func sealEvidenceHeadForTest(t *testing.T, ledger *EvidenceLedger, checkpoint ev
 	witnessMust(t, err)
 	sealed, err := ledger.crypto.Encrypt(ledger.headPath, "evidence-head", checkpoint.Sequence, raw)
 	witnessMust(t, err)
-	if err := os.WriteFile(ledger.headPath, append(sealed, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	if err := os.WriteFile(ledger.headPath, append(sealed, '\n'), 0o600); err != nil { t.Fatal(err) }
 }
 
 // witnessFixtureCheckpoint builds and signs a checkpoint for the ledger's current head. The fixed
@@ -67,6 +60,7 @@ func witnessFixtureCheckpoint(t *testing.T, ledger *EvidenceLedger, mutate func(
 }
 
 func TestEvidenceLedgerEpochPersistsAcrossReloadAndRotation(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 3)
 	view, err := ledger.Checkpoint()
@@ -115,6 +109,7 @@ func TestEvidenceLedgerEpochPersistsAcrossReloadAndRotation(t *testing.T) {
 }
 
 func TestALegacyHeadWithoutLedgerEpochReadsAsEpochZero(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 2)
 	current, err := readEvidenceCheckpoint(path+".head", ledger.crypto)
@@ -149,6 +144,7 @@ func TestALegacyHeadWithoutLedgerEpochReadsAsEpochZero(t *testing.T) {
 }
 
 func TestCheckpointNeverAdvancesPastTheDurableHead(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 1)
 	first, err := readEvidenceCheckpoint(path+".head", ledger.crypto)
@@ -181,6 +177,7 @@ func TestCheckpointNeverAdvancesPastTheDurableHead(t *testing.T) {
 }
 
 func TestCheckpointIsAtomicUnderConcurrentAppends(t *testing.T) {
+	t.Parallel()
 	ledger, _ := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 1)
 	stop := make(chan struct{})
@@ -224,6 +221,7 @@ func TestCheckpointIsAtomicUnderConcurrentAppends(t *testing.T) {
 }
 
 func TestPublicKeyFingerprintMatchesThePublicKeyFile(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	public, err := os.ReadFile(ledger.publicPath)
 	witnessMust(t, err)
@@ -252,6 +250,7 @@ func TestPublicKeyFingerprintMatchesThePublicKeyFile(t *testing.T) {
 }
 
 func TestWitnessCheckpointSignatureIsDeterministicAndVerifies(t *testing.T) {
+	t.Parallel()
 	if WitnessCheckpointSchema != "vgt-gedefense-witness-checkpoint-v1" {
 		t.Fatalf("schema drifted: %q", WitnessCheckpointSchema)
 	}
@@ -306,6 +305,7 @@ func TestWitnessCheckpointSignatureIsDeterministicAndVerifies(t *testing.T) {
 }
 
 func TestWitnessCheckpointDecodeRejectsInsteadOfRepairing(t *testing.T) {
+	t.Parallel()
 	ledger, _ := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 3)
 	checkpoint := witnessFixtureCheckpoint(t, ledger, nil)
@@ -405,6 +405,7 @@ func TestWitnessCheckpointDecodeRejectsInsteadOfRepairing(t *testing.T) {
 }
 
 func TestWitnessCheckpointCarriesNoPathsOrSecrets(t *testing.T) {
+	t.Parallel()
 	ledger, _ := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 2)
 	report := BootTrustReport{Status: "OBSERVE", Items: []BootTrustEvidence{{
@@ -445,6 +446,7 @@ func TestWitnessCheckpointCarriesNoPathsOrSecrets(t *testing.T) {
 }
 
 func TestBootPostureDigestIsCanonicalAndStable(t *testing.T) {
+	t.Parallel()
 	left := BootTrustReport{Items: []BootTrustEvidence{
 		{ID: "kernel", State: "verified", Digest: strings.Repeat("1", 64)},
 		{ID: "firmware", State: "observe", Digest: strings.Repeat("2", 64)},
@@ -467,6 +469,7 @@ func TestBootPostureDigestIsCanonicalAndStable(t *testing.T) {
 }
 
 func TestPolicyDigestIsDeterministicAndCanonical(t *testing.T) {
+	t.Parallel()
 	fixed := time.Date(2026, 11, 15, 8, 0, 0, 0, time.UTC)
 	settings := RuntimeSettings{Revision: 17, UpdatedAt: fixed, ManagementAllowlist: []string{"10.0.0.5"}}
 	digest, err := PolicyDigest(settings)

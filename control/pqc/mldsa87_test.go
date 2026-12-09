@@ -19,6 +19,7 @@ func mustMLDSA87KeyPair(t *testing.T) (*PrivateKey, *PublicKey) {
 
 // TestMLDSA87Sizes pins the exported size constants to crypto/mldsa.
 func TestMLDSA87Sizes(t *testing.T) {
+	t.Parallel()
 	parameters := mldsa.MLDSA87()
 	if got, want := parameters.PublicKeySize(), MLDSA87PublicKeySize; got != want {
 		t.Fatalf("PublicKeySize: got %d, want %d", got, want)
@@ -49,6 +50,7 @@ func TestMLDSA87Sizes(t *testing.T) {
 // TestMLDSA87SignVerifyRoundTrip covers the happy path, including an empty
 // message and FIPS 204 context binding.
 func TestMLDSA87SignVerifyRoundTrip(t *testing.T) {
+	t.Parallel()
 	privateKey, publicKey := mustMLDSA87KeyPair(t)
 	for _, message := range [][]byte{[]byte("canonical-release-manifest"), {}, bytes.Repeat([]byte{0xab}, 4096)} {
 		signature, err := Sign(privateKey, DomainReleaseManifest, message)
@@ -65,6 +67,7 @@ func TestMLDSA87SignVerifyRoundTrip(t *testing.T) {
 // while the standard Sign remains verifiable (hedged signing may randomize the
 // nonce).
 func TestMLDSA87DeterministicSigning(t *testing.T) {
+	t.Parallel()
 	privateKey, publicKey := mustMLDSA87KeyPair(t)
 	message := []byte("offline-release-manifest")
 	first, err := SignDeterministic(privateKey, DomainReleaseManifest, message)
@@ -90,6 +93,7 @@ func TestMLDSA87DeterministicSigning(t *testing.T) {
 // TestMLDSA87DomainSeparation proves that the FIPS 204 context separates
 // purposes: a signature for one domain does not verify under another.
 func TestMLDSA87DomainSeparation(t *testing.T) {
+	t.Parallel()
 	privateKey, publicKey := mustMLDSA87KeyPair(t)
 	message := []byte("same message, different trust purpose")
 	releaseSignature, err := Sign(privateKey, DomainReleaseManifest, message)
@@ -120,6 +124,7 @@ func TestMLDSA87DomainSeparation(t *testing.T) {
 // TestMLDSA87TamperRejection covers one-bit modifications of message,
 // signature and public key.
 func TestMLDSA87TamperRejection(t *testing.T) {
+	t.Parallel()
 	privateKey, publicKey := mustMLDSA87KeyPair(t)
 	message := []byte("tamper-evident payload")
 	signature, err := Sign(privateKey, DomainForensics, message)
@@ -155,6 +160,7 @@ func TestMLDSA87TamperRejection(t *testing.T) {
 
 // TestMLDSA87StrictEncodings checks the strict key encoding lengths.
 func TestMLDSA87StrictEncodings(t *testing.T) {
+	t.Parallel()
 	privateKey, publicKey := mustMLDSA87KeyPair(t)
 	seed, err := privateKey.Encode()
 	if err != nil {
@@ -202,6 +208,7 @@ func TestMLDSA87StrictEncodings(t *testing.T) {
 // TestMLDSA87DomainValidation checks the strict V2 domain contract on the
 // ML-DSA-87 wrapper.
 func TestMLDSA87DomainValidation(t *testing.T) {
+	t.Parallel()
 	privateKey, publicKey := mustMLDSA87KeyPair(t)
 	invalidDomains := []string{
 		"",
@@ -228,6 +235,7 @@ func TestMLDSA87DomainValidation(t *testing.T) {
 // TestMLDSA87Zeroize checks that a zeroized key refuses to sign, encode or
 // derive a public key, and that repeated Zeroize is safe.
 func TestMLDSA87Zeroize(t *testing.T) {
+	t.Parallel()
 	privateKey, _ := mustMLDSA87KeyPair(t)
 	privateKey.Zeroize()
 	privateKey.Zeroize()
@@ -245,6 +253,7 @@ func TestMLDSA87Zeroize(t *testing.T) {
 // TestMLDSA87WrongKeyRejected checks that a signature does not verify under a
 // different key.
 func TestMLDSA87WrongKeyRejected(t *testing.T) {
+	t.Parallel()
 	privateKey, _ := mustMLDSA87KeyPair(t)
 	_, otherPublicKey := mustMLDSA87KeyPair(t)
 	message := []byte("wrong-key payload")

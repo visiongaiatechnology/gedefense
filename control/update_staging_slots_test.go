@@ -100,6 +100,7 @@ func installerLayoutRoot(t *testing.T) string {
 }
 
 func TestReadOnlySlotInstallerLayout(t *testing.T) {
+	t.Parallel()
 	for _, relative := range []bool{false, true} {
 		relative := relative
 		name := "absolute"
@@ -129,6 +130,7 @@ func TestReadOnlySlotInstallerLayout(t *testing.T) {
 }
 
 func TestReadOnlySlotUpgradeLayout(t *testing.T) {
+	t.Parallel()
 	root := installerLayoutRoot(t)
 	releases := filepath.Join(root, "releases")
 	oldRelease := buildInstallerRelease(t, releases, "6.3.4", true)
@@ -144,6 +146,7 @@ func TestReadOnlySlotUpgradeLayout(t *testing.T) {
 // updaterContractRootVersion proves the fix target: the updater's own Current()
 // reports the same installer layout (with release-root VERSION present).
 func TestInstallerSlotUpdaterContract(t *testing.T) {
+	t.Parallel()
 	root := installerLayoutRoot(t)
 	release := buildInstallerRelease(t, filepath.Join(root, "releases"), testSlotVersion, true)
 	linkInstallerSlot(t, root, "current", release, false)
@@ -164,6 +167,7 @@ func TestInstallerSlotUpdaterContract(t *testing.T) {
 }
 
 func TestReadOnlySlotFailClosedLayouts(t *testing.T) {
+	t.Parallel()
 	releasePath := func(root string) string {
 		return filepath.Join(root, "releases", testSlotVersion)
 	}
@@ -228,6 +232,7 @@ func TestReadOnlySlotFailClosedLayouts(t *testing.T) {
 // installer flows could point previous at that archive. The projection stays
 // fail-closed (empty) rather than guessing a version from a non-release path.
 func TestReadOnlySlotArchivedPrevious(t *testing.T) {
+	t.Parallel()
 	root := installerLayoutRoot(t)
 	releases := filepath.Join(root, "releases")
 	archive := filepath.Join(releases, testSlotVersion+".preupgrade.1700000000")

@@ -150,6 +150,7 @@ func permitContainsKind(kinds []string, want string) bool {
 // ------------------------------------------------------------------ TTL tests
 
 func TestPermitTTLExpiryAndMaintenance(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	publicKey, privateKey := permitTestKeypair(t)
 	broker := newBoundPermitTestBroker(t, dir, publicKey, privateKey)
@@ -189,6 +190,7 @@ func TestPermitTTLExpiryAndMaintenance(t *testing.T) {
 }
 
 func TestPermitTTLBoundsAreEnforced(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	publicKey, privateKey := permitTestKeypair(t)
 	broker := newBoundPermitTestBroker(t, dir, publicKey, privateKey)
@@ -216,6 +218,7 @@ func TestPermitTTLBoundsAreEnforced(t *testing.T) {
 // -------------------------------------------------------------- signer policy
 
 func TestPermitInvalidSignatureIsNeverAuthorized(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	firstPublic, firstPrivate := permitTestKeypair(t)
 	secondPublic, _ := permitTestKeypair(t)
@@ -247,6 +250,7 @@ func TestPermitInvalidSignatureIsNeverAuthorized(t *testing.T) {
 }
 
 func TestPermitUnsignedIsDemotedToAnalystOnly(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	now := time.Now().UTC()
 	executable, digest, inode := permitTestExecutable(t, dir, "tool-d", []byte("permit-unsigned"))
@@ -272,6 +276,7 @@ func TestPermitUnsignedIsDemotedToAnalystOnly(t *testing.T) {
 // -------------------------------------------------------------- store policies
 
 func TestPermitCorruptStoreFailsClosed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	publicKey, privateKey := permitTestKeypair(t)
 	broker := newBoundPermitTestBroker(t, dir, publicKey, privateKey)
@@ -308,6 +313,7 @@ func TestPermitCorruptStoreFailsClosed(t *testing.T) {
 }
 
 func TestPermitStoreRejectsLoosePermissions(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	publicKey, privateKey := permitTestKeypair(t)
 	broker := newBoundPermitTestBroker(t, dir, publicKey, privateKey)
@@ -332,6 +338,7 @@ func TestPermitStoreRejectsLoosePermissions(t *testing.T) {
 }
 
 func TestPermitDuplicateIDsAreDroppedWithCountedReason(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	// Binding once creates the local HMAC key; the test then writes a store with
 	// two structurally valid permits that share the same permit_id.
@@ -375,6 +382,7 @@ func TestPermitDuplicateIDsAreDroppedWithCountedReason(t *testing.T) {
 }
 
 func TestPermitStoreAtomicWriteAndRoundTrip(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	publicKey, privateKey := permitTestKeypair(t)
 	broker := newBoundPermitTestBroker(t, dir, publicKey, privateKey)

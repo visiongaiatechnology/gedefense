@@ -12,6 +12,7 @@ import (
 // Kinetic signal, but remains evidence rather than a hidden bypass around the
 // normal response/release/allowlist gates.
 func TestB13ThreatIntelCorrelationBoostsObservedAttack(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Kinetic.EnforcementMode = "block"
 	cfg.Kinetic.PortscanThreshold = 5
@@ -60,6 +61,7 @@ func TestB13ThreatIntelCorrelationBoostsObservedAttack(t *testing.T) {
 // B13 regression: untrusted remote cardinality must not make source state or
 // the operator event ring unbounded. Eviction/drop counters must tell the truth.
 func TestB13KineticStateAndEventBuffersRemainBoundedUnderCardinalityPressure(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Kinetic.MaxTrackingIPs = 32
 	cfg.Kinetic.IPThreshold = 1
@@ -101,6 +103,7 @@ func TestB13KineticStateAndEventBuffersRemainBoundedUnderCardinalityPressure(t *
 // signed policy update -> kernel removal. This is intentionally separate from
 // the faster unsigned compatibility test in kinetic_suite_test.go.
 func TestB13SignedPolicyContainmentEndToEnd(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	storageKey := filepath.Join(dir, "storage-master.key")
 	if err := os.WriteFile(storageKey, make([]byte, 32), 0o600); err != nil {

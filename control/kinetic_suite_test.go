@@ -56,6 +56,7 @@ func loadCorpus(t *testing.T) []corpusScenario {
 }
 
 func TestKineticFalsePositiveAndAttackCorpus(t *testing.T) {
+	t.Parallel()
 	scenarios := loadCorpus(t)
 	if len(scenarios) == 0 {
 		t.Fatal("empty test corpus")
@@ -232,6 +233,7 @@ func (m *mockReleaseCore) VerifyBlocklistEmpty() error {
 }
 
 func TestEvidenceEndToEndPipeline(t *testing.T) {
+	t.Parallel()
 	// Point 96: Complete cryptographic tracking:
 	// Sensor event -> rule match -> correlation -> decision -> block -> kernel applied -> signed policy -> evidence ledger -> UI -> expiry/rollback
 	dir := t.TempDir()

@@ -16,6 +16,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -358,4 +359,37 @@ func (e *XDREngine) RansomSensorReport() RansomSensorStatus {
 		report.Reason = fmt.Sprintf("%d kernel freeze stop(s) failed; unfrozen processes are reported individually", status.StopsFailed)
 	}
 	return report
+}
+
+// ransomMaintenanceExempt reports whether an automatic tree kill must not be
+// issued for the frozen TGID, and why. The operator allow-list wins over the
+// heuristic chain (both release the freeze, but the reason is operator-auditable).
+func (e *XDREngine) ransomMaintenanceExempt(event CoreRansomEvent) (string, bool) {
+	if e == nil {
+		return "", false
+	}
+	// The allow-list is operator intent. It only exists once the settings store
+	// is initialized; before that (and in synthetic tests) the verified
+	// maintenance chain is the only exemption source.
+	if e.settings != nil {
+		if exe, err := ransomProcExeHook(event.TGID); err == nil && exe != "" {
+			if e.allowedProcess(exe) {
+				return "operator allow_processes: " + filepath.Clean(exe), true
+			}
+		}
+	}
+	// P0 (2026-12-08): only the rename-storm rule may exempt a verified systemd
+	// infrastructure service. Entropy/memfd execution stays fully vigilant.
+	if event.Reason == RansomReasonRenameStorm {
+		if reason, ok := coreSystemdServiceProbe(event.TGID); ok {
+			return reason, true
+		}
+		// P0 (2026-12-09): verified hosting-panel maintenance chains are also
+		// rename-storm-only. The proof is cgroup unit + root euid + immutable
+		// panel script/binary; a bare interpreter task name never qualifies.
+		if reason, ok := panelMaintenanceProbe(event.TGID); ok {
+			return reason, true
+		}
+	}
+	return ransomMaintenanceProbe(event.TGID)
 }

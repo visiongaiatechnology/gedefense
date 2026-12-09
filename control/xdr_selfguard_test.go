@@ -113,6 +113,7 @@ func syntheticSelfTamper(ts uint64) CoreSelfTamperEvent {
 }
 
 func TestSelfGuardPollArmsOnceAndDrains(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: unarmedSelfGuardStatus()}
 	engine := newSelfGuardTestEngine(fake)
 	fake.enqueue(syntheticSelfTamper(1_700_000_000_000))
@@ -155,6 +156,7 @@ func TestSelfGuardPollArmsOnceAndDrains(t *testing.T) {
 }
 
 func TestSelfGuardAlreadyEnabledDoesNotReArm(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: CoreSelfGuardStatus{Enabled: true, Armed: true}}
 	engine := newSelfGuardTestEngine(fake)
 	runtime := RuntimeSettings{XDREnabled: true}
@@ -168,6 +170,7 @@ func TestSelfGuardAlreadyEnabledDoesNotReArm(t *testing.T) {
 }
 
 func TestSelfGuardIncidentIsEvidenceFirstObserveOnly(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: enabledSelfGuardStatus()}
 	engine := newSelfGuardTestEngine(fake)
 	fake.enqueue(syntheticSelfTamper(1_700_000_000_000))
@@ -223,6 +226,7 @@ func TestSelfGuardIncidentIsEvidenceFirstObserveOnly(t *testing.T) {
 }
 
 func TestSelfGuardEvidenceFailureIsReflectedInIncidentOutcome(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	fact := selfTamperFact{kind: "pin_missing", detailCode: 1, detail: "EXEC_EVENTS", tsMS: 1_700_000_000_000, edge: EdgeFileModified}
 	incident := buildSelfTamperIncident(fact, errors.New("evidence ledger unavailable"), now)
@@ -242,6 +246,7 @@ func TestSelfGuardEvidenceFailureIsReflectedInIncidentOutcome(t *testing.T) {
 }
 
 func TestSelfGuardDedupeUsesTimestampKindAndDetailCode(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: enabledSelfGuardStatus()}
 	engine := newSelfGuardTestEngine(fake)
 	runtime := RuntimeSettings{XDREnabled: true}
@@ -269,6 +274,7 @@ func TestSelfGuardDedupeUsesTimestampKindAndDetailCode(t *testing.T) {
 }
 
 func TestSelfGuardRingDropWatchdogRateLimitedPerCounter(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: enabledSelfGuardStatus()}
 	engine := newSelfGuardTestEngine(fake)
 	runtime := RuntimeSettings{XDREnabled: true}
@@ -311,6 +317,7 @@ func TestSelfGuardRingDropWatchdogRateLimitedPerCounter(t *testing.T) {
 }
 
 func TestSelfGuardStyxRingDropAndQueuedOverflowReport(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: enabledSelfGuardStatus()}
 	engine := newSelfGuardTestEngine(fake)
 	runtime := RuntimeSettings{XDREnabled: true}
@@ -353,6 +360,7 @@ func TestSelfGuardStyxRingDropAndQueuedOverflowReport(t *testing.T) {
 }
 
 func TestSelfGuardCapabilityUnavailableIsFactNotDegradation(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{statusErr: ErrSelfGuardUnavailable}
 	engine := newSelfGuardTestEngine(fake)
 	runtime := RuntimeSettings{XDREnabled: true}
@@ -392,6 +400,7 @@ func TestSelfGuardCapabilityUnavailableIsFactNotDegradation(t *testing.T) {
 }
 
 func TestPollSelfGuardDisabledDoesNothing(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: enabledSelfGuardStatus()}
 	engine := newSelfGuardTestEngine(fake)
 	now := time.Now().UTC()
@@ -406,6 +415,7 @@ func TestPollSelfGuardDisabledDoesNothing(t *testing.T) {
 }
 
 func TestSelfGuardKindMappingIsClosed(t *testing.T) {
+	t.Parallel()
 	expected := map[uint8]string{
 		SelfGuardKindPinMissing:       "pin_missing",
 		SelfGuardKindPinReplaced:      "pin_replaced",
@@ -429,6 +439,7 @@ func TestSelfGuardKindMappingIsClosed(t *testing.T) {
 }
 
 func TestSelfGuardReArmsAfterCoreRestart(t *testing.T) {
+	t.Parallel()
 	fake := &fakeSelfGuardCore{status: enabledSelfGuardStatus()}
 	engine := newSelfGuardTestEngine(fake)
 	runtime := RuntimeSettings{XDREnabled: true}

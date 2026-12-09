@@ -22,6 +22,7 @@ func ingestWindowSample(t *testing.T, eng *KineticEngine, ip string, at time.Tim
 }
 
 func TestKineticTrafficWindowsAreServerSideAndBounded(t *testing.T) {
+	t.Parallel()
 	eng, _ := newTestKineticEngine(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	eng.startedAt = now.Add(-25 * time.Hour)
@@ -64,6 +65,7 @@ func TestKineticTrafficWindowsAreServerSideAndBounded(t *testing.T) {
 }
 
 func TestKineticSourceWindowCountersAndCIDRBlockMatch(t *testing.T) {
+	t.Parallel()
 	eng, state := newTestKineticEngine(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	eng.startedAt = now.Add(-time.Hour)
@@ -89,6 +91,7 @@ func TestKineticSourceWindowCountersAndCIDRBlockMatch(t *testing.T) {
 }
 
 func TestKineticLiveAPIContractAndBounds(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
@@ -134,6 +137,7 @@ func TestKineticLiveAPIContractAndBounds(t *testing.T) {
 }
 
 func TestKineticLiveAPIRejectsInvalidWindowStateAndLimit(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 	for _, path := range []string{
@@ -153,6 +157,7 @@ func TestKineticLiveAPIRejectsInvalidWindowStateAndLimit(t *testing.T) {
 }
 
 func TestKinetic24hSourceHistoryTruthfullyMarksPartialRetention(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
@@ -179,6 +184,7 @@ func TestKinetic24hSourceHistoryTruthfullyMarksPartialRetention(t *testing.T) {
 }
 
 func TestKineticLiveReportsTotalActiveBlocksIndependentOfSourceLimit(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
@@ -216,6 +222,7 @@ func TestKineticLiveReportsTotalActiveBlocksIndependentOfSourceLimit(t *testing.
 }
 
 func TestKineticLiveGeoDoesNotPinSpecialUseSources(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")

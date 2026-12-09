@@ -37,6 +37,7 @@ func policyFunnelFixture(t *testing.T) (Config, *PolicyStore, *State) {
 // the startup quarantine happens to keep the platform in observe, the path must nonetheless never
 // re-sign a document the platform could not verify.
 func TestQuarantineRefusesToResignAnUnverifiedPolicy(t *testing.T) {
+	t.Parallel()
 	cfg, policy, state := policyFunnelFixture(t)
 
 	// A malformed document leaves the store unverified, exactly like a failed startup load.
@@ -90,6 +91,7 @@ func TestQuarantineRefusesToResignAnUnverifiedPolicy(t *testing.T) {
 // TestQuarantinePersistsThroughTheCentralFunnel is the counter-case: with a verified policy the
 // containment path still records the block and persists the signed document through the funnel.
 func TestQuarantinePersistsThroughTheCentralFunnel(t *testing.T) {
+	t.Parallel()
 	cfg, policy, state := policyFunnelFixture(t)
 	if !policy.Status().Verified {
 		t.Fatal("a fresh policy store should be verified")

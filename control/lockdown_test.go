@@ -240,6 +240,7 @@ func (f *lockdownFixture) eventKinds() []string {
 // -------------------------------------------------------- settings contract
 
 func TestLockdownSettingsDefaultsMatchSpec(t *testing.T) {
+	t.Parallel()
 	settings := defaultLockdownFabricSettings()
 	if settings.Enabled || settings.AutoArm {
 		t.Fatal("the shipped lockdown default must be inert")
@@ -279,6 +280,7 @@ func TestLockdownSettingsDefaultsMatchSpec(t *testing.T) {
 }
 
 func TestLockdownSettingsValidateRejectsOutOfBounds(t *testing.T) {
+	t.Parallel()
 	cases := map[string]func(*LockdownFabricSettings){
 		"require_sources-low":  func(s *LockdownFabricSettings) { s.RequireSources = 0 },
 		"require_sources-high": func(s *LockdownFabricSettings) { s.RequireSources = 9 },
@@ -309,6 +311,7 @@ func TestLockdownSettingsValidateRejectsOutOfBounds(t *testing.T) {
 }
 
 func TestLockdownSettingsMigrationFromV15NamesTheNamespace(t *testing.T) {
+	t.Parallel()
 	defaults := defaultRuntimeSettings(Config{})
 	legacy := cloneRuntimeSettings(defaults)
 	legacy.FabricVersion = 15
@@ -337,6 +340,7 @@ func TestLockdownSettingsMigrationFromV15NamesTheNamespace(t *testing.T) {
 // ------------------------------------------------------------ default inert
 
 func TestLockdownDefaultOffIsInert(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, false, nil)
 	// Every entry point must be refused and must not touch the core or publish an
 	// event. This is the upgrade contract: zero requests, zero events.
@@ -365,6 +369,7 @@ func TestLockdownDefaultOffIsInert(t *testing.T) {
 // §5 text wire: an oversized or malformed answer from a buggy or hostile core is
 // rejected as a whole instead of being projected into the status document.
 func TestCoreLockdownWireRejectsHostileAnswers(t *testing.T) {
+	t.Parallel()
 	oversized := strings.Repeat("A", maxLockdownPayloadBytes+1)
 	status := []string{
 		oversized,
@@ -413,6 +418,7 @@ func (f *lockdownFakeCore) argsFor(command string) []string {
 // TestLockdownCoreWireUsesFinalizedTokens pins the exact P5-T2 wire contract:
 // lowercase mode/source/reason tokens, decimal flags and the "-" empty list.
 func TestLockdownCoreWireUsesFinalizedTokens(t *testing.T) {
+	t.Parallel()
 	fixture := newLockdownFixture(t, true, nil)
 	if _, err := fixture.trigger(lockdownTriggerCandidate{Source: lockdownSourcePolicy, Reason: lockdownReasonTamper, Fingerprint: "wire"}); err != nil {
 		t.Fatal(err)

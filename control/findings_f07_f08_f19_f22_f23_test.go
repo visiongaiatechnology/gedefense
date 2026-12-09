@@ -48,6 +48,7 @@ func startupSecurityFixture(t *testing.T) (Config, *State, *PolicyStore, *releas
 // unverifiable policy is not an observe intent. The kernel blocklist must be retained and the
 // platform must report degraded, never "verified empty".
 func TestStartupWithUnverifiablePolicyRetainsKernelEnforcement(t *testing.T) {
+	t.Parallel()
 	_, state, _, core, release := startupSecurityFixture(t)
 	target := "203.0.113.7/32"
 	if _, err := state.AddBlock(target, "retained enforcement", "manual", time.Hour, false, 1024); err != nil {
@@ -75,6 +76,7 @@ func TestStartupWithUnverifiablePolicyRetainsKernelEnforcement(t *testing.T) {
 // enforcement policy on disk, a corrupt state file with no recoverable last-known-good, and
 // a restart that must retain rather than release.
 func TestCorruptPolicyDoesNotReleaseKernelOnRestart(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, core, release := startupSecurityFixture(t)
 	if _, err := state.AddBlock("198.51.100.9/32", "restart retention", "manual", time.Hour, false, 1024); err != nil {
 		t.Fatal(err)
@@ -122,6 +124,7 @@ func policySecurityFixture(t *testing.T) (Config, *PolicyStore) {
 // the floor, so replaying an older signed document is refused even without an administrable
 // setting, and the floor survives a restart through its own authenticated anchor.
 func TestPolicyGenerationFloorRisesAutomatically(t *testing.T) {
+	t.Parallel()
 	cfg, policy := policySecurityFixture(t)
 	if err := policy.Persist(cfg.Node.Name, "observe", "observe", nil); err != nil {
 		t.Fatal(err)
@@ -168,6 +171,7 @@ func TestPolicyGenerationFloorRisesAutomatically(t *testing.T) {
 // TestPolicyLastKnownGoodRecoversEnforcementIntent is the recovery half of F-07: damaging the
 // current state file must not turn an enforcement intent into an observe intent.
 func TestPolicyLastKnownGoodRecoversEnforcementIntent(t *testing.T) {
+	t.Parallel()
 	cfg, policy := policySecurityFixture(t)
 	if err := policy.Persist(cfg.Node.Name, "enforce", "observe", nil); err != nil {
 		t.Fatal(err)
@@ -196,6 +200,7 @@ func TestPolicyLastKnownGoodRecoversEnforcementIntent(t *testing.T) {
 // TestMissingPolicyStateAboveFloorIsUnverifiable: deleting the state and its recovery copy
 // must not look like a fresh install while a generation floor anchor exists.
 func TestMissingPolicyStateAboveFloorIsUnverifiable(t *testing.T) {
+	t.Parallel()
 	cfg, policy := policySecurityFixture(t)
 	if err := policy.Persist(cfg.Node.Name, "enforce", "observe", nil); err != nil {
 		t.Fatal(err)
@@ -252,6 +257,7 @@ func attestedSessionHeader(token, sessionID string) string {
 // TestPreAuthFloodDoesNotConsumeAuthenticatedBudget is G-CORE-03: failed unauthenticated
 // attempts and the operator's own requests must not share one bucket.
 func TestPreAuthFloodDoesNotConsumeAuthenticatedBudget(t *testing.T) {
+	t.Parallel()
 	_, handler := authBudgetServer(t)
 	for attempt := 0; attempt < preAuthRateBurst+2; attempt++ {
 		code := authBudgetRequest(handler, "", "")
@@ -271,6 +277,7 @@ func TestPreAuthFloodDoesNotConsumeAuthenticatedBudget(t *testing.T) {
 // request has the same loopback peer, so the rate identity must come from the attested
 // session. One busy session must not starve another.
 func TestGatewayAttestedSessionsHaveSeparateBudgets(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, fabricTestToken)
 	cfg.Dashboard.RateLimitPerMinute = 60
 	cfg.Dashboard.RateLimitBurst = 2
@@ -309,6 +316,7 @@ func TestGatewayAttestedSessionsHaveSeparateBudgets(t *testing.T) {
 // ---------------------------------------------------------------- F-19
 
 func TestAuthenticationDenialsReachTheSignedEvidenceTrail(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, fabricTestToken)
 	state := NewState("test", cfg)
 	ledger, _ := evidenceFixture(t)
@@ -354,6 +362,7 @@ func authenticatedRequest(t *testing.T, server *APIServer, method, path, body st
 }
 
 func TestBlockRemovalRequiresTypedConfirmationAndSupportsUndo(t *testing.T) {
+	t.Parallel()
 	// The removal path persists the signed policy, so the fixture needs a real policy store.
 	cfg, state, policy, _, release := startupSecurityFixture(t)
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, fabricTestToken)
@@ -395,6 +404,7 @@ func TestBlockRemovalRequiresTypedConfirmationAndSupportsUndo(t *testing.T) {
 }
 
 func TestAllowlistRemovalRequiresTypedConfirmationAndSupportsUndo(t *testing.T) {
+	t.Parallel()
 	server, settings, _ := settingsAPIFixture(t)
 	allowlist := settings.Get().ManagementAllowlist
 	if len(allowlist) < 2 {
@@ -434,6 +444,7 @@ func TestAllowlistRemovalRequiresTypedConfirmationAndSupportsUndo(t *testing.T) 
 // ---------------------------------------------------------------- F-23
 
 func TestUnauthenticatedLoopbackSurfacesDoNotDisclosePosture(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, fabricTestToken)
 	for _, path := range []string{"/api/v1/status", "/metrics", "/bootz", "/panelz"} {

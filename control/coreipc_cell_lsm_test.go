@@ -4,6 +4,7 @@ package main
 import "testing"
 
 func TestParseCoreCellLSMDenyEventsUsesStrictBounds(t *testing.T) {
+	t.Parallel()
 	events, err := parseCoreCellLSMDenyEvents("99123:1482:1000:2,99124:1483:1001:10")
 	if err != nil {
 		t.Fatalf("parse valid Cell LSM events: %v", err)
@@ -29,6 +30,7 @@ func TestParseCoreCellLSMDenyEventsUsesStrictBounds(t *testing.T) {
 }
 
 func TestCoreCellPolicyRejectsInvalidIdentityBeforeTransport(t *testing.T) {
+	t.Parallel()
 	client := &CoreClient{}
 	if err := client.CellPolicySet(0, cellLSMDenyNonUnixSocket); err == nil {
 		t.Fatal("accepted zero cgroup identity")

@@ -11,6 +11,7 @@ import (
 // component cleared its own reason wiped every other reason with it. The platform reported itself
 // healthy while the release gate had already latched, and the next check degraded it again.
 func TestClearingOneCauseDoesNotSilenceAnother(t *testing.T) {
+	t.Parallel()
 	state := NewState("test-node", defaultConfig())
 
 	state.SetXDRDegraded(true, "incident log verification failed: fixture")
@@ -36,6 +37,7 @@ func TestClearingOneCauseDoesNotSilenceAnother(t *testing.T) {
 
 // TestEveryCauseIsNamedInTheReason prevents one reason from hiding behind another one's text.
 func TestEveryCauseIsNamedInTheReason(t *testing.T) {
+	t.Parallel()
 	state := NewState("test-node", defaultConfig())
 	state.markXDRCause(xdrCauseEvidence, "mandatory evidence ledger unavailable")
 	state.markXDRCause(xdrCauseCaseHistory, "case history integrity unavailable")
@@ -52,6 +54,7 @@ func TestEveryCauseIsNamedInTheReason(t *testing.T) {
 // detection, so a store hiccup lasts milliseconds and is retried immediately - it must never pause
 // the automatic response, and it must never latch a fail-safe that needs five minutes of calm.
 func TestASingleFailedCaseIngestDoesNotDegrade(t *testing.T) {
+	t.Parallel()
 	state := NewState("test-node", defaultConfig())
 
 	state.noteCaseHistoryFailure(errors.New("fixture ingest failure"))
@@ -71,6 +74,7 @@ func TestASingleFailedCaseIngestDoesNotDegrade(t *testing.T) {
 // TestARecoveredCaseHistoryClearsTheCause closes the loop: the condition, not the event, decides
 // whether the platform stays paused.
 func TestARecoveredCaseHistoryClearsTheCause(t *testing.T) {
+	t.Parallel()
 	state := NewState("test-node", defaultConfig())
 	state.noteCaseHistoryFailure(errors.New("fixture ingest failure"))
 	state.noteCaseHistoryFailure(errors.New("fixture ingest failure"))
@@ -91,6 +95,7 @@ func TestARecoveredCaseHistoryClearsTheCause(t *testing.T) {
 // TestAnOccasionalFailureNeverAccumulates proves the counter is a consecutive-run counter and not a
 // lifetime total: failures separated by successes can repeat forever without degrading.
 func TestAnOccasionalFailureNeverAccumulates(t *testing.T) {
+	t.Parallel()
 	state := NewState("test-node", defaultConfig())
 	for i := 0; i < 20; i++ {
 		state.noteCaseHistoryFailure(errors.New("fixture ingest failure"))
@@ -104,6 +109,7 @@ func TestAnOccasionalFailureNeverAccumulates(t *testing.T) {
 // TestTheFlagIsDerivedFromTheCauses is the invariant the whole mechanism rests on: the published
 // flag is never assigned directly, it is computed.
 func TestTheFlagIsDerivedFromTheCauses(t *testing.T) {
+	t.Parallel()
 	state := NewState("test-node", defaultConfig())
 	if state.xdr.Degraded {
 		t.Fatal("a fresh state reports itself degraded")

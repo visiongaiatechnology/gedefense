@@ -10,6 +10,7 @@ import (
 )
 
 func TestHardeningPostureMeasuresLocalControlsWithoutLeakingBootSecrets(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	values := map[string]string{
 		"proc/sys/kernel/osrelease":                       "6.12.1-hardened1-1-hardened\n",
@@ -70,6 +71,7 @@ func TestHardeningPostureMeasuresLocalControlsWithoutLeakingBootSecrets(t *testi
 }
 
 func TestHardeningControlSelectionBuildsDeterministicAllowlistedProfile(t *testing.T) {
+	t.Parallel()
 	applier := NewSysctlTransactionApplier(nil)
 	profiles, defaultProfile, allowAdHoc := applier.profileSet()
 	profile, err := decodeSysctlProfileRequest(
@@ -103,6 +105,7 @@ func TestHardeningControlSelectionBuildsDeterministicAllowlistedProfile(t *testi
 // baseline was scored as unprotected forever. The check has to follow the producer's single
 // source of truth.
 func TestHardeningPostureConsumesTheFIMHealthContract(t *testing.T) {
+	t.Parallel()
 	collector := newHardeningCollectorForTest(t.TempDir(), time.Now)
 	cases := []struct {
 		health string
@@ -139,6 +142,7 @@ func postureCheck(t *testing.T, posture HardeningPosture, id string) HardeningCh
 }
 
 func TestHardeningPostureRefusesSymlinkEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	target := filepath.Join(root, "value")
 	if err := os.WriteFile(target, []byte("2\n"), 0o600); err != nil {

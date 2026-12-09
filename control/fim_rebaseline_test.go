@@ -27,6 +27,7 @@ func verifiedRebaselineAuth() FIMRebaselineAuthorization {
 }
 
 func TestFIMReleaseRebaselineAcceptsOnlyReleaseScope(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	releaseRoot := filepath.Join(dir, "current")
 	if err := os.MkdirAll(filepath.Join(releaseRoot, "bin"), 0o755); err != nil {
@@ -117,6 +118,7 @@ func TestFIMReleaseRebaselineAcceptsOnlyReleaseScope(t *testing.T) {
 }
 
 func TestFIMReleaseRebaselineRefusesScopeAbuse(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	releaseRoot := filepath.Join(dir, "current")
 	if err := os.MkdirAll(releaseRoot, 0o755); err != nil {
@@ -151,6 +153,7 @@ func TestFIMReleaseRebaselineRefusesScopeAbuse(t *testing.T) {
 }
 
 func TestFIMRebaselinePathInScopeIsExact(t *testing.T) {
+	t.Parallel()
 	root := "/opt/vgt/gedefense/current"
 	configs := []string{"/etc/vgt/gedefense/gedefense.toml"}
 	cases := []struct {

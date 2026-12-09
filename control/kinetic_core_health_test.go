@@ -15,6 +15,7 @@ import (
 // new one, so it is replaced rather than deleted: the case now proves that the extra
 // field is understood.
 func TestParseCoreIngressHealth(t *testing.T) {
+	t.Parallel()
 	got, err := parseCoreIngressHealth("42:3:7")
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +29,8 @@ func TestParseCoreIngressHealth(t *testing.T) {
 		t.Fatalf("a core that reported no mode produced %q", got.Mode)
 	}
 
-	// The current format: four fields, the last naming the hook.
+	// The current format: four fields, the last naming the hook. Six fields add
+	// the IPv6 pre-conntrack drop counters.
 	withMode, err := parseCoreIngressHealth("42:3:7:native")
 	if err != nil {
 		t.Fatalf("the four-field response was rejected: %v", err)
@@ -38,6 +40,13 @@ func TestParseCoreIngressHealth(t *testing.T) {
 	}
 	if withMode.EventsEmitted != 42 || withMode.RingDrops != 3 || withMode.TrackInsertFailures != 7 {
 		t.Fatalf("the counters were lost when the mode was present: %+v", withMode)
+	}
+	withGuard, err := parseCoreIngressHealth("42:3:7:native:9:4")
+	if err != nil {
+		t.Fatalf("the six-field IPv6 guard response was rejected: %v", err)
+	}
+	if withGuard.IPv6FragmentDrops != 9 || withGuard.IPv6ExtHeaderDrops != 4 || withGuard.Mode != "NATIVE_XDP" {
+		t.Fatalf("IPv6 guard counters decoded wrong: %+v", withGuard)
 	}
 
 	// Every mode the core can report maps onto the interface vocabulary.
@@ -82,6 +91,7 @@ func TestParseCoreIngressHealth(t *testing.T) {
 // Those are not the same statement about a host and they do not perform the same under
 // load, so the reason has to name which one is live.
 func TestKineticCoverageReasonNamesTheEnforcementHook(t *testing.T) {
+	t.Parallel()
 	for mode, want := range map[string]string{
 		"NATIVE_XDP":  "native XDP",
 		"GENERIC_XDP": "generic XDP",
@@ -108,6 +118,7 @@ func TestKineticCoverageReasonNamesTheEnforcementHook(t *testing.T) {
 }
 
 func TestEvaluateKineticSensorHealthRequiresVerifiedHealth(t *testing.T) {
+	t.Parallel()
 	status, selfTest, _ := evaluateKineticSensorHealth(0, 0, nil, nil)
 	if status != CoverageOffline || selfTest != "unverified" {
 		t.Fatalf("empty event polls must not prove producer health: status=%s self_test=%s", status, selfTest)
@@ -121,6 +132,7 @@ func TestEvaluateKineticSensorHealthRequiresVerifiedHealth(t *testing.T) {
 }
 
 func TestEvaluateKineticSensorHealthDetectsPressureAndFailures(t *testing.T) {
+	t.Parallel()
 	previous := &CoreIngressHealth{EventsEmitted: 100, RingDrops: 2, TrackInsertFailures: 1}
 	current := &CoreIngressHealth{EventsEmitted: 140, RingDrops: 3, TrackInsertFailures: 1}
 	status, selfTest, reason := evaluateKineticSensorHealth(0, 0, previous, current)

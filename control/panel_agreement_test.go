@@ -12,6 +12,7 @@ import (
 // sensor names in map iteration order, so the same state produced a differently ordered
 // sentence on every refresh. The names are now sorted before they are joined.
 func TestTheCoverageSummaryNamesAreDeterministic(t *testing.T) {
+	t.Parallel()
 	sensors := map[string]SensorCoverage{
 		"zulu_sensor":  {Name: "zulu_sensor", Status: CoverageDegraded, Required: true},
 		"alpha_sensor": {Name: "alpha_sensor", Status: CoverageDegraded, Required: true},
@@ -36,6 +37,7 @@ func TestTheCoverageSummaryNamesAreDeterministic(t *testing.T) {
 
 // TestAnOfflineSensorOutranksADegradedOne keeps the precedence the two panels rely on.
 func TestAnOfflineSensorOutranksADegradedOne(t *testing.T) {
+	t.Parallel()
 	got := EvaluateCoverage(map[string]SensorCoverage{
 		"degraded_one": {Name: "degraded_one", Status: CoverageDegraded, Required: true},
 		"offline_one":  {Name: "offline_one", Status: CoverageOffline, Required: true},
@@ -64,6 +66,7 @@ func TestAnOfflineSensorOutranksADegradedOne(t *testing.T) {
 // beside the verdict belonged to a different sensor, and the inspected-request count
 // ignored the inline listener that had served every one of them.
 func TestARequiredPathWithoutVerifiedTrafficStaysAGap(t *testing.T) {
+	t.Parallel()
 	status := L7Status{
 		Enabled: true, Healthy: true, InlineEnabled: true, InlineHealthy: true,
 		CoverageRequired: true,
@@ -101,6 +104,7 @@ func TestARequiredPathWithoutVerifiedTrafficStaysAGap(t *testing.T) {
 // sentence now carries the report when there is one and stays the verdict alone when there
 // is not; the verdict itself, which the release gate reads, is not touched.
 func TestADegradedInlineListenerNamesWhatItReported(t *testing.T) {
+	t.Parallel()
 	verdict := describeL7Coverage("INLINE_DEGRADED")
 	status := L7Status{
 		Enabled: true, Healthy: true, InlineEnabled: true, InlineHealthy: false,
@@ -143,6 +147,7 @@ func TestADegradedInlineListenerNamesWhatItReported(t *testing.T) {
 // page actually reads - served the stored copy, which records whichever component wrote into
 // it last. Both now take it from one derivation.
 func TestTheKineticLiveCoverageIsDerivedNotStored(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.L7.Enabled = true
 	cfg.L7.InlineEnabled = true
@@ -199,6 +204,7 @@ func TestTheKineticLiveCoverageIsDerivedNotStored(t *testing.T) {
 // nominal and described a different one. It has to be derived from the sensor the summary
 // named, and the fallback has to be a translated key rather than a German literal.
 func TestTheKineticCoverageReasonBelongsToTheNamedSensor(t *testing.T) {
+	t.Parallel()
 	asset, err := webAssets.ReadFile("web/kinetic.js")
 	if err != nil {
 		t.Fatal(err)
@@ -223,6 +229,7 @@ func TestTheKineticCoverageReasonBelongsToTheNamedSensor(t *testing.T) {
 // "TRAFFIC AKTIV" badge, because it displayed one of the two counters the verdict is
 // computed from while the inline listener had served 174 requests.
 func TestTheInspectedRequestCountIncludesTheInlineListener(t *testing.T) {
+	t.Parallel()
 	asset, err := webAssets.ReadFile("web/l7.js")
 	if err != nil {
 		t.Fatal(err)

@@ -169,6 +169,14 @@ func newTitanTestRig(t *testing.T, mutate func(*titanTestRig)) *titanTestRig {
 	t.Helper()
 	base := t.TempDir()
 	root := filepath.Join(base, "roots")
+	if strings.HasPrefix(base, "/dev/") {
+		var mkErr error
+		root, mkErr = os.MkdirTemp("/tmp", "titan-root-")
+		if mkErr != nil {
+			t.Fatal(mkErr)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(root) })
+	}
 	stateDir := filepath.Join(base, "state")
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -271,6 +279,7 @@ func titanSHA256(content string) string {
 }
 
 func TestTitanTrustAuthorizationLadder(t *testing.T) {
+	t.Parallel()
 	t.Run("explicit allowlist authorizes a regular file", func(t *testing.T) {
 		var target string
 		rig := newTitanTestRig(t, func(rig *titanTestRig) {
@@ -400,6 +409,7 @@ func TestTitanTrustAuthorizationLadder(t *testing.T) {
 }
 
 func TestTitanResponseModes(t *testing.T) {
+	t.Parallel()
 	t.Run("OBSERVE never contains", func(t *testing.T) {
 		rig := newTitanTestRig(t, func(rig *titanTestRig) {
 			rig.cfg.Armed = true
@@ -475,6 +485,7 @@ func TestTitanResponseModes(t *testing.T) {
 }
 
 func TestTitanManualContainment(t *testing.T) {
+	t.Parallel()
 	t.Run("verified containment is recorded and viewable", func(t *testing.T) {
 		rig := newTitanTestRig(t, nil)
 		event := rig.observe(rig.write("manual-contain.bin", "evil"), TitanChangeCreated)

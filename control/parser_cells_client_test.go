@@ -188,6 +188,7 @@ func (h *parserCellFakeHelper) commands() []string {
 }
 
 func TestParserCellsClientRoundTrip(t *testing.T) {
+	t.Parallel()
 	helper := newParserCellFakeHelper(t)
 	helper.set(func(h *parserCellFakeHelper) { h.export = []byte("parser export bytes") })
 	client := helper.client(t)
@@ -239,6 +240,7 @@ func TestParserCellsClientRoundTrip(t *testing.T) {
 	}
 }
 func TestParserCellsClientHostileAnswers(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		mutate func(*parserCellFakeHelper)
@@ -299,6 +301,7 @@ func TestParserCellsClientHostileAnswers(t *testing.T) {
 	}
 }
 func TestParserCellsClientExportDescriptorBounds(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"zero", "two"} {
 		t.Run(mode, func(t *testing.T) {
 			helper := newParserCellFakeHelper(t)
@@ -314,6 +317,7 @@ func TestParserCellsClientExportDescriptorBounds(t *testing.T) {
 	}
 }
 func TestParserCellsClientUnavailableAndPeerRejection(t *testing.T) {
+	t.Parallel()
 	helper := newParserCellFakeHelper(t)
 	missing := helper.cfg
 	missing.Socket = filepath.Join(t.TempDir(), "missing.sock")
@@ -335,6 +339,7 @@ func TestParserCellsClientUnavailableAndPeerRejection(t *testing.T) {
 	}
 }
 func TestParserCellsKeyLoaderBounds(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "key")
 	if err := os.WriteFile(keyPath, make([]byte, 32), 0o644); err != nil {
@@ -366,6 +371,7 @@ func TestParserCellsKeyLoaderBounds(t *testing.T) {
 	}
 }
 func TestParserCellsPayloadParserIsAllOrNothing(t *testing.T) {
+	t.Parallel()
 	keys := []string{"abi", "sandbox"}
 	if values, err := parseParserCellPayload([]byte("abi=x\x1fsandbox=true"), keys...); err != nil || values[0] != "x" || values[1] != "true" {
 		t.Fatalf("valid payload rejected: %v %v", values, err)

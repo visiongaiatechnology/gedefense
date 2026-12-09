@@ -81,6 +81,7 @@ func (m *mockActionDispatcher) DeleteCellPolicy(cgroupID uint64) error {
 }
 
 func TestResponseEngine_ApplyAndAutoRollback(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	cfg := DefaultResponseConfig()
 	cfg.ActorBanTTL = 2 * time.Second
@@ -132,6 +133,7 @@ func TestResponseEngine_ApplyAndAutoRollback(t *testing.T) {
 }
 
 func TestResponseEngine_EscalationPolicy(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	cfg := DefaultResponseConfig()
 	cfg.ActorBanTTL = 100 * time.Second
@@ -164,6 +166,7 @@ func TestResponseEngine_EscalationPolicy(t *testing.T) {
 }
 
 func TestResponseEngine_ValidationExceptions(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	engine := NewResponseEngine(DefaultResponseConfig(), dispatcher, nil)
 	ctx := context.Background()
@@ -190,6 +193,7 @@ func TestResponseEngine_ValidationExceptions(t *testing.T) {
 }
 
 func TestResponseEngine_FreezeAndUnfreezeLifecycle(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	cfg := DefaultResponseConfig()
 	cfg.ProcessRestrTTL = 2 * time.Second
@@ -250,6 +254,7 @@ func TestResponseEngine_FreezeAndUnfreezeLifecycle(t *testing.T) {
 }
 
 func TestResponseEngine_FreezeRejectsZeroStartTicks(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	engine := NewResponseEngine(DefaultResponseConfig(), dispatcher, nil)
 	ctx := context.Background()
@@ -273,6 +278,7 @@ func TestResponseEngine_FreezeRejectsZeroStartTicks(t *testing.T) {
 }
 
 func TestResponseEngine_FreezeValidationExceptions(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	engine := NewResponseEngine(DefaultResponseConfig(), dispatcher, nil)
 	ctx := context.Background()
@@ -299,6 +305,7 @@ func TestResponseEngine_FreezeValidationExceptions(t *testing.T) {
 }
 
 func TestResolveProcessTargetAndStartTicks(t *testing.T) {
+	t.Parallel()
 	// Resolving invalid / non-existent PIDs returns 0 start ticks
 	if ticks := ResolveProcessStartTicks(0); ticks != 0 {
 		t.Fatalf("expected 0 ticks for PID 0, got %d", ticks)
@@ -323,6 +330,7 @@ func TestResolveProcessTargetAndStartTicks(t *testing.T) {
 }
 
 func TestResponseEngine_RollbackFailureEntersDegradedState(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	cfg := DefaultResponseConfig()
 	cfg.ActorBanTTL = 1 * time.Second
@@ -367,6 +375,7 @@ func TestResponseEngine_RollbackFailureEntersDegradedState(t *testing.T) {
 }
 
 func TestResponseEngine_DistinctActionsOnSameTarget(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	cfg := DefaultResponseConfig()
 	engine := NewResponseEngine(cfg, dispatcher, nil)
@@ -424,6 +433,7 @@ func (r *evidenceRecorder) count(action string) int {
 // IP. Capacity pressure must release it through the kernel with evidence instead of
 // pruning it out of the bookkeeping silently.
 func TestResponseEngine_ExpiredContainmentsAreReleasedBeforeCapacityPressure(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	cfg := DefaultResponseConfig()
 	cfg.ActorBanTTL = time.Second
@@ -481,6 +491,7 @@ func TestResponseEngine_ExpiredContainmentsAreReleasedBeforeCapacityPressure(t *
 // a DEGRADED record (failed kernel release) is retried with bounded backoff and leaves
 // the working set only after a verified release.
 func TestResponseEngine_DegradedRecordsAreRetriedWithBackoff(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	cfg := DefaultResponseConfig()
 	cfg.ActorBanTTL = time.Second
@@ -537,6 +548,7 @@ func TestResponseEngine_DegradedRecordsAreRetriedWithBackoff(t *testing.T) {
 // permanently failing kernel release is attempted a finite number of times, then the
 // record stays visible, blocking and operator-actionable instead of being forgotten.
 func TestResponseEngine_DegradedRetryBudgetIsBounded(t *testing.T) {
+	t.Parallel()
 	dispatcher := newMockDispatcher()
 	cfg := DefaultResponseConfig()
 	cfg.ActorBanTTL = time.Second
@@ -586,6 +598,7 @@ func TestResponseEngine_DegradedRetryBudgetIsBounded(t *testing.T) {
 // than maxResponseHistoryRecords violations occur inside the 24h lookback window, the
 // escalation history must be capped by count, not only by age.
 func TestResponseEngine_HistoryIsCountBounded(t *testing.T) {
+	t.Parallel()
 	engine := NewResponseEngine(DefaultResponseConfig(), nil, nil)
 	now := time.Unix(1_800_000_000, 0).UTC()
 	engine.mu.Lock()
@@ -611,6 +624,7 @@ func TestResponseEngine_HistoryIsCountBounded(t *testing.T) {
 // the number of completed responses exceeds MaxResponseRecords. RollbackExpired removes a verified
 // rollback from the working set, so the 8193rd containment is applied as easily as the first.
 func TestResponseEngine_SequentialContainmentsDoNotLockOut(t *testing.T) {
+	t.Parallel()
 	cfg := DefaultResponseConfig()
 	cfg.EscalationEnabled = false
 	engine := NewResponseEngine(cfg, nil, nil)
@@ -649,6 +663,7 @@ func TestResponseEngine_SequentialContainmentsDoNotLockOut(t *testing.T) {
 // ceiling: the hard limit keeps applying to *active* containments (FIND-027), and the capacity is
 // released again after their TTL elapsed.
 func TestResponseEngine_ActiveCapacityLimitIsStillEnforced(t *testing.T) {
+	t.Parallel()
 	cfg := DefaultResponseConfig()
 	cfg.ActorBanTTL = 48 * time.Hour
 	cfg.EscalationEnabled = false // the capacity ceiling is independent of escalation

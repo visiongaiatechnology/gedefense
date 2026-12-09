@@ -41,6 +41,7 @@ func newLocalCellsTestAdapter(t *testing.T) (*GaiaCellsAdapter, string) {
 }
 
 func TestGaiaCellsLocalRegistryFallbackIsFunctional(t *testing.T) {
+	t.Parallel()
 	adapter, _ := newLocalCellsTestAdapter(t)
 	status := adapter.Status(true)
 	if status.Availability != "local_registry" || !status.Healthy || status.Mode != "local" {
@@ -79,6 +80,7 @@ func TestGaiaCellsLocalRegistryFallbackIsFunctional(t *testing.T) {
 }
 
 func TestGaiaCellsStatusIsHonestAboutDisabledAndUnsupported(t *testing.T) {
+	t.Parallel()
 	disabledRoot := t.TempDir()
 	disabled := NewGaiaCellsAdapter(CellsConfig{Enabled: false, Socket: "/run/gaia-cells/control.sock",
 		AuthKeyFile: "/not/used", RequestTimeoutMillis: 100})
@@ -106,6 +108,7 @@ func TestGaiaCellsStatusIsHonestAboutDisabledAndUnsupported(t *testing.T) {
 }
 
 func TestGaiaCellsRuntimeNotInstalledFallsBackToLocal(t *testing.T) {
+	t.Parallel()
 	adapter, _ := newLocalCellsTestAdapter(t)
 	if cells, err := adapter.List(); err != nil || len(cells) != 2 {
 		t.Fatalf("List() did not fall back to the local registry: cells=%d err=%v", len(cells), err)
@@ -117,6 +120,7 @@ func TestGaiaCellsRuntimeNotInstalledFallsBackToLocal(t *testing.T) {
 // compare as the same identity even though ObservedAt is refreshed, and the
 // cgroup id must be the real kernel inode instead of a synthetic hash.
 func TestGaiaCellIdentityComparisonIgnoresObservationTimestamp(t *testing.T) {
+	t.Parallel()
 	adapter, _ := newLocalCellsTestAdapter(t)
 	first, err := adapter.List()
 	if err != nil || len(first) != 2 {
@@ -166,6 +170,7 @@ func TestGaiaCellIdentityComparisonIgnoresObservationTimestamp(t *testing.T) {
 // regression: a freeze transaction on a healthy local cgroup v2 cell must pass
 // preview, apply and verify instead of failing on the per-listing timestamp.
 func TestGaiaCellsLocalTransactionAppliesInHealthyState(t *testing.T) {
+	t.Parallel()
 	adapter, _ := newLocalCellsTestAdapter(t)
 	cells, err := adapter.List()
 	if err != nil || len(cells) != 2 {

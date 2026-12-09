@@ -40,6 +40,7 @@ func formatUint(value uint64) string {
 }
 
 func TestCoreDnsStatusParserStrict(t *testing.T) {
+	t.Parallel()
 	status, err := parseCoreDnsStatus("enabled=1:attached=3:events=42:drops=2:read_failures=7")
 	if err != nil {
 		t.Fatalf("valid status rejected: %v", err)
@@ -82,6 +83,7 @@ func TestCoreDnsStatusParserStrict(t *testing.T) {
 }
 
 func TestCoreDnsEventsParserRoundTrip(t *testing.T) {
+	t.Parallel()
 	if events, dropped, err := parseCoreDnsEvents("empty"); err != nil || len(events) != 0 || dropped != 0 {
 		t.Fatalf("empty batch: %v %v %v", events, dropped, err)
 	}
@@ -132,6 +134,7 @@ func TestCoreDnsEventsParserRoundTrip(t *testing.T) {
 }
 
 func TestCoreDnsEventsParserRejectsMalformed(t *testing.T) {
+	t.Parallel()
 	valid := dnsTestRecord(1_700_000_000_000_000_000, 4242, 4241, 1000, 28, "curl", "www.example.com", 15)
 	malformed := []string{
 		"",
@@ -189,6 +192,7 @@ func TestCoreDnsEventsParserRejectsMalformed(t *testing.T) {
 }
 
 func TestCoreDnsUnavailableIsCapabilityFact(t *testing.T) {
+	t.Parallel()
 	if !errors.Is(ErrDnsUnavailable, ErrDnsUnavailable) {
 		t.Fatal("ErrDnsUnavailable is not a sentinel")
 	}

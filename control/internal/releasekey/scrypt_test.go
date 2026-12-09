@@ -14,6 +14,7 @@ import (
 // is fixed by doc.go; these vectors prove the ROMix/BlockMix/Salsa20-8/PBKDF2
 // composition, not a tunable cost.
 func TestScryptRFC7914Vectors(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		password string
@@ -44,6 +45,7 @@ func TestScryptRFC7914Vectors(t *testing.T) {
 }
 
 func TestScryptRejectsInvalidParameters(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ n, r, p, keyLen int }{
 		{0, 1, 1, 64}, {3, 1, 1, 64}, {16, 0, 1, 64}, {16, 1, 0, 64}, {16, 1, 1, 0},
 	}

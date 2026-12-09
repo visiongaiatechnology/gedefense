@@ -31,6 +31,7 @@ func newL7InlinePublisherFixture(t *testing.T) (*L7EdgeService, *State) {
 }
 
 func TestL7InlinePublisherAggregatesInlineAndSocketTraffic(t *testing.T) {
+	t.Parallel()
 	service, state := newL7InlinePublisherFixture(t)
 	service.requests.Store(16)
 	service.blocked.Store(3)
@@ -89,6 +90,7 @@ func TestL7InlinePublisherAggregatesInlineAndSocketTraffic(t *testing.T) {
 // accumulate counters twice. The inline edge publishes once per request and once per
 // inspected response, so this is the common case.
 func TestL7InlinePublisherIdempotentAcrossRepeatedPublishes(t *testing.T) {
+	t.Parallel()
 	service, state := newL7InlinePublisherFixture(t)
 	service.requests.Store(16)
 	service.blocked.Store(3)
@@ -108,6 +110,7 @@ func TestL7InlinePublisherIdempotentAcrossRepeatedPublishes(t *testing.T) {
 // the path must stop claiming a verified inline producer, while socket-producer traffic
 // (if any) still keeps the overall producer flag true.
 func TestL7InlinePublisherUnhealthyClearsAttachment(t *testing.T) {
+	t.Parallel()
 	service, state := newL7InlinePublisherFixture(t)
 	service.requests.Store(16)
 	service.publishStatus(true)
@@ -134,6 +137,7 @@ func TestL7InlinePublisherUnhealthyClearsAttachment(t *testing.T) {
 // TestL7InlinePublisherAwaitingFirstRequest keeps the "attached but not producer" state
 // stable: a freshly started listener publishes once before any request arrives.
 func TestL7InlinePublisherAwaitingFirstRequest(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.InlineEnabled = true
 	cfg.InlineSocket = "/run/vgt-gedefense-l7/edge.sock"

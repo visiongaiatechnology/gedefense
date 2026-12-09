@@ -15,6 +15,7 @@ import (
 )
 
 func TestComplianceUIContract(t *testing.T) {
+	t.Parallel()
 	read := func(path string) string {
 		t.Helper()
 		raw, err := os.ReadFile(path)

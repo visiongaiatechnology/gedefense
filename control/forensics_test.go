@@ -9,6 +9,7 @@ import (
 )
 
 func TestSignedForensicsExportDetectsTampering(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	store, err := NewPolicyStore(PolicyConfig{
 		StateFile: filepath.Join(dir, "policy.json"), SigningKeyFile: filepath.Join(dir, "policy.key"),
@@ -43,6 +44,7 @@ func TestSignedForensicsExportDetectsTampering(t *testing.T) {
 }
 
 func TestForensicsRequiresTrustedSigner(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	first, err := NewPolicyStore(PolicyConfig{StateFile: filepath.Join(dir, "a.json"), SigningKeyFile: filepath.Join(dir, "a.key"), PublicKeyFile: filepath.Join(dir, "a.pub"), RequireSigned: true})
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 // its Connection header must not be able to make net/http's ReverseProxy strip
 // the Authorization or gateway-session header after the Director set them.
 func TestProxyDirectorStripsConnectionNominatedHeaders(t *testing.T) {
+	t.Parallel()
 	backend, _ := url.Parse("http://127.0.0.1:9844")
 	g := &gateway{backend: backend, backendToken: "0123456789abcdef0123456789abcdef"}
 	p := g.newProxy()
@@ -38,6 +39,7 @@ func TestProxyDirectorStripsConnectionNominatedHeaders(t *testing.T) {
 // Full proxy path: the backend must receive the attested Authorization even
 // when the client nominates it in Connection.
 func TestProxyServeHTTPKeepsAttestedAuthorizationUnderConnectionAttack(t *testing.T) {
+	t.Parallel()
 	seen := make(chan http.Header, 1)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen <- r.Header.Clone()

@@ -8,6 +8,7 @@ import (
 )
 
 func TestDesiredCellLSMPoliciesAreAuthenticatedAndFailClosed(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	cell := func(uuid string, cgroupID uint64, class, state, network string) GaiaCell {
 		return GaiaCell{
@@ -41,6 +42,7 @@ func TestDesiredCellLSMPoliciesAreAuthenticatedAndFailClosed(t *testing.T) {
 }
 
 func TestDesiredCellLSMPoliciesAllowDisabledGenericIntegration(t *testing.T) {
+	t.Parallel()
 	desired, err := desiredCellLSMPolicies(GaiaCellsStatus{Enabled: false})
 	if err != nil || len(desired) != 0 {
 		t.Fatalf("disabled generic Gaia Cells integration must be neutral: %#v %v", desired, err)

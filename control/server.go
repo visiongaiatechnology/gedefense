@@ -78,7 +78,8 @@ type APIServer struct {
 	l7                 *L7Engine
 	// restartHook is invoked immediately before an internal restart exits the process.
 	// It exists so a test can observe the restart without ending the test process.
-	restartHook func()
+	restartHook  func()
+	restartDelay time.Duration
 	// The socket topology and the administrable path live on the service, not on the
 	// engine, so the self-test and the integration generator need the service. Without
 	// it both endpoints would have to reconstruct configuration they do not own.

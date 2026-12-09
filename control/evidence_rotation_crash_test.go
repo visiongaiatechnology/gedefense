@@ -38,6 +38,7 @@ func crashFreshChainSwap(t *testing.T, ledger *EvidenceLedger, path, reason stri
 }
 
 func TestEvidenceRotationCrashWindowIsFailClosed(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 2)
 	// Establish epoch 1 so the window can be shown not to move it at all.
@@ -114,6 +115,7 @@ func TestEvidenceRotationCrashWindowIsFailClosed(t *testing.T) {
 }
 
 func TestEvidenceRotationCrashAfterFreshCheckpointHeals(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 2)
 	if _, err := ledger.Rotate(context.Background(), "epoch one fixture"); err != nil {

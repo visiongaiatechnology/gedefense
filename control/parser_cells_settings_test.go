@@ -11,6 +11,7 @@ import (
 )
 
 func TestParserCellsSettingsDefaultsAndCaps(t *testing.T) {
+	t.Parallel()
 	defaults := defaultParserCellsFabricSettings()
 	if defaults.Enabled || defaults.TTLSeconds != 120 || defaults.MaxConcurrent != 4 ||
 		defaults.MaxInputBytes != 8<<20 || defaults.MaxExportBytes != 2<<20 ||
@@ -81,6 +82,7 @@ func TestParserCellsSettingsDefaultsAndCaps(t *testing.T) {
 }
 
 func TestParserCellsSettingsUpgradeV14ToV15(t *testing.T) {
+	t.Parallel()
 	bootstrap := defaultRuntimeSettings(defaultConfig())
 	document := RuntimeSettings{FabricVersion: 14, Revision: 7}
 	if upgraded := upgradeRuntimeSettings(&document, bootstrap); !upgraded {
@@ -127,6 +129,7 @@ func TestParserCellsSettingsUpgradeV14ToV15(t *testing.T) {
 }
 
 func TestParserCellsSettingsCloneAndEffective(t *testing.T) {
+	t.Parallel()
 	source := defaultParserCellsFabricSettings()
 	source.Enabled = true
 	source.Profiles = []string{"pdf-viewer"}
@@ -146,6 +149,7 @@ func TestParserCellsSettingsCloneAndEffective(t *testing.T) {
 }
 
 func TestParserCellsSettingsPersistenceAndValidation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "runtime.key")
 	if err := os.WriteFile(keyPath, make([]byte, 32), 0o600); err != nil {

@@ -13,6 +13,7 @@ import (
 )
 
 func TestV61DefaultNamespacesAreValidAndInert(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	settings := defaultRuntimeSettings(cfg)
 	if err := validateRuntimeSettings(&settings); err != nil {
@@ -52,6 +53,7 @@ func TestV61DefaultNamespacesAreValidAndInert(t *testing.T) {
 }
 
 func TestV61MigrationSeedsFiveNamespacesFromV17(t *testing.T) {
+	t.Parallel()
 	defaults := defaultRuntimeSettings(defaultConfig())
 	legacy := defaults
 	legacy.FabricVersion = 17
@@ -89,6 +91,7 @@ func TestV61MigrationSeedsFiveNamespacesFromV17(t *testing.T) {
 }
 
 func TestV61MigrationNeverOverwritesOperatorValues(t *testing.T) {
+	t.Parallel()
 	defaults := defaultRuntimeSettings(defaultConfig())
 	legacy := defaultRuntimeSettings(defaultConfig())
 	legacy.FabricVersion = 17
@@ -163,6 +166,7 @@ func TestV61NamespaceValidationBounds(t *testing.T) {
 }
 
 func TestV61NamespaceSnapshotDecodeRoundTrip(t *testing.T) {
+	t.Parallel()
 	defaults := defaultRuntimeSettings(defaultConfig())
 	for _, module := range []string{"web_exposure", "worker_guard", "tls_sensor", "lpe_guard", "edge_proxy"} {
 		snapshot, err := fabricModuleSnapshot(defaults, module)
@@ -196,6 +200,7 @@ func TestV61NamespaceSnapshotDecodeRoundTrip(t *testing.T) {
 // module without an engine reports engine_unavailable, never "applied"; a
 // deliberately disabled namespace reports "disabled" even without an engine.
 func TestV61ApplyStateIsHonestWithoutEngines(t *testing.T) {
+	t.Parallel()
 	settings := defaultRuntimeSettings(defaultConfig())
 	server := &APIServer{}
 	cases := map[string]string{
@@ -224,6 +229,7 @@ func TestV61ApplyStateIsHonestWithoutEngines(t *testing.T) {
 }
 
 func TestV61EdgeProxyApplyStateToleratesDisabledAndEnabled(t *testing.T) {
+	t.Parallel()
 	settings := defaultRuntimeSettings(defaultConfig())
 	server := &APIServer{}
 	if state, handled := server.v61ModuleApplyState(settings, "edge_proxy"); !handled || state != "disabled" {

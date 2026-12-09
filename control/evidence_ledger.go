@@ -113,6 +113,13 @@ type EvidenceLedger struct {
 }
 
 func NewEvidenceLedger(path, keyPath, storageKeyPath, nodeName string, maxBytes int64) (*EvidenceLedger, error) {
+	return newEvidenceLedgerWithTailLimit(path, keyPath, storageKeyPath, nodeName, maxBytes, evidenceRecentLimit)
+}
+
+func newEvidenceLedgerWithTailLimit(path, keyPath, storageKeyPath, nodeName string, maxBytes int64, tailLimit int) (*EvidenceLedger, error) {
+	if tailLimit < 1 {
+		tailLimit = evidenceRecentLimit
+	}
 	if !filepath.IsAbs(path) || !filepath.IsAbs(keyPath) {
 		return nil, errors.New("evidence ledger and signing key paths must be absolute")
 	}
@@ -193,7 +200,7 @@ func NewEvidenceLedger(path, keyPath, storageKeyPath, nodeName string, maxBytes 
 	// the operator on demand. Paying for the history here meant the service could not start at
 	// all once the ledger was large - the platform lost its dashboard and its release gate
 	// because a forensic log had grown.
-	head, sequence, recent, size, scope, verifyErr := verifyEvidenceFilesBounded(path, ledger.headPath, ledger.evidenceVerifier(), storage, constructionBudget, evidenceRecentLimit)
+	head, sequence, recent, size, scope, verifyErr := verifyEvidenceFilesBounded(path, ledger.headPath, ledger.evidenceVerifier(), storage, constructionBudget, tailLimit)
 	ledger.headHash = head
 	ledger.sequence = sequence
 	ledger.recent = recent

@@ -13,6 +13,7 @@ import (
 // available because the tx/rx ratio is only admissible evidence when rx is
 // actually observed; the Phase-1 honesty cases are covered separately below.
 func TestStyxBeaconExfilAsymmetryCumulativeThresholds(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		txDelta, rxDelta uint64
 		count            int
@@ -58,6 +59,7 @@ func TestStyxBeaconExfilAsymmetryCumulativeThresholds(t *testing.T) {
 // an asymmetry: without a provable ratio the signal must stay "unknown" (no
 // score, no combination, no incident) instead of flagging every upload/backup.
 func TestStyxBeaconPhase1VolumeOnlyStaysUnknown(t *testing.T) {
+	t.Parallel()
 	clock := newBeaconTestClock()
 	config := activeBeaconConfig()
 	config.RxObservationAvailable = false
@@ -82,6 +84,7 @@ func TestStyxBeaconPhase1VolumeOnlyStaysUnknown(t *testing.T) {
 // The Phase-1 evidence envelope: high egress volume plus a canary/sensitive-path
 // correlation. Score 200, but the summary must say there is no ratio claim.
 func TestStyxBeaconPhase1CanaryVolumeScore(t *testing.T) {
+	t.Parallel()
 	clock := newBeaconTestClock()
 	config := activeBeaconConfig()
 	config.RxObservationAvailable = false
@@ -116,6 +119,7 @@ func TestStyxBeaconPhase1CanaryVolumeScore(t *testing.T) {
 
 // With real rx telemetry the canary correlation keeps raising 200 -> 250.
 func TestStyxBeaconCanaryCorrelationRaisesAsymmetryScore(t *testing.T) {
+	t.Parallel()
 	config := activeBeaconConfig()
 	config.CanaryCorrelation = func(cgroupID uint64, pid int, since time.Time) bool { return cgroupID == 5 && pid == 55 }
 	engine := newBeaconTestEngine(t, config, nil, nil)
@@ -134,6 +138,7 @@ func TestStyxBeaconCanaryCorrelationRaisesAsymmetryScore(t *testing.T) {
 // Periodicity plus the Phase-1 volume+canary envelope reaches the containment
 // grade: two independent signals, score 250, still without a ratio claim.
 func TestStyxBeaconPhase1CanaryVolumeCombinationContain(t *testing.T) {
+	t.Parallel()
 	clock := newBeaconTestClock()
 	config := activeBeaconConfig()
 	config.RxObservationAvailable = false
@@ -162,6 +167,7 @@ func TestStyxBeaconPhase1CanaryVolumeCombinationContain(t *testing.T) {
 // A slow exfiltration whose single emit windows all stay far below the volume
 // thresholds must still be found once the cumulative flow total crosses them.
 func TestStyxBeaconSlowExfilCumulativeDeltas(t *testing.T) {
+	t.Parallel()
 	clock := newBeaconTestClock()
 	config := activeBeaconConfig()
 	config.Now = clock.Now
@@ -187,6 +193,7 @@ func TestStyxBeaconSlowExfilCumulativeDeltas(t *testing.T) {
 }
 
 func TestStyxBeaconSaturatingVolumeAccounting(t *testing.T) {
+	t.Parallel()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), nil, nil)
 	maxUint := ^uint64(0)
 	engine.RecordFlows([]CoreStyxFlowEvent{beaconEvent(1, 10, 1_000_000_000, maxUint-10, 1<<20, 4, "198.51.100.60", 443, 4, 6)})
@@ -198,6 +205,7 @@ func TestStyxBeaconSaturatingVolumeAccounting(t *testing.T) {
 }
 
 func TestStyxBeaconSnapshotBoundedTopTen(t *testing.T) {
+	t.Parallel()
 	engine := newBeaconTestEngine(t, activeBeaconConfig(), nil, nil)
 	for flow := 0; flow < 15; flow++ {
 		event := beaconEvent(uint64(flow+1), flow+1, 1_000_000_000, 1<<20, 65536, 64, "198.51.100.50", uint16(5000+flow), 4, 6)

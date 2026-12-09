@@ -14,6 +14,7 @@ import (
 // The migration on schema version 10 is what actually reaches those nodes, so what it
 // touches - and what it must not touch - is asserted here rather than assumed.
 func TestFireholMigrationRaisesExactlyOneFeed(t *testing.T) {
+	t.Parallel()
 	document := legacyDocumentWithFeeds(t, 9, []ThreatFeedSourceSettings{
 		{ID: fireholLevelOneFeedID, Name: "FireHOL Level 1", Action: string(FeedActionCorrelateOnly)},
 		{ID: "feodo-c2", Name: "Feodo Tracker C2", Action: string(FeedActionBlock)},
@@ -63,6 +64,7 @@ func TestFireholMigrationRaisesExactlyOneFeed(t *testing.T) {
 // whose operator deliberately escalated the feed further must not be walked back, and a
 // document already at the current version must not be touched at all.
 func TestFireholMigrationNeverLowersAChoice(t *testing.T) {
+	t.Parallel()
 	// Already current: no migration runs, so nothing is rewritten and nothing is noted.
 	current := legacyDocumentWithFeeds(t, fabricSettingsVersion, []ThreatFeedSourceSettings{
 		{ID: fireholLevelOneFeedID, Name: "FireHOL Level 1", Action: string(FeedActionBlock)},
@@ -98,6 +100,7 @@ func TestFireholMigrationNeverLowersAChoice(t *testing.T) {
 // shipped default, and the fact that the migration matches the same identifier the
 // default uses. A drift between the two would make the migration silently match nothing.
 func TestFireholDefaultIsBlockAndReachableFromTheCompiledDefault(t *testing.T) {
+	t.Parallel()
 	found := false
 	for _, source := range DefaultThreatFeedSources {
 		if source.ID != fireholLevelOneFeedID {

@@ -6,6 +6,7 @@ import (
 )
 
 func TestKineticRuleRegistry(t *testing.T) {
+	t.Parallel()
 	reg := NewKineticRuleRegistry()
 
 	expectedRules := []string{
@@ -50,6 +51,7 @@ func TestKineticRuleRegistry(t *testing.T) {
 }
 
 func TestKineticReleaseGateBlockers(t *testing.T) {
+	t.Parallel()
 	_, state, _, release := betaReleaseFixture(t)
 
 	// In fixture, all mandatory sensors start online -> canary promotion ready

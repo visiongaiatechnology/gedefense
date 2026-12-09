@@ -18,6 +18,7 @@ import (
 // PNG, and the handler must answer with the type a browser will render. An image the
 // browser refuses to decode is a broken mark on the one page every operator sees first.
 func TestEmbeddedMarkIsServedAndIsARealPNG(t *testing.T) {
+	t.Parallel()
 	if len(productLogo) == 0 {
 		t.Fatal("the mark was not embedded; the build would serve an empty image")
 	}
@@ -66,6 +67,7 @@ func TestEmbeddedMarkIsServedAndIsARealPNG(t *testing.T) {
 // amount of correct Go would have surfaced, because the image would have been served
 // perfectly and simply never displayed.
 func TestLoginPageReferencesTheMarkAndAllowsIt(t *testing.T) {
+	t.Parallel()
 	server := &gateway{publicHost: "203.0.113.10:9843", sessionKey: []byte(strings.Repeat("s", 32))}
 	request := httptest.NewRequest(http.MethodGet, "https://203.0.113.10:9843/login?lang=en", nil)
 	request.Host = "203.0.113.10:9843"

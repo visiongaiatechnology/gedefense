@@ -53,6 +53,7 @@ func caseRecordFixture(id, fingerprint string, updated time.Time, occurrences ui
 // TestALegacyStoreWithDuplicateFingerprintsIsRepairedInsteadOfRejected is the root fix: the data is
 // migrated deterministically and the case history becomes usable again instead of staying dead.
 func TestALegacyStoreWithDuplicateFingerprintsIsRepairedInsteadOfRejected(t *testing.T) {
+	t.Parallel()
 	fingerprint := strings.Repeat("a", 64)
 	newer := time.Unix(1_700_000_500, 0).UTC()
 	older := newer.Add(-10 * time.Minute)
@@ -121,6 +122,7 @@ func TestALegacyStoreWithDuplicateFingerprintsIsRepairedInsteadOfRejected(t *tes
 // TestADuplicateCaseIDIsStillRefused keeps the repair honest: one case ID twice is corruption, not a
 // legacy layout, and it must keep failing closed.
 func TestADuplicateCaseIDIsStillRefused(t *testing.T) {
+	t.Parallel()
 	updated := time.Unix(1_700_000_500, 0).UTC()
 	records := []SecurityCase{
 		caseRecordFixture("CS-cccccccccccccccc", strings.Repeat("b", 64), updated, 1),
@@ -143,6 +145,7 @@ func TestADuplicateCaseIDIsStillRefused(t *testing.T) {
 // TestAResolvedCaseIsNotSilentlyReopenedByTheMerge pins the conservative half of the merge: a closed
 // case must never swallow an open one, and an open case must never lose its state to a closed one.
 func TestAMergeKeepsAnOpenCaseOpen(t *testing.T) {
+	t.Parallel()
 	older := time.Unix(1_700_000_000, 0).UTC()
 	closed := caseRecordFixture("CS-dddddddddddddddd", strings.Repeat("d", 64), older, 1)
 	closed.Status = "resolved"

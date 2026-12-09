@@ -22,6 +22,7 @@ import (
 // the code is a suite people learn to ignore, so the trigger is an explicit value with an empty
 // default.
 func TestDashboardTokenGroupIsExplicitAndNeverWorldReadable(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 
 	// 1. Empty group: nothing changes. The token stays owner-only and keeps working, which is what

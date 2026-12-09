@@ -12,6 +12,7 @@ import (
 // response. Own components are covered by xdr_update_window_test.go: an unauthorized replacement
 // is also non-rebaselineable, while only a verified signed update window may replace them.
 func TestAReplacedThirdPartyObjectStillDegradesXDR(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	other := filepath.Join(dir, "third-party-object")
 	if err := os.WriteFile(other, []byte("v1"), 0o755); err != nil {

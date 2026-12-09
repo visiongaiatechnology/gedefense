@@ -7,6 +7,7 @@ import (
 )
 
 func TestThreatIntelUIExposesAuthoritativeOperationalState(t *testing.T) {
+	t.Parallel()
 	html, err := os.ReadFile("web/index.html")
 	if err != nil {
 		t.Fatal(err)
@@ -33,6 +34,7 @@ func TestThreatIntelUIExposesAuthoritativeOperationalState(t *testing.T) {
 }
 
 func TestThreatIntelUIRefreshIsSingleFlightAndDoesNotInventHistory(t *testing.T) {
+	t.Parallel()
 	js, err := os.ReadFile("web/threat-intel.js")
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +71,7 @@ func TestThreatIntelUIRefreshIsSingleFlightAndDoesNotInventHistory(t *testing.T)
 }
 
 func TestThreatIntelWarningPillsHaveAVisibleStyle(t *testing.T) {
+	t.Parallel()
 	css, err := os.ReadFile("web/css/components.css")
 	if err != nil {
 		t.Fatal(err)

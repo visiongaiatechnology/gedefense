@@ -10,6 +10,7 @@ import (
 // finite per-client bucket. A media-heavy page may still burst above the dynamic
 // budget, but the burst ends and dynamic routes keep their normal budget.
 func TestL7StaticAssetBudgetIsFiniteAndSeparate(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.ClientRatePerMinute = 1
 	cfg.ClientRateBurst = 1
@@ -53,6 +54,7 @@ func TestL7StaticAssetBudgetIsFiniteAndSeparate(t *testing.T) {
 // extension) and every path with a static-looking suffix such as /api/user.css.
 // Both now consume the normal client budget.
 func TestL7RateLimiterDoesNotExemptBareStorageOrDynamicSuffixes(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		method string
@@ -92,6 +94,7 @@ func TestL7RateLimiterDoesNotExemptBareStorageOrDynamicSuffixes(t *testing.T) {
 // root-level single-segment file) qualify. Everything else uses the dynamic
 // bucket even when it looks static.
 func TestL7StaticAssetClassificationIsNarrow(t *testing.T) {
+	t.Parallel()
 	static := []string{
 		"/storage/2025/04/image-300x300.jpg",
 		"/wp-content/plugins/editor/editor.js",

@@ -15,6 +15,7 @@ import (
 )
 
 func TestCoreModeWithTitanExecProjectsSyncFact(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		coreMod string
@@ -99,6 +100,7 @@ func TestCoreModeWithTitanExecProjectsSyncFact(t *testing.T) {
 }
 
 func TestApplyDynamicCoreModeUpdatesProtectionDomain(t *testing.T) {
+	t.Parallel()
 	snapshot := Snapshot{
 		CoreMode: "native+titan-exec:off",
 		TitanExec: &TitanExecStatus{
@@ -125,6 +127,7 @@ func TestApplyDynamicCoreModeUpdatesProtectionDomain(t *testing.T) {
 // the boot PING string says titan-exec:off, the operator enables the gate and the
 // policy sync reports mode=untrusted - /api/v1/status must show the transition.
 func TestStatusCoreModeTracksExecGatePolicySync(t *testing.T) {
+	t.Parallel()
 	server, _, engine := titanExecAPIFixture(t, TitanExecCoreStatus{
 		State: "applied", Mode: 0, Path: titanExecPathBPFLSM, LSM: titanExecLSMActive,
 		Offsets: titanExecOffsetsValid, Epoch: "0123456789abcdef",

@@ -12,6 +12,7 @@ import (
 const testToken = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 func TestReadOperatorToken(t *testing.T) {
+	t.Parallel()
 	valid := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(valid, []byte(testToken+"\n"), 0o600); err != nil {
 		t.Fatalf("write token: %v", err)
@@ -50,6 +51,7 @@ func TestReadOperatorToken(t *testing.T) {
 }
 
 func TestValidateLoopbackStatusURL(t *testing.T) {
+	t.Parallel()
 	valid := []string{
 		"http://127.0.0.1:9844/api/v1/status",
 		"http://[::1]:9844/api/v1/status",
@@ -97,6 +99,7 @@ func newStatusTestServer(t *testing.T, body string, statusCode int, redirect boo
 }
 
 func TestLoopbackStatusPoller(t *testing.T) {
+	t.Parallel()
 	healthyBody := `{"enforce":true,"kernel_policy_verified":true,"xdr":{"degraded":false},"l7":{"healthy":true}}`
 	server := newStatusTestServer(t, healthyBody, http.StatusOK, false)
 	poller, err := newLoopbackStatusPoller(server.URL+"/api/v1/status", testToken)

@@ -8,6 +8,7 @@ import (
 )
 
 func TestKineticUIUsesConsolidatedLiveContract(t *testing.T) {
+	t.Parallel()
 	js, err := os.ReadFile("web/kinetic.js")
 	if err != nil {
 		t.Fatal(err)
@@ -30,6 +31,7 @@ func TestKineticUIUsesConsolidatedLiveContract(t *testing.T) {
 }
 
 func TestKineticUIExposesServerWindowAndHistoryTruth(t *testing.T) {
+	t.Parallel()
 	html, err := os.ReadFile("web/index.html")
 	if err != nil {
 		t.Fatal(err)
@@ -53,6 +55,7 @@ func TestKineticUIExposesServerWindowAndHistoryTruth(t *testing.T) {
 }
 
 func TestDashboardHTMLIDsAreUnique(t *testing.T) {
+	t.Parallel()
 	html, err := os.ReadFile("web/index.html")
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +72,7 @@ func TestDashboardHTMLIDsAreUnique(t *testing.T) {
 }
 
 func TestKineticMapIsLocallyEnrichedAndBounded(t *testing.T) {
+	t.Parallel()
 	js, err := os.ReadFile("web/kinetic.js")
 	if err != nil {
 		t.Fatal(err)

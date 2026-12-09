@@ -8,6 +8,7 @@ import (
 )
 
 func TestThreatIntelStatusAPIContractMatchesDashboard(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	feeds := NewFeedManager(FeedConfig{MaxEntries: 1000}, t.TempDir())
 	feeds.feedStates["feodo-c2"].LastGoodItems = []string{"203.0.113.7/32"}

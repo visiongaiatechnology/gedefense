@@ -1,8 +1,8 @@
 //! M2.2 low-latency ringbuf watcher: decodes `RansomEvent`s, resolves/filters
 //! the target process group and freezes it before queueing the wire record.
 
-use aya::maps::{MapData, RingBuf};
 use crate::process_tree;
+use aya::maps::{MapData, RingBuf};
 use gedefense_common::{decode_ransom_event, RANSOM_SIGNAL_RENAME_STORM};
 use std::{
     os::fd::AsRawFd,
@@ -44,8 +44,7 @@ pub(crate) fn spawn_watcher(
                 };
                 // SAFETY: `pfd` points to a single initialized `pollfd` on the stack with `nfds = 1`.
                 let ready = unsafe { libc::poll(&mut pfd, 1, RANSOM_POLL_TIMEOUT_MS) };
-                if ready < 0
-                    && std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR)
+                if ready < 0 && std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR)
                 {
                     thread::sleep(Duration::from_millis(RANSOM_POLL_TIMEOUT_MS as u64));
                 }
@@ -84,12 +83,45 @@ fn process_ring_item(raw: &[u8], queue: &Mutex<RansomQueue>) {
         );
         return;
     }
-    let pooled_worker = process_tree::is_service_pool_worker(event.tgid as i32)
-        .unwrap_or(false);
+    let pooled_worker = process_tree::is_service_pool_worker(event.tgid as i32).unwrap_or(false);
     if pooled_worker && event.signal == RANSOM_SIGNAL_RENAME_STORM {
         let mut guard = lock_queue(queue);
         guard.stops_skipped = guard.stops_skipped.saturating_add(1);
         guard.last_event_ts = event.ts_ns;
+        return;
+    }
+    // P0 (2026-12-08): systemd infrastructure daemons can legitimately rename in
+    // `/run` and `/var/log/journal` while systemd re-execs during an upgrade.
+    // Their `/proc/<pid>/exe` is unreadable for this helper without
+    // CAP_SYS_PTRACE, so verify the kernel-owned cgroup path instead of trusting
+    // comm. This exemption is rename-storm-only; entropy/memfd stay vigilant.
+    if event.signal == RANSOM_SIGNAL_RENAME_STORM
+        && process_tree::protected_systemd_service(event.tgid as i32)
+    {
+        let mut guard = lock_queue(queue);
+        guard.stops_skipped = guard.stops_skipped.saturating_add(1);
+        guard.last_event_ts = event.ts_ns;
+        eprintln!(
+            "GeDefense ransomware freeze skipped verified systemd infrastructure tgid={} pgid={pgid}",
+            event.tgid
+        );
+        return;
+    }
+    // P0 (2026-12-09): hosting-panel maintenance chains are rename-storm-only.
+    // BT-Task, cpsrvd, directadmin, etc. run as root in a closed panel unit and
+    // execute an immutable root-owned panel script/binary; a comm name alone
+    // never qualifies. Entropy/memfd rules bypass this branch entirely.
+    if process_tree::panel_maintenance_signal_exempt(
+        event.signal,
+        process_tree::panel_maintenance_verified(event.tgid as i32).unwrap_or(false),
+    ) {
+        let mut guard = lock_queue(queue);
+        guard.stops_skipped = guard.stops_skipped.saturating_add(1);
+        guard.last_event_ts = event.ts_ns;
+        eprintln!(
+            "GeDefense ransomware freeze skipped verified panel maintenance tgid={} pgid={pgid}",
+            event.tgid
+        );
         return;
     }
     // v6.3.2 AP 1: a maintainer-script child (`sh`, `rm`, `mv`) started by a

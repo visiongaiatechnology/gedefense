@@ -21,6 +21,7 @@ import (
 // replaced the keyword filter: a message that is literally the internal cause is
 // the shape of a leak, and it can never reach the client.
 func TestFaultResponsesNeverCarryInternalDetail(t *testing.T) {
+	t.Parallel()
 	internal := errors.New("open /var/lib/vgt/gedefense/policy.key: permission denied")
 
 	// The exact shape that leaked before the fix: the caller forwards the runtime
@@ -58,6 +59,7 @@ func TestFaultResponsesNeverCarryInternalDetail(t *testing.T) {
 // TestNoHandlerForwardsARuntimeErrorAsOperatorText guards the class rather than
 // the instance: a new call site that forwards err.Error() reintroduces the leak.
 func TestNoHandlerForwardsARuntimeErrorAsOperatorText(t *testing.T) {
+	t.Parallel()
 	for _, pattern := range []string{"server.go", "server_handlers_*.go", "fabric_settings.go", "fabric_surface_api.go", "server_settings.go", "xdr_recovery_api.go"} {
 		content := moduleFamilySource(t, pattern)
 		for _, match := range regexp.MustCompile(`apiError\([^)]*err\.Error\(\)`).FindAllString(content, -1) {
@@ -70,6 +72,7 @@ func TestNoHandlerForwardsARuntimeErrorAsOperatorText(t *testing.T) {
 // legitimate wording. The previous keyword filter rewrote messages that merely
 // mentioned a token or a key.
 func TestOperatorMessagesAreNotFiltered(t *testing.T) {
+	t.Parallel()
 	for _, message := range []string{
 		"an import token from a completed preview is required",
 		"invalid key rotation request",
@@ -95,6 +98,7 @@ func TestOperatorMessagesAreNotFiltered(t *testing.T) {
 // evidence format depends on: the value comes from the system random source, and
 // its width still satisfies the CS-/TX-/QV- length contract.
 func TestEvidenceIdentifiersStayUnguessableAndWellFormed(t *testing.T) {
+	t.Parallel()
 	seen := make(map[string]bool, 1024)
 	for attempt := 0; attempt < 1024; attempt++ {
 		id := randomID()
@@ -117,6 +121,7 @@ func TestEvidenceIdentifiersStayUnguessableAndWellFormed(t *testing.T) {
 }
 
 func TestRandomBytesHexBoundsItsInput(t *testing.T) {
+	t.Parallel()
 	if _, err := randomBytesHex(0); err == nil {
 		t.Fatal("a zero-length random request was accepted")
 	}
@@ -137,6 +142,7 @@ func TestRandomBytesHexBoundsItsInput(t *testing.T) {
 // TestCanaryDeploymentRefusesSymlinks covers the finding that turned a decoy
 // deployment into an arbitrary file write with the service identity.
 func TestCanaryDeploymentRefusesSymlinks(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	victim := filepath.Join(dir, "victim.conf")
 	if err := os.WriteFile(victim, []byte("original"), 0o600); err != nil {
@@ -188,6 +194,7 @@ func TestCanaryDeploymentRefusesSymlinks(t *testing.T) {
 // TestAtomicWriteRefusesSymlinkedTargets covers every store that routes through
 // the shared crash-safe writer.
 func TestAtomicWriteRefusesSymlinkedTargets(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	victim := filepath.Join(dir, "victim")
 	if err := os.WriteFile(victim, []byte("original"), 0o600); err != nil {
@@ -223,6 +230,7 @@ func TestAtomicWriteRefusesSymlinkedTargets(t *testing.T) {
 // TestJailDestinationNeverTruncatesEvidence proves quarantined content cannot be
 // destroyed by reusing a name.
 func TestJailDestinationNeverTruncatesEvidence(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	first, handle, err := openJailDestination(dir, "payload.bin")
 	if err != nil {
@@ -282,6 +290,7 @@ func TestJailDestinationNeverTruncatesEvidence(t *testing.T) {
 // TestImportTokensBindToReviewedContent proves two previews that share a revision
 // and a change count cannot collide on one token.
 func TestImportTokensBindToReviewedContent(t *testing.T) {
+	t.Parallel()
 	store, err := newImportPreviewStore()
 	if err != nil {
 		t.Fatal(err)
@@ -332,6 +341,7 @@ func TestImportTokensBindToReviewedContent(t *testing.T) {
 // TestImportEndpointsFailClosedWhenTheStoreIsMissing covers the nil dereference
 // that would have turned a random-source failure into a panic on two endpoints.
 func TestImportEndpointsFailClosedWhenTheStoreIsMissing(t *testing.T) {
+	t.Parallel()
 	server, _, _ := surfaceFixture(t)
 	server.imports = nil
 
@@ -352,6 +362,7 @@ func TestImportEndpointsFailClosedWhenTheStoreIsMissing(t *testing.T) {
 // dashboard ships no inline script and no inline style, so neither needs to be
 // allowed, and Trusted Types turns that into a runtime invariant.
 func TestContentSecurityPolicyGrantsNoInlineExecution(t *testing.T) {
+	t.Parallel()
 	policy := contentSecurityPolicy
 	for _, forbidden := range []string{"unsafe-inline", "unsafe-eval", "'unsafe-hashes'", "*"} {
 		if strings.Contains(policy, forbidden) {
@@ -387,6 +398,7 @@ func TestContentSecurityPolicyGrantsNoInlineExecution(t *testing.T) {
 // satisfiable: no inline style attribute exists, and no module assigns to a sink
 // that Trusted Types governs.
 func TestDashboardShipsNoInlineStyleOrTrustedTypesSink(t *testing.T) {
+	t.Parallel()
 	document := embeddedWebFile(t, "index.html")
 	if strings.Contains(document, `style="`) {
 		t.Error("the document still carries an inline style attribute, which would require 'unsafe-inline'")
@@ -416,6 +428,7 @@ func TestDashboardShipsNoInlineStyleOrTrustedTypesSink(t *testing.T) {
 // TestDashboardCreatesNoDynamicScriptElements closes the remaining Trusted Types
 // sink class: a script element whose source is assigned from data.
 func TestDashboardCreatesNoDynamicScriptElements(t *testing.T) {
+	t.Parallel()
 	pattern := regexp.MustCompile(`createElement\(\s*['"](script|iframe|object|embed)['"]`)
 	for _, name := range embeddedWebFiles(t) {
 		if !strings.HasSuffix(name, ".js") {

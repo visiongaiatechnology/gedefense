@@ -18,6 +18,7 @@ import (
 // and it leaves out the per-incident attack story (which made the frame 12.9 MB on the production
 // host while the timeline row never rendered it).
 func TestStatusSnapshotCarriesReleaseReadiness(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	token := "0123456789abcdef0123456789abcdef"
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, token)
@@ -72,6 +73,7 @@ func TestStatusSnapshotCarriesReleaseReadiness(t *testing.T) {
 }
 
 func TestStreamSnapshotCarriesReleaseReadiness(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	token := "0123456789abcdef0123456789abcdef"
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, token)
@@ -123,6 +125,7 @@ func TestStreamSnapshotCarriesReleaseReadiness(t *testing.T) {
 }
 
 func TestStatusSnapshotDropsAttackStoryButKeepsItInState(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	token := "0123456789abcdef0123456789abcdef"
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, token)

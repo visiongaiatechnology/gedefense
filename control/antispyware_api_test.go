@@ -12,6 +12,7 @@ import (
 )
 
 func TestAntispywareStatusAndUIBuild(t *testing.T) {
+	t.Parallel()
 	cfg := isolatedTokenConfig(t, "test-token-123456")
 	cfg.Dashboard.AllowedHosts = []string{"127.0.0.1", "localhost"}
 	state := NewState(version, cfg)

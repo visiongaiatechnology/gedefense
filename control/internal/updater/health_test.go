@@ -61,6 +61,7 @@ func defaultTestHealthOptions(clock Clock) HealthOptions {
 }
 
 func TestHealthGateProceedsAfterTwoGreenPolls(t *testing.T) {
+	t.Parallel()
 	clock := newFakeClock()
 	poller := scriptedPoller([]pollStep{{snapshot: healthySnapshot()}})
 	report, err := EvaluateHealthGate(poller, defaultTestHealthOptions(clock))
@@ -85,6 +86,7 @@ func TestHealthGateProceedsAfterTwoGreenPolls(t *testing.T) {
 }
 
 func TestHealthGateRecoversFromTransientUnhealthy(t *testing.T) {
+	t.Parallel()
 	clock := newFakeClock()
 	poller := scriptedPoller([]pollStep{
 		{snapshot: degradedSnapshot()},
@@ -101,6 +103,7 @@ func TestHealthGateRecoversFromTransientUnhealthy(t *testing.T) {
 }
 
 func TestHealthGateRecoversFromTransientPollError(t *testing.T) {
+	t.Parallel()
 	clock := newFakeClock()
 	poller := scriptedPoller([]pollStep{
 		{err: errors.New("status endpoint unavailable")},
@@ -120,6 +123,7 @@ func TestHealthGateRecoversFromTransientPollError(t *testing.T) {
 }
 
 func TestHealthGateRollsBackOnPersistentDegraded(t *testing.T) {
+	t.Parallel()
 	clock := newFakeClock()
 	poller := scriptedPoller([]pollStep{
 		{snapshot: degradedSnapshot()},
@@ -141,6 +145,7 @@ func TestHealthGateRollsBackOnPersistentDegraded(t *testing.T) {
 }
 
 func TestHealthGateRollsBackOnPersistentPollErrors(t *testing.T) {
+	t.Parallel()
 	clock := newFakeClock()
 	poller := scriptedPoller([]pollStep{{err: errors.New("connection refused")}})
 	report, err := EvaluateHealthGate(poller, defaultTestHealthOptions(clock))
@@ -156,6 +161,7 @@ func TestHealthGateRollsBackOnPersistentPollErrors(t *testing.T) {
 }
 
 func TestHealthGateNeverProceedsOnSingleGreenPoll(t *testing.T) {
+	t.Parallel()
 	clock := newFakeClock()
 	poller := scriptedPoller([]pollStep{
 		{snapshot: healthySnapshot()},
@@ -171,6 +177,7 @@ func TestHealthGateNeverProceedsOnSingleGreenPoll(t *testing.T) {
 }
 
 func TestHealthGateRejectsInvalidConfiguration(t *testing.T) {
+	t.Parallel()
 	cases := []HealthOptions{
 		{Window: 10 * time.Second, PollInterval: 2 * time.Second, MinConsecutiveGreen: 2, Clock: newFakeClock()},
 		{Window: 61 * time.Second, PollInterval: 2 * time.Second, MinConsecutiveGreen: 2, Clock: newFakeClock()},
@@ -185,12 +192,14 @@ func TestHealthGateRejectsInvalidConfiguration(t *testing.T) {
 }
 
 func TestHealthGateRequiresPoller(t *testing.T) {
+	t.Parallel()
 	if _, err := EvaluateHealthGate(nil, defaultTestHealthOptions(newFakeClock())); !errors.Is(err, ErrHealthPoller) {
 		t.Fatalf("nil poller: got %v, want ErrHealthPoller", err)
 	}
 }
 
 func TestHealthGateRejectsNonAdvancingClock(t *testing.T) {
+	t.Parallel()
 	clock := &stuckClock{now: time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)}
 	poller := scriptedPoller([]pollStep{
 		{snapshot: degradedSnapshot()},

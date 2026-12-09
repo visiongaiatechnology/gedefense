@@ -15,6 +15,7 @@ import (
 )
 
 func TestInitFeedSigningProvisioning(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keysDir := filepath.Join(dir, "feed-signing")
 	publicKey, err := InitFeedSigning(keysDir, "")
@@ -124,6 +125,7 @@ func writeFeedSigningTestKeyFile(t *testing.T, path string, raw []byte, mode os.
 // whitespace byte was shortened to 31 bytes and rejected, which failed
 // TestInitFeedSigningProvisioning in 11/200 runs.
 func TestFeedSigningKeyFileBytesAreNotTrimmed(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -249,6 +251,7 @@ func TestFeedSigningKeyFileBytesAreNotTrimmed(t *testing.T) {
 }
 
 func TestFeedLocalSigningConfigValidation(t *testing.T) {
+	t.Parallel()
 	publicKey, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -317,6 +320,7 @@ func TestFeedLocalSigningConfigValidation(t *testing.T) {
 }
 
 func TestFeedSigningManifestTTLAndRollback(t *testing.T) {
+	t.Parallel()
 	publicKey, privateKey := testFeedSigningKeypair(t)
 	now := time.Now().UTC()
 	source := testFeedSource()
@@ -374,6 +378,7 @@ func signTestFeedManifest(t *testing.T, privateKey ed25519.PrivateKey, document 
 }
 
 func TestFeedSigningSelfHealMarkerIgnoresStaleTempFiles(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keysDir := filepath.Join(dir, "keys")
 	publicKey, err := InitFeedSigning(keysDir, "")

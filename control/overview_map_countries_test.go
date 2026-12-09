@@ -10,6 +10,7 @@ import (
 // roll-up. This test pins the cutoff: a source last seen two days ago must not leak into
 // countries_24h, while the all-source roll-up still counts it. Two windows, one computation.
 func TestAggregateOverviewCountriesHonoursWindow(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	sources := []OverviewThreatMapSource{
 		{
@@ -49,6 +50,7 @@ func TestAggregateOverviewCountriesHonoursWindow(t *testing.T) {
 }
 
 func TestOverviewCountriesKeepBlockedAndAreaCounters(t *testing.T) {
+	t.Parallel()
 	now := time.Now().UTC()
 	sources := []OverviewThreatMapSource{
 		{IP: "198.51.100.9", CountryCode: "NL", Country: "Netherlands", Areas: []string{"kinetic"}, LastSeen: now, Blocked: true},

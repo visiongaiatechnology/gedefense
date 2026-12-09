@@ -49,6 +49,7 @@ func findingByID(findings []L7Finding, id string) bool {
 }
 
 func TestL7DoubleEncodedSQLiIsCanonicalized(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +67,7 @@ func TestL7DoubleEncodedSQLiIsCanonicalized(t *testing.T) {
 }
 
 func TestL7JSONXSSAndSSRFRemainIndependentCategories(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +90,7 @@ func TestL7JSONXSSAndSSRFRemainIndependentCategories(t *testing.T) {
 }
 
 func TestL7ProtocolAmbiguityIsHighConfidence(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +111,7 @@ func TestL7ProtocolAmbiguityIsHighConfidence(t *testing.T) {
 }
 
 func TestL7BlockRequiresReleaseGate(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.Mode = "block"
 	engine, err := NewL7Engine(cfg, nil, nil)
@@ -133,6 +137,7 @@ func TestL7BlockRequiresReleaseGate(t *testing.T) {
 }
 
 func TestL7RateLimiterIsBoundedAndProducesSignal(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.ClientRatePerMinute = 1
 	cfg.ClientRateBurst = 1
@@ -155,6 +160,7 @@ func TestL7RateLimiterIsBoundedAndProducesSignal(t *testing.T) {
 }
 
 func TestL7MultipartUploadUsesAirlockWithoutDiskStaging(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	airlock, err := NewAirlockInspector(t.TempDir(), int64(cfg.MaxUploadBytes))
 	if err != nil {
@@ -191,6 +197,7 @@ func TestL7MultipartUploadUsesAirlockWithoutDiskStaging(t *testing.T) {
 }
 
 func TestL7CorrelationNeverCreatesKillEligibleSignal(t *testing.T) {
+	t.Parallel()
 	store := NewL7CorrelationStore(30*time.Second, 128)
 	now := time.Now().UTC()
 	store.Observe(now, l7NormalizedRequest{RequestID: "0123456789abcdef", RemoteIP: "203.0.113.9", Host: "example.test", Path: "/upload"}, L7InspectionResponse{
@@ -206,6 +213,7 @@ func TestL7CorrelationNeverCreatesKillEligibleSignal(t *testing.T) {
 }
 
 func TestL7NormalizerRejectsExcessiveJSONDepth(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.MaxJSONDepth = 4
 	req := l7Request("/api")
@@ -219,6 +227,7 @@ func TestL7NormalizerRejectsExcessiveJSONDepth(t *testing.T) {
 }
 
 func TestL7NormalizerFailsClosedWhenCandidateBudgetIsExhausted(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.MaxInspectionBytes = 128
 	cfg.MaxValueBytes = 128
@@ -230,6 +239,7 @@ func TestL7NormalizerFailsClosedWhenCandidateBudgetIsExhausted(t *testing.T) {
 }
 
 func TestL7NormalizerRejectsMalformedAuthorityAndRequestID(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	normalizer := NewL7Normalizer(cfg)
 	cases := []L7InspectionRequest{
@@ -245,6 +255,7 @@ func TestL7NormalizerRejectsMalformedAuthorityAndRequestID(t *testing.T) {
 }
 
 func TestL7SSRFFlexibleIPv4EncodingsAreCanonicalized(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -266,6 +277,7 @@ func TestL7SSRFFlexibleIPv4EncodingsAreCanonicalized(t *testing.T) {
 }
 
 func TestL7MultipartGenericDetectionIgnoresFileContents(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -306,6 +318,7 @@ func TestL7MultipartGenericDetectionIgnoresFileContents(t *testing.T) {
 }
 
 func TestL7CorrelationStoreRemainsBoundedUnderPeerFlood(t *testing.T) {
+	t.Parallel()
 	store := NewL7CorrelationStore(time.Minute, 128)
 	now := time.Now().UTC()
 	for i := 0; i < 1024; i++ {
@@ -322,6 +335,7 @@ func TestL7CorrelationStoreRemainsBoundedUnderPeerFlood(t *testing.T) {
 }
 
 func TestL7GlobalAdmissionGateIsSharedAndBounded(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.MaxConcurrent = 1
 	engine, err := NewL7Engine(cfg, nil, nil)
@@ -345,6 +359,7 @@ func TestL7GlobalAdmissionGateIsSharedAndBounded(t *testing.T) {
 }
 
 func TestL7EscapedAndCompatibilityXSSCanonicalization(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -368,6 +383,7 @@ func TestL7EscapedAndCompatibilityXSSCanonicalization(t *testing.T) {
 }
 
 func TestL7UnpaddedBase64CandidateIsInspected(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -383,6 +399,7 @@ func TestL7UnpaddedBase64CandidateIsInspected(t *testing.T) {
 }
 
 func TestL7CorrelationIsAlertOnlyForResponseScoring(t *testing.T) {
+	t.Parallel()
 	decision := combineMatches([]RuleMatch{
 		{ID: "L7.CORRELATED_REMOTE", Category: "web-correlation", Score: 55, AlertOnly: true},
 		{ID: "XDR.LOW_SIGNAL", Category: "behavior", Score: 30, KillEligible: false},
@@ -399,6 +416,7 @@ func TestL7CorrelationIsAlertOnlyForResponseScoring(t *testing.T) {
 }
 
 func TestL7LongParameterTailIsInspected(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	engine, err := NewL7Engine(cfg, nil, nil)
 	if err != nil {
@@ -420,6 +438,7 @@ func TestL7LongParameterTailIsInspected(t *testing.T) {
 }
 
 func TestL7QueryCandidateOrderingIsDeterministic(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	req := l7Request("/?z=3&a=1&m=2")
 	var baseline []l7Candidate
@@ -439,6 +458,7 @@ func TestL7QueryCandidateOrderingIsDeterministic(t *testing.T) {
 }
 
 func TestL7VendorJSONMediaTypeIsParsedStructurally(t *testing.T) {
+	t.Parallel()
 	engine, err := NewL7Engine(l7TestConfig(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -457,6 +477,7 @@ func TestL7VendorJSONMediaTypeIsParsedStructurally(t *testing.T) {
 }
 
 func TestL7RepeatedFormEntriesConsumeGlobalFieldBudget(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.MaxFormFields = 4
 	values := url.Values{}
@@ -473,6 +494,7 @@ func TestL7RepeatedFormEntriesConsumeGlobalFieldBudget(t *testing.T) {
 }
 
 func TestL7PolicyPathCanonicalizationClosesEncodingAndDotSegmentVariants(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	for _, uri := range []string{"/%77p-login.php", "/admin/../wp-login.php", "/a/../../wp-login.php"} {
 		normalized, err := NewL7Normalizer(cfg).Normalize(l7Request(uri))
@@ -486,6 +508,7 @@ func TestL7PolicyPathCanonicalizationClosesEncodingAndDotSegmentVariants(t *test
 }
 
 func TestL7HostCanonicalizationClosesCaseDotAndIPVariants(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"EXAMPLE.TEST.":       "example.test",
 		"EXAMPLE.TEST.:8443":  "example.test:8443",
@@ -504,6 +527,7 @@ func TestL7HostCanonicalizationClosesCaseDotAndIPVariants(t *testing.T) {
 }
 
 func TestL7GeneratedRequestIDsAreOpaqueAndDistinct(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	req := l7Request("/")
 	req.RequestID = ""
@@ -524,6 +548,7 @@ func TestL7GeneratedRequestIDsAreOpaqueAndDistinct(t *testing.T) {
 }
 
 func TestL7NormalizerNeverRetainsSensitiveHeaders(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	req := l7Request("/")
 	req.Headers = []L7Header{
@@ -547,6 +572,7 @@ func TestL7NormalizerNeverRetainsSensitiveHeaders(t *testing.T) {
 }
 
 func TestL7RawEntryBudgetFailsBeforeStructuredParsing(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	cfg.MaxFormFields = 4
 	normalizer := NewL7Normalizer(cfg)

@@ -160,6 +160,7 @@ func (env *feedSigningTestEnv) sync(t *testing.T) ([]string, map[string]error) {
 }
 
 func TestLocalFeedSigningPipelineEndToEnd(t *testing.T) {
+	t.Parallel()
 	env := newFeedSigningTestEnv(t, nil)
 	items, errs := env.sync(t)
 	if len(errs) != 0 {
@@ -288,6 +289,7 @@ func TestLocalFeedSigningPipelineEndToEnd(t *testing.T) {
 }
 
 func TestLocalFeedSigningSelfHealsMissingPinAndFailsClosedOnRotation(t *testing.T) {
+	t.Parallel()
 	// Opt-in local signing with an operator key but no pinned public key is the
 	// documented self-heal case: the marker records the key, the sync proceeds.
 	env := newFeedSigningTestEnv(t, func(cfg *FeedConfig) {
@@ -366,6 +368,7 @@ func TestLocalFeedSigningSelfHealsMissingPinAndFailsClosedOnRotation(t *testing.
 }
 
 func TestLocalFeedSigningBindsSnapshotBytesAndItems(t *testing.T) {
+	t.Parallel()
 	env := newFeedSigningTestEnv(t, nil)
 	if _, errs := env.sync(t); len(errs) != 0 {
 		t.Fatalf("sync failed: %v", errs)
@@ -431,6 +434,7 @@ func TestLocalFeedSigningBindsSnapshotBytesAndItems(t *testing.T) {
 }
 
 func TestLocalFeedSigningSnapshotJail(t *testing.T) {
+	t.Parallel()
 	env := newFeedSigningTestEnv(t, nil)
 	if _, errs := env.sync(t); len(errs) != 0 {
 		t.Fatalf("sync failed: %v", errs)
@@ -492,6 +496,7 @@ func TestLocalFeedSigningSnapshotJail(t *testing.T) {
 }
 
 func TestLocalFeedSigningKernelApplyRefusesExpiredOrUnverifiedGeneration(t *testing.T) {
+	t.Parallel()
 	env := newFeedSigningTestEnv(t, nil)
 	if _, errs := env.sync(t); len(errs) != 0 {
 		t.Fatalf("sync failed: %v", errs)
@@ -532,6 +537,7 @@ func TestLocalFeedSigningKernelApplyRefusesExpiredOrUnverifiedGeneration(t *test
 }
 
 func TestLocalFeedSigningReusesSnapshotOnUpstreamOutage(t *testing.T) {
+	t.Parallel()
 	env := newFeedSigningTestEnv(t, nil)
 	if _, errs := env.sync(t); len(errs) != 0 {
 		t.Fatalf("initial sync failed: %v", errs)

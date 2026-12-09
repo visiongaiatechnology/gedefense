@@ -75,6 +75,7 @@ func newL7EdgeRequest(t *testing.T, method, target string, body []byte) *http.Re
 }
 
 func TestL7EdgeForwardsAllowedRequestAndStripsInternalMetadata(t *testing.T) {
+	t.Parallel()
 	var observedClientHeader string
 	var observedSchemeHeader string
 	var observedBody string
@@ -118,6 +119,7 @@ func TestL7EdgeForwardsAllowedRequestAndStripsInternalMetadata(t *testing.T) {
 }
 
 func TestL7EdgeBlocksBeforeUpstreamWhenReleaseGateAllows(t *testing.T) {
+	t.Parallel()
 	_, engine, client, hits := newL7EdgeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "block")
@@ -137,6 +139,7 @@ func TestL7EdgeBlocksBeforeUpstreamWhenReleaseGateAllows(t *testing.T) {
 }
 
 func TestL7EdgeInspectsGzipBodyWithoutChangingUpstreamPayload(t *testing.T) {
+	t.Parallel()
 	_, engine, client, hits := newL7EdgeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "block")
@@ -161,6 +164,7 @@ func TestL7EdgeInspectsGzipBodyWithoutChangingUpstreamPayload(t *testing.T) {
 }
 
 func TestL7EdgeRejectsUnsupportedRequestEncoding(t *testing.T) {
+	t.Parallel()
 	_, _, client, hits := newL7EdgeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "observe")
@@ -177,6 +181,7 @@ func TestL7EdgeRejectsUnsupportedRequestEncoding(t *testing.T) {
 }
 
 func TestL7EdgeObservesResponseLeakWithoutCorruptingBody(t *testing.T) {
+	t.Parallel()
 	service, _, client, _ := newL7EdgeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusInternalServerError)
@@ -202,6 +207,7 @@ func TestL7EdgeObservesResponseLeakWithoutCorruptingBody(t *testing.T) {
 }
 
 func TestL7EdgeInspectsCompressedResponseAndPreservesWireBody(t *testing.T) {
+	t.Parallel()
 	var expected bytes.Buffer
 	zw := gzip.NewWriter(&expected)
 	_, _ = zw.Write([]byte("SQLSTATE[42000]: compressed database failure"))
@@ -238,6 +244,7 @@ func TestL7EdgeInspectsCompressedResponseAndPreservesWireBody(t *testing.T) {
 }
 
 func TestValidateL7InlineUpstreamRejectsNonLoopbackAndCredentials(t *testing.T) {
+	t.Parallel()
 	for _, value := range []string{
 		"https://127.0.0.1:8080",
 		"http://example.com:8080",
@@ -258,6 +265,7 @@ func TestValidateL7InlineUpstreamRejectsNonLoopbackAndCredentials(t *testing.T) 
 }
 
 func TestL7EdgeRejectsOversizedBodyBeforeUpstream(t *testing.T) {
+	t.Parallel()
 	_, _, client, hits := newL7EdgeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "observe")
@@ -278,6 +286,7 @@ func TestL7EdgeRejectsOversizedBodyBeforeUpstream(t *testing.T) {
 }
 
 func TestL7EdgeUpstreamFailureDoesNotMisreportSecurityHealth(t *testing.T) {
+	t.Parallel()
 	probe, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -329,6 +338,7 @@ func TestL7EdgeUpstreamFailureDoesNotMisreportSecurityHealth(t *testing.T) {
 }
 
 func TestL7EdgeBodyRequestDoesNotTripDuplicateContentLength(t *testing.T) {
+	t.Parallel()
 	service, engine, client, hits := newL7EdgeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "block")

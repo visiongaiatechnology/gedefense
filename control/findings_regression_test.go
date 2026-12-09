@@ -12,6 +12,7 @@ import (
 )
 
 func TestSettingsAcceptEarlierAuthenticatedEmptyListNormalization(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	key := []byte("0123456789abcdef0123456789abcdef")
 	keyPath := filepath.Join(dir, "runtime.key")
@@ -58,6 +59,7 @@ func TestSettingsAcceptEarlierAuthenticatedEmptyListNormalization(t *testing.T) 
 }
 
 func TestRestorePermissionsCannotWidenAfterTightening(t *testing.T) {
+	t.Parallel()
 	server, store, _ := surfaceFixture(t)
 	original := store.Get().Revision
 	narrow := store.Get()
@@ -80,6 +82,7 @@ func TestRestorePermissionsCannotWidenAfterTightening(t *testing.T) {
 }
 
 func TestCanaryCreationRefusesSymlinkedRootAncestor(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := t.TempDir()
 	link := filepath.Join(root, "redirect")
@@ -102,6 +105,7 @@ func TestCanaryCreationRefusesSymlinkedRootAncestor(t *testing.T) {
 }
 
 func TestL7PathReorderingProducesNoRevisionDiff(t *testing.T) {
+	t.Parallel()
 	server, store, _, _ := l7FabricFixture(t)
 	payload := l7MutationPayload(t, store, func(f *L7FabricSettings) {
 		for left, right := 0, len(f.SensitivePaths)-1; left < right; left, right = left+1, right-1 {

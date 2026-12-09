@@ -42,6 +42,7 @@ func witnessUpdate(t *testing.T, store *SettingsStore, mutate func(*WitnessFabri
 }
 
 func TestWitnessDefaultsAreInertAndMatchTheContract(t *testing.T) {
+	t.Parallel()
 	witness := defaultWitnessFabricSettings()
 	if witness.Enabled || witness.Mode != witnessModeOff {
 		t.Fatalf("the shipped default is not inert: enabled=%v mode=%q", witness.Enabled, witness.Mode)
@@ -69,6 +70,7 @@ func TestWitnessDefaultsAreInertAndMatchTheContract(t *testing.T) {
 }
 
 func TestWitnessSettingsValidationRejectsInsteadOfRepairing(t *testing.T) {
+	t.Parallel()
 	valid := func() WitnessFabricSettings {
 		witness := defaultWitnessFabricSettings()
 		witness.Enabled = true
@@ -133,6 +135,7 @@ func TestWitnessSettingsValidationRejectsInsteadOfRepairing(t *testing.T) {
 }
 
 func TestWitnessMigrationV16ToV17SeedsDisabledNamespace(t *testing.T) {
+	t.Parallel()
 	bootstrap := defaultRuntimeSettings(defaultConfig())
 	document := RuntimeSettings{FabricVersion: 16, Revision: 9}
 	if upgraded := upgradeRuntimeSettings(&document, bootstrap); !upgraded {
@@ -170,6 +173,7 @@ func TestWitnessMigrationV16ToV17SeedsDisabledNamespace(t *testing.T) {
 }
 
 func TestWitnessSettingsPersistCloneAndRejectLooseConfiguration(t *testing.T) {
+	t.Parallel()
 	store, _, keyPath := witnessStoreFixture(t)
 	if _, err := witnessUpdate(t, store, func(w *WitnessFabricSettings) {
 		w.Enabled = true
@@ -220,6 +224,7 @@ func defaultConfigWithNoStorage() Config {
 }
 
 func TestWitnessFabricModuleIsRegistered(t *testing.T) {
+	t.Parallel()
 	if module, ok := fabricModuleName("witness"); !ok || module != "witness" {
 		t.Fatal("the witness module is not registered in the module allowlist")
 	}

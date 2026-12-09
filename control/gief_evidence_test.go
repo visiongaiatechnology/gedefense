@@ -12,6 +12,7 @@ import (
 )
 
 func TestGIEFEvidenceHashesAreCopiedBoundedAndValidated(t *testing.T) {
+	t.Parallel()
 	engine := newGIEFTestEngine(t, false, "", true)
 	recordHash := giefTestHash(t, "record")
 	evidenceRoot := giefTestHash(t, "root")
@@ -50,6 +51,7 @@ func TestGIEFEvidenceHashesAreCopiedBoundedAndValidated(t *testing.T) {
 }
 
 func TestGIEFBlindspotsAreHonestAndBounded(t *testing.T) {
+	t.Parallel()
 	degraded := newGIEFTestEngine(t, true, "incident log unavailable", false)
 	incident := XDRIncident{
 		RuleIDs: []string{"XDR.CREDENTIAL_READ_BLOCKED"}, Categories: []string{"credential"},

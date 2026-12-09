@@ -43,6 +43,8 @@ pub(crate) struct KernelCore {
     pub(crate) ingress_events_emitted: PerCpuArray<MapData, u64>,
     pub(crate) ingress_ring_drops: PerCpuArray<MapData, u64>,
     pub(crate) ingress_track_insert_failures: PerCpuArray<MapData, u64>,
+    pub(crate) ipv6_guard_fragment_drops: PerCpuArray<MapData, u64>,
+    pub(crate) ipv6_guard_ext_header_drops: PerCpuArray<MapData, u64>,
     pub(crate) cell_lsm_events: RingBuf<MapData>,
     pub(crate) cell_lsm_policies: AyaHashMap<MapData, u64, u8>,
     pub(crate) allow_v4: LpmTrie<MapData, [u8; 4], u8>,

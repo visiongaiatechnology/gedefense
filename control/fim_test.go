@@ -27,6 +27,7 @@ func newTestFIM(t *testing.T, roots []string) *FIMEngine {
 }
 
 func TestFIMBaselineDetectsContentAndModeTamper(t *testing.T) {
+	t.Parallel()
 	watched := filepath.Join(t.TempDir(), "watched.conf")
 	if err := os.WriteFile(watched, []byte("trusted\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -51,6 +52,7 @@ func TestFIMBaselineDetectsContentAndModeTamper(t *testing.T) {
 }
 
 func TestFIMRejectsSymlinkAndAuthenticatesBaseline(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
 	link := filepath.Join(dir, "link")
@@ -91,6 +93,7 @@ func TestFIMRejectsSymlinkAndAuthenticatesBaseline(t *testing.T) {
 }
 
 func TestFIMRejectsFilesystemRoot(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "storage.key")
 	if err := os.WriteFile(keyPath, make([]byte, 32), 0o600); err != nil {
@@ -109,6 +112,7 @@ func TestFIMRejectsFilesystemRoot(t *testing.T) {
 // AEAD binding is the authenticity proof, so an unencrypted document must fail closed with a
 // clear message instead of being adopted as a legacy baseline.
 func TestFIMRejectsPlaintextBaseline(t *testing.T) {
+	t.Parallel()
 	watched := filepath.Join(t.TempDir(), "watched.conf")
 	if err := os.WriteFile(watched, []byte("trusted\n"), 0o600); err != nil {
 		t.Fatal(err)

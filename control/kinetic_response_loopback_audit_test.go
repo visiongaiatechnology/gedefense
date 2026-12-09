@@ -7,6 +7,7 @@ package main
 import "testing"
 
 func TestKineticResponseProtectsFullLoopbackRange(t *testing.T) {
+	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
 	for _, target := range []string{"127.0.0.1", "127.0.0.2", "127.42.7.9", "127.255.255.254"} {
 		if !resp.IsAllowlistProtected(target) {

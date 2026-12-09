@@ -54,6 +54,7 @@ func findComplianceControl(t *testing.T, frameworkID, controlID string) complian
 }
 
 func TestComplianceStatusHasAllFrameworksAndControls(t *testing.T) {
+	t.Parallel()
 	server, _ := newComplianceTestServer(t)
 	status := server.evaluateComplianceStatus("all")
 	if status.Schema != complianceStatusSchema || status.ScopeBanner == "" {
@@ -88,6 +89,7 @@ func TestComplianceStatusHasAllFrameworksAndControls(t *testing.T) {
 }
 
 func TestComplianceFrameworkFilterAndUnknown(t *testing.T) {
+	t.Parallel()
 	server, _ := newComplianceTestServer(t)
 	iso := server.evaluateComplianceStatus("iso27001")
 	if len(iso.Frameworks) != 1 || iso.Frameworks[0].ID != "iso27001" {
@@ -102,6 +104,7 @@ func TestComplianceFrameworkFilterAndUnknown(t *testing.T) {
 }
 
 func TestComplianceRiskControlDegradesOnProtectionGapAndObserve(t *testing.T) {
+	t.Parallel()
 	control := findComplianceControl(t, "nis2_bsig", "BSIG-30-01")
 	healthy := complianceFacts{Phase: "enforce", ReleaseReady: true, Enforcement: "enforce", ProtectionEffective: true, ProtectionLevel: "HARDENED"}
 	if level, _ := control.evaluate(healthy); level != complianceVerified {
@@ -124,6 +127,7 @@ func TestComplianceRiskControlDegradesOnProtectionGapAndObserve(t *testing.T) {
 }
 
 func TestComplianceIncidentControlHonesty(t *testing.T) {
+	t.Parallel()
 	control := findComplianceControl(t, "nis2_bsig", "BSIG-30-02")
 	disabled := complianceFacts{}
 	if level, _ := control.evaluate(disabled); level != complianceUnavailable {
@@ -140,6 +144,7 @@ func TestComplianceIncidentControlHonesty(t *testing.T) {
 }
 
 func TestComplianceOrgRequiredAndMFAStayHonest(t *testing.T) {
+	t.Parallel()
 	cyberHygiene := findComplianceControl(t, "nis2_bsig", "BSIG-30-07")
 	if level, reason := cyberHygiene.evaluate(complianceFacts{}); level != complianceOrgRequired || !strings.Contains(reason, "ORG_REQUIRED") {
 		t.Fatalf("cyber hygiene must stay org_required, got %s %q", level, reason)
@@ -155,6 +160,7 @@ func TestComplianceOrgRequiredAndMFAStayHonest(t *testing.T) {
 }
 
 func TestComplianceDeadlineWindows(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
 	firstSeen := now.Add(-25 * time.Hour)
 	deadlines := complianceDeadlineSet(firstSeen, now)
@@ -173,6 +179,7 @@ func TestComplianceDeadlineWindows(t *testing.T) {
 }
 
 func TestComplianceIncidentReportContainsDeadlinesAndSignature(t *testing.T) {
+	t.Parallel()
 	server, state := newComplianceTestServer(t)
 	firstSeen := time.Now().UTC().Add(-25 * time.Hour)
 	state.AddIncident(XDRIncident{
@@ -214,6 +221,7 @@ func TestComplianceIncidentReportContainsDeadlinesAndSignature(t *testing.T) {
 }
 
 func TestComplianceDossierSignedAndSecretFree(t *testing.T) {
+	t.Parallel()
 	server, _ := newComplianceTestServer(t)
 	envelope, err := server.buildComplianceDossier()
 	if err != nil {
@@ -242,6 +250,7 @@ func TestComplianceDossierSignedAndSecretFree(t *testing.T) {
 }
 
 func TestComplianceIncidentReportRBAC(t *testing.T) {
+	t.Parallel()
 	server, state := newComplianceTestServer(t)
 	state.AddIncident(XDRIncident{ID: "inc-rbac", Time: time.Now().UTC(), Severity: "critical", Summary: "test"})
 	body := `{"incident_id":"inc-rbac"}`
@@ -262,6 +271,7 @@ func TestComplianceIncidentReportRBAC(t *testing.T) {
 }
 
 func TestComplianceHandlerRejectsMissingIDsAndUnknownFrameworks(t *testing.T) {
+	t.Parallel()
 	server, _ := newComplianceTestServer(t)
 	badFramework := httptest.NewRequest(http.MethodGet, "/api/v1/compliance/status?framework=pci", nil)
 	badFrameworkResponse := httptest.NewRecorder()

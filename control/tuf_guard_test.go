@@ -41,6 +41,7 @@ func tufTestKeepExcept(entries []TUFProtectionEntry, removed map[string]struct{}
 }
 
 func TestTufGuardDiffBudget(t *testing.T) {
+	t.Parallel()
 	limits := DefaultTUFSemanticGuardLimits()
 	previous := tufTestMethodEntries(100)
 
@@ -98,6 +99,7 @@ func TestTufGuardDiffBudget(t *testing.T) {
 }
 
 func TestTufGuardImmutableZoneDeletion(t *testing.T) {
+	t.Parallel()
 	limits := DefaultTUFSemanticGuardLimits()
 	immutableTargets := []string{
 		"/usr/sbin/sshd",
@@ -160,6 +162,7 @@ func TestTufGuardImmutableZoneDeletion(t *testing.T) {
 }
 
 func TestTufGuardGlobalAllow(t *testing.T) {
+	t.Parallel()
 	limits := DefaultTUFSemanticGuardLimits()
 	globalAllows := []TUFProtectionEntry{
 		{ID: "allow-prefix-v4", Kind: TUFKindAllowPrefix, Scope: "0.0.0.0/0", Allow: true, FeedOrigin: "feed-x", Active: true},
@@ -186,6 +189,7 @@ func TestTufGuardGlobalAllow(t *testing.T) {
 }
 
 func TestTufGuardSystemPathInject(t *testing.T) {
+	t.Parallel()
 	limits := DefaultTUFSemanticGuardLimits()
 	injections := []TUFProtectionEntry{
 		{ID: "allow-systemd", Kind: TUFKindAllowPath, Scope: "/etc/systemd/system/evil.service", Allow: true, FeedOrigin: "feed-x", Active: true},
@@ -206,6 +210,7 @@ func TestTufGuardSystemPathInject(t *testing.T) {
 }
 
 func TestTufGuardRegexComplexity(t *testing.T) {
+	t.Parallel()
 	limits := DefaultTUFSemanticGuardLimits()
 	newRule := func(pattern string) TUFProtectionEntry {
 		return TUFProtectionEntry{ID: "regex-rule", Kind: TUFKindRegexRule, Pattern: pattern, FeedOrigin: "feed-x", Active: true}
@@ -234,6 +239,7 @@ func TestTufGuardRegexComplexity(t *testing.T) {
 }
 
 func TestTufRegexBudgetEstimator(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		pattern       string
 		nesting       int
@@ -260,6 +266,7 @@ func TestTufRegexBudgetEstimator(t *testing.T) {
 }
 
 func TestTufGuardBoundedParsing(t *testing.T) {
+	t.Parallel()
 	limits := DefaultTUFSemanticGuardLimits()
 	duplicate := []TUFProtectionEntry{
 		{ID: "same", Kind: TUFKindBlockPrefix, Scope: "198.51.100.1/32", Active: true},
@@ -289,6 +296,7 @@ func TestTufGuardBoundedParsing(t *testing.T) {
 }
 
 func TestTufSecurityStatusProjection(t *testing.T) {
+	t.Parallel()
 	managerWithoutKeys := NewFeedManager(FeedConfig{RequireSignedManifest: true}, t.TempDir())
 	status := managerWithoutKeys.TUFStatus()
 	if status.Capability != TUFCapabilityUnavailable {
@@ -346,6 +354,7 @@ func TestTufSecurityStatusProjection(t *testing.T) {
 }
 
 func TestTufBlockedStateEventSink(t *testing.T) {
+	t.Parallel()
 	manager := NewFeedManager(FeedConfig{}, t.TempDir())
 	var received []Event
 	manager.SetTUFEventSink(func(event Event) { received = append(received, event) })
@@ -370,4 +379,46 @@ func TestTufBlockedStateEventSink(t *testing.T) {
 	if status := manager.TUFStatus(); status.BlockedUpdates != 2 {
 		t.Fatalf("rejection counter after a panicking sink = %d, want 2", status.BlockedUpdates)
 	}
+}
+
+// TestTufGuardSpamhausDropV6ChurnBudget is the 2026-12-08 incident analysis for
+// the live `spamhaus-drop-v6` sync: the DROP v6 list legitimately rotates more
+// than 20 % of its active prefixes, which the local anti-poisoning budget rejects.
+// The test pins the security behaviour (no silent weakening) and the exact
+// reproduction numbers an operator needs to decide whether to re-sign or to
+// investigate a poisoned source.
+func TestTufGuardSpamhausDropV6ChurnBudget(t *testing.T) {
+	t.Parallel()
+	limits := DefaultTUFSemanticGuardLimits()
+	previous := make([]TUFProtectionEntry, 0, 100)
+	for index := 0; index < 100; index++ {
+		previous = append(previous, TUFProtectionEntry{
+			ID:         "feed:spamhaus-drop-v6:" + ipv6PrefixFixture(index),
+			Kind:       TUFKindBlockPrefix,
+			Scope:      ipv6PrefixFixture(index),
+			FeedOrigin: "spamhaus-drop-v6",
+			Active:     true,
+		})
+	}
+	candidate := append([]TUFProtectionEntry(nil), previous[:79]...)
+	total, deleted := tufProtectionDiff(tufTestSnapshot(previous), tufTestSnapshot(candidate))
+	if total != 100 || deleted != 21 {
+		t.Fatalf("diff reproduction = total:%d deleted:%d, want total:100 deleted:21", total, deleted)
+	}
+	err := GuardTUFProtectionUpdate(tufTestSnapshot(previous), tufTestSnapshot(candidate), limits)
+	if err == nil {
+		t.Fatal("a 21 % deletion of a signed DROP-v6 generation was accepted")
+	}
+	tufTestRequireReason(t, err, TUFReasonDiffBudget)
+
+	// Exactly 20 % is still the documented boundary and is accepted.
+	if err := GuardTUFProtectionUpdate(tufTestSnapshot(previous), tufTestSnapshot(previous[:80]), limits); err != nil {
+		t.Fatalf("the documented 20 %% boundary was rejected: %v", err)
+	}
+}
+
+func ipv6PrefixFixture(index int) string {
+	// 2001:db8:feed::/48 + index in the low network bits; exact strings are
+	// stable canonical prefixes, exactly what the feed parser emits.
+	return fmt.Sprintf("2001:db8:feed:%x::/48", index)
 }

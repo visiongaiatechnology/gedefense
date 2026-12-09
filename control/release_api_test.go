@@ -8,6 +8,7 @@ import (
 )
 
 func TestReleaseAPIRejectsSkippedPhaseAndAcceptsCanary(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, "0123456789abcdef0123456789abcdef")
 	call := func(body string) *httptest.ResponseRecorder {
@@ -29,6 +30,7 @@ func TestReleaseAPIRejectsSkippedPhaseAndAcceptsCanary(t *testing.T) {
 }
 
 func TestReadinessReflectsEmergencyStop(t *testing.T) {
+	t.Parallel()
 	cfg, state, policy, release := betaReleaseFixture(t)
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, "0123456789abcdef0123456789abcdef")
 	if _, err := release.EmergencyStop("test emergency stop blocks readiness"); err != nil {

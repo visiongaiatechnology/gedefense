@@ -36,6 +36,7 @@ func requireKeys(t *testing.T, payload map[string]any, keys ...string) {
 // TestWebExposureStatusContract locks the Module A payload keys and the honest
 // unwired fallback.
 func TestWebExposureStatusContract(t *testing.T) {
+	t.Parallel()
 	server := &APIServer{}
 	recorder := httptest.NewRecorder()
 	server.webExposureStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/web-exposure/status", nil))
@@ -63,6 +64,7 @@ func TestWebExposureStatusContract(t *testing.T) {
 // TestWebExposureScanFailsHonestly keeps the POST from pretending success when
 // the engine is absent.
 func TestWebExposureScanFailsHonestly(t *testing.T) {
+	t.Parallel()
 	server := &APIServer{}
 	recorder := httptest.NewRecorder()
 	server.webExposureScan(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/web-exposure/scan", nil))
@@ -78,6 +80,7 @@ func TestWebExposureScanFailsHonestly(t *testing.T) {
 
 // TestWorkerGuardStatusContract locks the Module B payload keys.
 func TestWorkerGuardStatusContract(t *testing.T) {
+	t.Parallel()
 	server := &APIServer{}
 	recorder := httptest.NewRecorder()
 	server.workerGuardStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/worker-guard/status", nil))
@@ -103,6 +106,7 @@ func TestWorkerGuardStatusContract(t *testing.T) {
 
 // TestTLSSensorStatusContract locks the Module C payload keys.
 func TestTLSSensorStatusContract(t *testing.T) {
+	t.Parallel()
 	server := &APIServer{}
 	recorder := httptest.NewRecorder()
 	server.tlsSensorStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/tls-sensor/status", nil))
@@ -133,6 +137,7 @@ func TestTLSSensorStatusContract(t *testing.T) {
 
 // TestLPEGuardStatusContract locks the Module D payload keys.
 func TestLPEGuardStatusContract(t *testing.T) {
+	t.Parallel()
 	server := &APIServer{}
 	recorder := httptest.NewRecorder()
 	server.lpeGuardStatus(recorder, httptest.NewRequest(http.MethodGet, "/api/v1/lpe-guard/status", nil))
@@ -152,6 +157,7 @@ func TestLPEGuardStatusContract(t *testing.T) {
 // before any socket write, and that the pre-6.1.0 exclusive validation is not the
 // path used for the 6.1.0 bits.
 func TestLPECellPolicySetValidatesBeforeIPC(t *testing.T) {
+	t.Parallel()
 	client := &CoreClient{}
 	cases := []struct {
 		name   string
@@ -179,6 +185,7 @@ func TestLPECellPolicySetValidatesBeforeIPC(t *testing.T) {
 
 // TestWorkerCrashStormIncidentShape locks the incident the correlation emits.
 func TestWorkerCrashStormIncidentShape(t *testing.T) {
+	t.Parallel()
 	state := NewState("test", defaultConfig())
 	engine := NewWorkerGuardEngine(nil, state, nil, nil, nil)
 	engine.handleCrash(WorkerCrashEvent{Comm: "not-enabled", Signal: 11})
@@ -192,6 +199,7 @@ func TestWorkerCrashStormIncidentShape(t *testing.T) {
 // single route table. A bare server cannot be walked, so the check is that the
 // handlers are methods of *APIServer (compile-time) and the paths are unique.
 func TestV61RouteHandlerMethodsExist(t *testing.T) {
+	t.Parallel()
 	server := &APIServer{}
 	var _ = []func(http.ResponseWriter, *http.Request){
 		server.webExposureStatus, server.webExposureScan, server.webExposureAdvisories,

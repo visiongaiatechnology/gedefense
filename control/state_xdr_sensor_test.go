@@ -13,6 +13,7 @@ import "testing"
 // Rust core was running with on_access=fanotify-exec. Only the operator's switch may name the
 // disabled state, and it must never replace a report it did not make.
 func TestASettingsRefreshDoesNotClobberTheSensorLabel(t *testing.T) {
+	t.Parallel()
 	state := NewState("test-node", defaultConfig())
 	precise := "fanotify-exec+bpf-lsm-cell+ebpf-exec+cgroup-egress+procfs-fallback"
 	state.SetXDRStatus(XDRStatus{Enabled: true, Mode: "enforce", Sensor: precise})
@@ -29,6 +30,7 @@ func TestASettingsRefreshDoesNotClobberTheSensorLabel(t *testing.T) {
 
 // TestADisabledSwitchNamesItsOwnState keeps the one statement only this function can make.
 func TestADisabledSwitchNamesItsOwnState(t *testing.T) {
+	t.Parallel()
 	state := NewState("test-node", defaultConfig())
 	state.SetXDRStatus(XDRStatus{Enabled: true, Mode: "enforce", Sensor: "fanotify-exec+ebpf-exec+procfs-fallback"})
 
@@ -43,6 +45,7 @@ func TestADisabledSwitchNamesItsOwnState(t *testing.T) {
 // the field still says "initializing", and the coarse label is the honest placeholder until the
 // engine reports the sensors it actually has.
 func TestTheFallbackLabelIsSetOnlyWhenNothingPreciseWasReported(t *testing.T) {
+	t.Parallel()
 	networked := NewState("test-node", defaultConfig())
 	networked.SetXDREnabled(true, true)
 	if got := networked.xdr.Sensor; got != "procfs+network-bounded" {

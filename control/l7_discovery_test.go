@@ -11,6 +11,7 @@ import (
 // protected merely because it was detected. Every sentence the discovery produces
 // either states an observation or states the absence of coverage.
 func TestDescribeWebSurfaceNeverClaimsProtection(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		surface  WebSurface
@@ -65,6 +66,7 @@ func TestDescribeWebSurfaceNeverClaimsProtection(t *testing.T) {
 // answers, it never errors, and a failure to read the system reports "not scanned"
 // rather than an empty surface that would read as "nothing running".
 func TestWebSurfaceDiscoveryIsBoundedAndHonest(t *testing.T) {
+	t.Parallel()
 	surface := discoverWebSurface()
 	if !surface.Scanned && surface.Reason == "" {
 		t.Fatal("an unscanned surface must carry a reason, otherwise it is indistinguishable from an empty one")
@@ -114,6 +116,7 @@ func isKnownWebServerLabel(label string) bool {
 // asserted from configuration alone: it needs a detected web surface AND an absent
 // traffic path.
 func TestMiswiredIsDerivedFromObservation(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		enabled    bool
@@ -142,6 +145,7 @@ func TestMiswiredIsDerivedFromObservation(t *testing.T) {
 // verified traffic as three facts, so none of them may be derived from another at the
 // presentation layer.
 func TestL7StatusSeparatesEngineAttachmentAndTraffic(t *testing.T) {
+	t.Parallel()
 	// The engine is healthy and nothing is attached.
 	idle := L7Status{Enabled: true, Healthy: true}
 	idle.RequestsSeen = idle.RequestsTotal + idle.InlineRequestsTotal

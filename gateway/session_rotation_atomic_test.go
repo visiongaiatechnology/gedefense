@@ -11,6 +11,7 @@ import (
 )
 
 func TestRotationAfterRevokeAllIsRejected(t *testing.T) {
+	t.Parallel()
 	registry := newSessionRegistry()
 	now := time.Unix(1_800_000_000, 0)
 	registry.now = func() time.Time { return now }
@@ -32,6 +33,7 @@ func TestRotationAfterRevokeAllIsRejected(t *testing.T) {
 }
 
 func TestConcurrentRotationsDoNotMultiplySessions(t *testing.T) {
+	t.Parallel()
 	registry := newSessionRegistry()
 	now := time.Unix(1_800_000_000, 0)
 	registry.now = func() time.Time { return now }
@@ -67,6 +69,7 @@ func TestConcurrentRotationsDoNotMultiplySessions(t *testing.T) {
 }
 
 func TestRotationOfExpiredSessionIsRejected(t *testing.T) {
+	t.Parallel()
 	registry := newSessionRegistry()
 	now := time.Unix(1_800_000_000, 0)
 	registry.now = func() time.Time { return now }

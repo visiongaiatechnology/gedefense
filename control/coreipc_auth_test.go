@@ -32,6 +32,7 @@ const (
 )
 
 func TestCoreIPCProtocolTagsAreVGT4(t *testing.T) {
+	t.Parallel()
 	if coreProtocol != "VGT4" || coreProtocolLegacy != "VGT3" {
 		t.Fatalf("protocol tags are %q/%q, want VGT4/VGT3", coreProtocol, coreProtocolLegacy)
 	}
@@ -49,6 +50,7 @@ func TestCoreIPCProtocolTagsAreVGT4(t *testing.T) {
 // TestCoreIPCMACCrossLanguageVector pins the canonical construction. The same
 // hex values are asserted by the Rust test `ipc_mac_cross_language_vector`.
 func TestCoreIPCMACCrossLanguageVector(t *testing.T) {
+	t.Parallel()
 	key := []byte(coreIPCTestKey)
 	request := coreIPCMAC(key, "VGT4", coreIPCTestTimestamp, coreIPCTestNonce, "PING")
 	if request != coreIPCTestRequestMAC {
@@ -72,6 +74,7 @@ func TestCoreIPCMACCrossLanguageVector(t *testing.T) {
 // TestParseCoreResponseAcceptsVector builds the response from the shared vector
 // and proves it authenticates; every single-field change must fail.
 func TestParseCoreResponseAcceptsVector(t *testing.T) {
+	t.Parallel()
 	key := []byte(coreIPCTestKey)
 	payload := base64.RawURLEncoding.EncodeToString([]byte("empty"))
 	line := strings.Join([]string{"VGT4R", coreIPCTestNonce, "OK", payload, coreIPCTestResponseMAC}, " ") + "\n"
@@ -98,6 +101,7 @@ func TestParseCoreResponseAcceptsVector(t *testing.T) {
 // version boundary: a VGT3 tag, the old 32-byte MAC width and a SHA-256 MAC are
 // all rejected, and the tag case names the required upgrade.
 func TestParseCoreResponseRejectsVGT3AndLegacyMACWidth(t *testing.T) {
+	t.Parallel()
 	key := []byte(coreIPCTestKey)
 	payload := base64.RawURLEncoding.EncodeToString([]byte("native"))
 	legacyLine := strings.Join([]string{"VGT3R", coreIPCTestNonce, "OK", payload, coreIPCTestLegacySHA256MAC}, " ") + "\n"
@@ -121,6 +125,7 @@ func TestParseCoreResponseRejectsVGT3AndLegacyMACWidth(t *testing.T) {
 }
 
 func TestParseCoreResponseRejectsMalformedFraming(t *testing.T) {
+	t.Parallel()
 	key := []byte(coreIPCTestKey)
 	payload := base64.RawURLEncoding.EncodeToString([]byte("empty"))
 	validMAC := coreIPCTestResponseMAC
@@ -151,6 +156,7 @@ func TestParseCoreResponseRejectsMalformedFraming(t *testing.T) {
 // a peer that closes without answering (the VGT3 behaviour) is reported as a
 // protocol mismatch instead of a bare EOF.
 func TestCoreClientSpeaksVGT4AndReportsVGT3Peer(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	keyPath := filepath.Join(dir, "core.key")
 	socketPath := filepath.Join(dir, "core.sock")

@@ -9,6 +9,7 @@ import (
 // TestV2DomainSetIsClosedAndUnique pins the reviewed domain set: 13 distinct
 // constants, all syntactically valid, no duplicates.
 func TestV2DomainSetIsClosedAndUnique(t *testing.T) {
+	t.Parallel()
 	domains := V2Domains()
 	if len(domains) != 13 {
 		t.Fatalf("V2 domain count: got %d, want 13", len(domains))
@@ -57,6 +58,7 @@ func TestV2DomainSetIsClosedAndUnique(t *testing.T) {
 // TestV2DomainReturnedSliceIsCopy proves callers cannot mutate the package
 // domain set.
 func TestV2DomainReturnedSliceIsCopy(t *testing.T) {
+	t.Parallel()
 	first := V2Domains()
 	first[0] = "tampered"
 	second := V2Domains()
@@ -67,6 +69,7 @@ func TestV2DomainReturnedSliceIsCopy(t *testing.T) {
 
 // TestValidateDomainRejections checks the domain contract boundaries.
 func TestValidateDomainRejections(t *testing.T) {
+	t.Parallel()
 	invalid := []string{
 		"",
 		"VGT-GEDEFENSE-RELEASE-MANIFEST-V2",     // no trailing newline
@@ -95,6 +98,7 @@ func TestValidateDomainRejections(t *testing.T) {
 // are not silently accepted by the V2 contract and that even syntactically
 // acceptable V1 strings are never part of the reviewed closed domain set.
 func TestLegacyDomainStyleRejected(t *testing.T) {
+	t.Parallel()
 	nulTerminated := []string{
 		"VGT-GEDEFENSE-WITNESS-CHECKPOINT-V1\x00",
 		"VGT-GEDEFENSE-INCIDENT-V2\x00",
@@ -121,6 +125,7 @@ func TestLegacyDomainStyleRejected(t *testing.T) {
 
 // TestDomainBoundaryMaximumAccepted checks the exact upper bound.
 func TestDomainBoundaryMaximumAccepted(t *testing.T) {
+	t.Parallel()
 	suffix := "\n"
 	domain := "VGT-GEDEFENSE-" + strings.Repeat("A", DomainMaxLen-len("VGT-GEDEFENSE-")-len(suffix)) + suffix
 	if len(domain) != DomainMaxLen {

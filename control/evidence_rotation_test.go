@@ -76,6 +76,7 @@ func assertRotationRefusedUntilRestart(t *testing.T, path, before string) {
 // TestARotationMarkerWithoutItsArchiveRefusesToStart is the counter-case: fail-closed rather
 // than inventing an archive that is not there.
 func TestARotationMarkerWithoutItsArchiveRefusesToStart(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 3)
 	before := liveChainFingerprint(t, path)
@@ -106,6 +107,7 @@ func TestARotationMarkerWithoutItsArchiveRefusesToStart(t *testing.T) {
 // unvalidated identifier resolves outside the archive root. The marker is sealed like a real
 // one, so only the identifier validation can stop it - and it has to, without touching the chain.
 func TestRotationMarkerArchiveIDTraversalIsRefused(t *testing.T) {
+	t.Parallel()
 	hostile := []string{"../../evil", "..", "../archive", "a/b", "/etc/passwd", `..\evil`, "20260101T000000.000000000Z-deadbeef", strings.Repeat("a", 200)}
 	for _, archiveID := range hostile {
 		t.Run(archiveID, func(t *testing.T) {
@@ -135,6 +137,7 @@ func TestRotationMarkerArchiveIDTraversalIsRefused(t *testing.T) {
 // be an envelope under the node storage key, and a write-access attacker's marker must not
 // complete a chain reset.
 func TestAnUnauthenticatedRotationMarkerIsRefused(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 4)
 	before := liveChainFingerprint(t, path)
@@ -158,6 +161,7 @@ func TestAnUnauthenticatedRotationMarkerIsRefused(t *testing.T) {
 // TestATamperedRotationMarkerIsRefused proves the AEAD is actually checked: an attacker who can
 // modify the bytes of a genuine marker cannot make the start accept it.
 func TestATamperedRotationMarkerIsRefused(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 4)
 	// Produce a genuine marker through the interrupted-rotation path.
@@ -200,6 +204,7 @@ func TestATamperedRotationMarkerIsRefused(t *testing.T) {
 // predecessor checkpoint. A marker replayed after a newer rotation names a head the current
 // checkpoint does not seal, and completing it would destroy evidence it does not describe.
 func TestARotationMarkerThatNamesADifferentHeadIsRefused(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 3)
 	before := liveChainFingerprint(t, path)
@@ -233,6 +238,7 @@ func TestARotationMarkerThatNamesADifferentHeadIsRefused(t *testing.T) {
 // the idempotency rule: the completion of the interrupted rotation is repeated, but a marker
 // copied back after the rotation finished (a replay) is refused.
 func TestAMarkerReplayedAfterTheRotationIsRefused(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 3)
 	ledger.mu.Lock()
@@ -269,6 +275,7 @@ func TestAMarkerReplayedAfterTheRotationIsRefused(t *testing.T) {
 // TestRotationSealsTheChainAndStartsAFreshOne covers the whole operation: the sealed segment is
 // preserved with a manifest, the live chain continues empty, and the status says so.
 func TestRotationSealsTheChainAndStartsAFreshOne(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 6)
 
@@ -331,6 +338,7 @@ func TestRotationSealsTheChainAndStartsAFreshOne(t *testing.T) {
 // exists and matches; only the swap is missing. Refusing to start over that would repeat the
 // failure this work came from - a half-finished file operation taking the platform down.
 func TestAnInterruptedRotationIsCompletedAtStartup(t *testing.T) {
+	t.Parallel()
 	ledger, path := evidenceFixture(t)
 	appendEvidenceRecords(t, ledger, 5)
 
@@ -379,6 +387,7 @@ func TestAnInterruptedRotationIsCompletedAtStartup(t *testing.T) {
 // TestRotationTriggersBeforeTheBudgetIsReached pins the threshold: rotating at the budget would
 // rotate only after recording had already stopped.
 func TestRotationDoesNotRunOnAnEmptyLedger(t *testing.T) {
+	t.Parallel()
 	ledger, _ := evidenceFixture(t)
 	if _, err := ledger.Rotate(context.Background(), "nothing to seal"); err == nil {
 		t.Fatal("rotating an empty ledger was reported as success")

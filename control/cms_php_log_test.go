@@ -13,6 +13,7 @@ import (
 )
 
 func TestCMSBridgeReadsPhpErrorLogLineAndHello(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "php-fpm.log")
 	engine := NewCMSEngine(filepath.Join(dir, "settings.json"), filepath.Join(dir, "bridge.key"))

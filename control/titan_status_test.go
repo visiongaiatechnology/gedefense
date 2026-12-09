@@ -14,6 +14,7 @@ import (
 )
 
 func TestTitanStatusAndEventJSONContract(t *testing.T) {
+	t.Parallel()
 	rig := newTitanTestRig(t, nil)
 	event := rig.observe(rig.write("contract.bin", "x"), TitanChangeCreated)
 	statusJSON, err := json.Marshal(rig.engine.Status())
@@ -92,6 +93,7 @@ func TestTitanStatusAndEventJSONContract(t *testing.T) {
 }
 
 func TestTitanSensorHealthAndDisabledStates(t *testing.T) {
+	t.Parallel()
 	t.Run("sensor failure degrades status and is evidenced", func(t *testing.T) {
 		rig := newTitanTestRig(t, func(rig *titanTestRig) {
 			rig.cfg.Roots = []string{rig.root}
@@ -150,6 +152,7 @@ func (o failingTitanObserver) Run(context.Context, []string, chan<- titanObserva
 }
 
 func TestTitanNilSafety(t *testing.T) {
+	t.Parallel()
 	var engine *TitanEngine
 	if status := engine.Status(); status.Sensor.State != "disabled" {
 		t.Fatalf("nil engine status = %+v", status)
@@ -207,6 +210,7 @@ func (o *recordingTitanObserver) started() []time.Time {
 // failure must not make the Run loop spin. The retry delay is mandatory, above
 // 100ms on the first failure, growing for consecutive failures and capped.
 func TestTitanSensorRestartBackoff(t *testing.T) {
+	t.Parallel()
 	first := titanSensorRestartDelay(1, 0)
 	if first <= 100*time.Millisecond || first != titanSensorRestartBackoffBase {
 		t.Fatalf("first restart delay = %s, want the base delay above 100ms", first)

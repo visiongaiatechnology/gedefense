@@ -11,6 +11,7 @@ import (
 // engine whose attached path has gone silent are different facts, and only the
 // second one is a fault.
 func TestEvaluateL7CoverageSeparatesReadyFromSilent(t *testing.T) {
+	t.Parallel()
 	healthyIdle := L7Status{Enabled: true, Healthy: true, InlineEnabled: false}
 
 	// Nothing attached, nothing seen: ready, not a warning.
@@ -54,6 +55,7 @@ func TestEvaluateL7CoverageSeparatesReadyFromSilent(t *testing.T) {
 
 // TestL7CoverageRequirementModes covers the three modes of the new option.
 func TestL7CoverageRequirementModes(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		mode     string
 		enabled  bool
@@ -81,6 +83,7 @@ func TestL7CoverageRequirementModes(t *testing.T) {
 // compiled-in default agree, so an operator who never sets the option gets the
 // non-degrading behaviour.
 func TestL7CoverageRequirementDefaultsToAuto(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	if cfg.L7.CoverageRequired != "auto" {
 		t.Fatalf("compiled-in default is %q, want auto", cfg.L7.CoverageRequired)
@@ -98,6 +101,7 @@ func TestL7CoverageRequirementDefaultsToAuto(t *testing.T) {
 // an unattached, non-required L7 sensor must not make the system non-nominal. This
 // is the defect where the sidebar said SYSTEM NOMINAL while Kinetic said DEGRADED.
 func TestCoverageNotApplicableKeepsThePlatformNominal(t *testing.T) {
+	t.Parallel()
 	sensors := map[string]SensorCoverage{
 		"ingress_network": {Name: "ingress_network", Layer: LayerIngressNetwork, Status: CoverageOnline, Required: true},
 		"l7_application": {

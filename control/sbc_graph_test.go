@@ -15,6 +15,7 @@ import (
 )
 
 func TestSBCDefaultHalfLifeAndClamp(t *testing.T) {
+	t.Parallel()
 	engine := NewSBCFusionEngine()
 	if got := engine.HalfLifeMinutes(); got != 30 {
 		t.Fatalf("default half-life is %v minutes, want 30", got)
@@ -38,6 +39,7 @@ func TestSBCDefaultHalfLifeAndClamp(t *testing.T) {
 }
 
 func TestSBCHalfLifeDecayMath(t *testing.T) {
+	t.Parallel()
 	base := sbcTestBaseTime()
 	engine := NewSBCFusionEngine()
 	executable := sbcTestExecutable(t, "entity-bin")
@@ -95,6 +97,7 @@ func TestSBCHalfLifeDecayMath(t *testing.T) {
 }
 
 func TestSBCCapacityIsBoundedAndEvictionDeterministic(t *testing.T) {
+	t.Parallel()
 	base := sbcTestBaseTime()
 	engine := NewSBCFusionEngine()
 	for i := 0; i < SBCCapacity+1; i++ {
@@ -121,6 +124,7 @@ func TestSBCCapacityIsBoundedAndEvictionDeterministic(t *testing.T) {
 }
 
 func TestSBCEntityKeyPriority(t *testing.T) {
+	t.Parallel()
 	binary := sbcTestExecutable(t, "binary")
 	current := sbcTestExecutable(t, "current")
 	inodeIncident := XDRIncident{
@@ -191,6 +195,7 @@ func TestSBCEntityKeyPriority(t *testing.T) {
 // yield no executable identity, so sbcEntityKey falls through to the process or
 // evidence identity instead of manufacturing a global exe bucket.
 func TestSBCNormalizeExecutableRejectsPlaceholders(t *testing.T) {
+	t.Parallel()
 	realPath := sbcTestExecutable(t, "real-binary")
 	missing := filepath.Join(t.TempDir(), "missing-binary")
 	for _, rejected := range []string{
@@ -228,6 +233,7 @@ func TestSBCNormalizeExecutableRejectsPlaceholders(t *testing.T) {
 // when the normalizer rejects the executable: process identity first, then the
 // evidence root, then the anonymous per-incident identity.
 func TestSBCEntityKeyFallsBackWithoutExecutable(t *testing.T) {
+	t.Parallel()
 	for _, placeholder := range []string{"unknown", "kernel", "", "relative/binary", filepath.Join(t.TempDir(), "gone")} {
 		if key := sbcEntityKey(XDRIncident{ID: "p", PID: 42, UID: 1000, StartTicks: 7, Executable: placeholder}); key != "proc:42:1000:7" {
 			t.Fatalf("placeholder %q key = %q, want the process fallback", placeholder, key)
@@ -239,6 +245,7 @@ func TestSBCEntityKeyFallsBackWithoutExecutable(t *testing.T) {
 }
 
 func TestSBCReportIsBoundedAndDeterministicallyOrdered(t *testing.T) {
+	t.Parallel()
 	engine := NewSBCFusionEngine()
 	base := sbcTestBaseTime()
 	alpha := sbcTestExecutable(t, "alpha")
@@ -298,6 +305,7 @@ func TestSBCReportIsBoundedAndDeterministicallyOrdered(t *testing.T) {
 }
 
 func TestSBCReportUnavailableWithoutSeam(t *testing.T) {
+	t.Parallel()
 	var nilEngine *XDREngine
 	report := nilEngine.SBCFusionReport()
 	if report.State != "unavailable" || report.Version != SBCFusionVersion {
@@ -315,6 +323,7 @@ func TestSBCReportUnavailableWithoutSeam(t *testing.T) {
 }
 
 func TestSBCPruneDropsStaleEntities(t *testing.T) {
+	t.Parallel()
 	engine := NewSBCFusionEngine()
 	base := sbcTestBaseTime()
 	incident := sbcTestIncident("stale", sbcTestExecutable(t, "stale"), "XDR.TEMP_EXEC", "warning", base)

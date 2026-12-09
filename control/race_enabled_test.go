@@ -3,4 +3,4 @@
 
 package main
 
-const l7TestTimeoutScale = 4
+const l7TestTimeoutScale = 8

@@ -28,6 +28,7 @@ func writeGeoFixture(t *testing.T, body string) string {
 }
 
 func TestGeoResolverLocalLookupCacheAndStatus(t *testing.T) {
+	t.Parallel()
 	path := writeGeoFixture(t, "network,country_code,country_name,latitude,longitude,asn,as_name\n8.8.8.0/24,US,United States,37.751,-97.822,AS15169,Google LLC\n2001:4860::/32,US,United States,37.751,-97.822,AS15169,Google LLC\n")
 	r := NewGeoResolver(path)
 	status := r.Status()
@@ -48,6 +49,7 @@ func TestGeoResolverLocalLookupCacheAndStatus(t *testing.T) {
 }
 
 func TestGeoResolverRejectsNonPublicAddressesBeforeLookup(t *testing.T) {
+	t.Parallel()
 	path := writeGeoFixture(t, "network,country_code,country_name,latitude,longitude\n0.0.0.0/0,US,United States,37.751,-97.822\n::/0,US,United States,37.751,-97.822\n")
 	r := NewGeoResolver(path)
 	for _, ip := range []string{"127.0.0.1", "10.0.0.1", "169.254.1.1", "224.0.0.1", "::1", "fe80::1", "ff02::1", "::"} {
@@ -61,6 +63,7 @@ func TestGeoResolverRejectsNonPublicAddressesBeforeLookup(t *testing.T) {
 }
 
 func TestGeoResolverCacheIsStrictlyBounded(t *testing.T) {
+	t.Parallel()
 	path := writeGeoFixture(t, "network,country_code,country_name,latitude,longitude\n8.0.0.0/8,US,United States,37.751,-97.822\n")
 	r := NewGeoResolver(path)
 	for i := 0; i < geoCacheCapacity+900; i++ {
@@ -79,6 +82,7 @@ func TestGeoResolverCacheIsStrictlyBounded(t *testing.T) {
 }
 
 func TestGeoResolverSuccessfulReloadClearsCache(t *testing.T) {
+	t.Parallel()
 	path := writeGeoFixture(t, "network,country_code,country_name,latitude,longitude\n8.8.8.0/24,US,United States,37.751,-97.822\n")
 	r := NewGeoResolver(path)
 	if _, ok := r.Lookup(net.ParseIP("8.8.8.8")); !ok {
@@ -96,6 +100,7 @@ func TestGeoResolverSuccessfulReloadClearsCache(t *testing.T) {
 }
 
 func TestGeoResolverRejectsSpecialUseDocumentationAndCGNAT(t *testing.T) {
+	t.Parallel()
 	path := writeGeoFixture(t, "network,country_code,country_name,latitude,longitude\n0.0.0.0/0,US,United States,37.751,-97.822\n::/0,US,United States,37.751,-97.822\n")
 	r := NewGeoResolver(path)
 	for _, ip := range []string{
@@ -112,6 +117,7 @@ func TestGeoResolverRejectsSpecialUseDocumentationAndCGNAT(t *testing.T) {
 }
 
 func TestGeoResolverLongestPrefixWins(t *testing.T) {
+	t.Parallel()
 	path := writeGeoFixture(t, "network,country_code,country_name,latitude,longitude,asn,as_name\n8.0.0.0/8,US,United States,37.751,-97.822,AS1,Broad\n8.8.8.0/24,DE,Germany,50.1109,8.6821,AS2,Specific\n")
 	r := NewGeoResolver(path)
 	geo, ok := r.Lookup(net.ParseIP("8.8.8.8"))
@@ -125,6 +131,7 @@ func TestGeoResolverLongestPrefixWins(t *testing.T) {
 }
 
 func TestGeoResolverRejectsSymlinkDatabase(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	realPath := filepath.Join(dir, "real.csv")
 	if err := os.WriteFile(realPath, []byte("network,country_code,country_name,latitude,longitude\n8.8.8.0/24,US,United States,37.751,-97.822\n"), 0o600); err != nil {
@@ -142,6 +149,7 @@ func TestGeoResolverRejectsSymlinkDatabase(t *testing.T) {
 }
 
 func TestGeoResolverRejectsOversizedDatabaseBeforeParsing(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "geoip.csv")
 	f, err := os.Create(path)
 	if err != nil {
@@ -224,6 +232,7 @@ func writeGeoIPVectorFixture(t *testing.T, directory, csvBody, sidecar, signatur
 // vector is accepted byte-for-byte by the Go consumer: canonical sidecar bytes,
 // Base64 Ed25519 signature over those bytes, and the SHA-256/size binding.
 func TestGeoIPCanonicalSidecarInteropVector(t *testing.T) {
+	t.Parallel()
 	vector := readGeoIPIntegrityInteropVector(t)
 	digest := sha256.Sum256([]byte(vector.CSV))
 	if hex.EncodeToString(digest[:]) != vector.CSVSHA256 || int64(len(vector.CSV)) != vector.CSVSize {
@@ -274,6 +283,7 @@ func TestGeoIPCanonicalSidecarInteropVector(t *testing.T) {
 // modified dataset, a replayed signature/sidecar pair, a non-canonical sidecar
 // and a wrong byte-size binding must all fail closed.
 func TestGeoIPCanonicalSidecarTamperReplayRejected(t *testing.T) {
+	t.Parallel()
 	vector := readGeoIPIntegrityInteropVector(t)
 	pinned := []string{vector.PublicKeyBase64}
 
@@ -341,6 +351,7 @@ func TestGeoIPCanonicalSidecarTamperReplayRejected(t *testing.T) {
 }
 
 func TestGeoResolverDuplicateCIDRKeepsLastRowAndMatchesV6(t *testing.T) {
+	t.Parallel()
 	path := writeGeoFixture(t, strings.Join([]string{
 		"network,country_code,country_name,latitude,longitude,asn,as_name",
 		"1.1.1.0/24,US,United States,37.751,-97.822,AS13335,First",

@@ -36,6 +36,7 @@ func armKineticResponseState(state *State) {
 }
 
 func TestKineticResponseAllowlistProtection(t *testing.T) {
+	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
 
 	// Direct allowlisted IP
@@ -68,6 +69,7 @@ func TestKineticResponseAllowlistProtection(t *testing.T) {
 }
 
 func TestKineticResponseBroadSectorRejection(t *testing.T) {
+	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
 
 	// IPv4 /16 macro sector
@@ -100,6 +102,7 @@ func TestKineticResponseBroadSectorRejection(t *testing.T) {
 }
 
 func TestKineticResponseLowEvidenceSubnetRejection(t *testing.T) {
+	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
 
 	// /24 with low confidence / score
@@ -118,6 +121,7 @@ func TestKineticResponseLowEvidenceSubnetRejection(t *testing.T) {
 }
 
 func TestKineticResponseAdaptiveBackoff(t *testing.T) {
+	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
 	now := time.Now().UTC()
 
@@ -165,6 +169,7 @@ func TestKineticResponseAdaptiveBackoff(t *testing.T) {
 }
 
 func TestKineticResponseTTLAndRollback(t *testing.T) {
+	t.Parallel()
 	resp, state := newTestResponseEngine(t)
 	now := time.Now().UTC()
 
@@ -232,6 +237,7 @@ func (m *mockNetworkBlockCore) Delete(target string) error {
 }
 
 func TestKineticResponseManagementAllowlistImmunityAcrossCIDRs(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Release.EmergencyStopFile = filepath.Join(t.TempDir(), "EMERGENCY_STOP")
 	cfg.Kinetic.EnforcementMode = "block"
@@ -269,6 +275,7 @@ func TestKineticResponseManagementAllowlistImmunityAcrossCIDRs(t *testing.T) {
 }
 
 func TestKineticResponseOutcomeCounters(t *testing.T) {
+	t.Parallel()
 	resp, state := newTestResponseEngine(t)
 	now := time.Now().UTC()
 	decision := NetworkDecision{
@@ -302,6 +309,7 @@ func TestKineticResponseOutcomeCounters(t *testing.T) {
 }
 
 func TestKineticResponseAllowlistConcurrentReadsAndUpdates(t *testing.T) {
+	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
 	done := make(chan struct{})
 
@@ -320,6 +328,7 @@ func TestKineticResponseAllowlistConcurrentReadsAndUpdates(t *testing.T) {
 }
 
 func TestKineticResponseRequiresLiveReleaseEnforcement(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Release.EmergencyStopFile = filepath.Join(t.TempDir(), "EMERGENCY_STOP")
 	cfg.Kinetic.EnforcementMode = "block"
@@ -349,6 +358,7 @@ func TestKineticResponseRequiresLiveReleaseEnforcement(t *testing.T) {
 }
 
 func TestKineticResponseRejectsDegradedIngressImmediately(t *testing.T) {
+	t.Parallel()
 	resp, state := newTestResponseEngine(t)
 	now := time.Now().UTC()
 	state.SetSensorCoverage(SensorCoverage{
@@ -369,6 +379,7 @@ func TestKineticResponseRejectsDegradedIngressImmediately(t *testing.T) {
 }
 
 func TestKineticSubnetRequiresMultipleContributors(t *testing.T) {
+	t.Parallel()
 	resp, state := newTestResponseEngine(t)
 	now := time.Now().UTC()
 	decision := NetworkDecision{
@@ -396,6 +407,7 @@ func TestKineticSubnetRequiresMultipleContributors(t *testing.T) {
 }
 
 func TestKineticRollbackRestoresExistingManualBlockExactly(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Release.EmergencyStopFile = filepath.Join(t.TempDir(), "EMERGENCY_STOP")
 	cfg.Kinetic.EnforcementMode = "block"
@@ -438,6 +450,7 @@ func TestKineticRollbackRestoresExistingManualBlockExactly(t *testing.T) {
 }
 
 func TestKineticRollbackDoesNotCreatePhantomRepeatOffender(t *testing.T) {
+	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
 	now := time.Now().UTC()
 	decision := NetworkDecision{
@@ -469,6 +482,7 @@ func TestKineticRollbackDoesNotCreatePhantomRepeatOffender(t *testing.T) {
 }
 
 func TestKineticKernelApplyFailureCompensatesAndSignalsDivergence(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	cfg.Release.EmergencyStopFile = filepath.Join(t.TempDir(), "EMERGENCY_STOP")
 	cfg.Kinetic.EnforcementMode = "block"
@@ -497,6 +511,7 @@ func TestKineticKernelApplyFailureCompensatesAndSignalsDivergence(t *testing.T) 
 }
 
 func TestKineticResponseHonorsAutoContainScopeControls(t *testing.T) {
+	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
 	runtime := defaultRuntimeSettings(resp.cfg)
 	runtime.Kinetic.AutoContainSingleIP = false
@@ -523,6 +538,7 @@ func TestKineticResponseHonorsAutoContainScopeControls(t *testing.T) {
 }
 
 func TestKineticResponseUsesRuntimeSubnetSourceGate(t *testing.T) {
+	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
 	runtime := defaultRuntimeSettings(resp.cfg)
 	runtime.Kinetic.SubnetMinSources = 4

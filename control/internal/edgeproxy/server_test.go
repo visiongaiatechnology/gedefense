@@ -18,6 +18,7 @@ func validConfig() Config {
 }
 
 func TestConfigRequiresLoopbackListenerAndSafeUpstream(t *testing.T) {
+	t.Parallel()
 	cfg := validConfig()
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("default config rejected: %v", err)
@@ -51,6 +52,7 @@ func TestConfigRequiresLoopbackListenerAndSafeUpstream(t *testing.T) {
 }
 
 func TestConfigNormalizeBounds(t *testing.T) {
+	t.Parallel()
 	cfg := validConfig()
 	cfg.AllowedMethods = []string{"get", "GET", " post ", ""}
 	cfg.MinTLSVersion = "tls1.2"
@@ -93,6 +95,7 @@ func allowedSet(cfg Config) map[string]bool {
 }
 
 func TestInspectRequestAllowsNormalTraffic(t *testing.T) {
+	t.Parallel()
 	cfg := validConfig()
 	allowed := allowedSet(cfg)
 	for _, target := range []string{"/", "/index.php?p=1", "/wp-admin/", "/a/b/c?x=%20y", "/v1..2/file"} {
@@ -103,6 +106,7 @@ func TestInspectRequestAllowsNormalTraffic(t *testing.T) {
 }
 
 func TestInspectRequestBlocksTraversalSegmentsOnly(t *testing.T) {
+	t.Parallel()
 	cfg := validConfig()
 	allowed := allowedSet(cfg)
 	for _, target := range []string{"/a/../b", "/..", "/%2e%2e/x"} {
@@ -118,6 +122,7 @@ func TestInspectRequestBlocksTraversalSegmentsOnly(t *testing.T) {
 }
 
 func TestInspectRequestBlocksStructuralAttacks(t *testing.T) {
+	t.Parallel()
 	cfg := validConfig()
 	allowed := allowedSet(cfg)
 	cases := []struct {
@@ -141,6 +146,7 @@ func TestInspectRequestBlocksStructuralAttacks(t *testing.T) {
 }
 
 func TestInspectRequestEnforcesBodyAndHeaderBudgets(t *testing.T) {
+	t.Parallel()
 	cfg := validConfig()
 	allowed := allowedSet(cfg)
 	big := request(t, "POST", "/upload")
@@ -163,6 +169,7 @@ func TestInspectRequestEnforcesBodyAndHeaderBudgets(t *testing.T) {
 }
 
 func TestInspectRequestRejectsAmbiguousFraming(t *testing.T) {
+	t.Parallel()
 	cfg := validConfig()
 	allowed := allowedSet(cfg)
 	smuggled := request(t, "POST", "/")
@@ -174,6 +181,7 @@ func TestInspectRequestRejectsAmbiguousFraming(t *testing.T) {
 }
 
 func TestLimiterAllowsBurstThenDenies(t *testing.T) {
+	t.Parallel()
 	l := newLimiter(60, 8) // 1/s, burst 60
 	allowed := 0
 	for index := 0; index < 80; index++ {
@@ -190,6 +198,7 @@ func TestLimiterAllowsBurstThenDenies(t *testing.T) {
 }
 
 func TestLimiterTableIsBounded(t *testing.T) {
+	t.Parallel()
 	l := newLimiter(60, 4)
 	for index := 0; index < 64; index++ {
 		l.allow("peer-" + strings.Repeat("x", index))
@@ -200,6 +209,7 @@ func TestLimiterTableIsBounded(t *testing.T) {
 }
 
 func TestDisabledManagerStaysStopped(t *testing.T) {
+	t.Parallel()
 	manager := NewManager()
 	cfg := DefaultConfig()
 	cfg.Enabled = false
@@ -213,6 +223,7 @@ func TestDisabledManagerStaysStopped(t *testing.T) {
 }
 
 func TestClientPeerStripsPort(t *testing.T) {
+	t.Parallel()
 	if got := clientPeer("203.0.113.9:44321"); got != "203.0.113.9" {
 		t.Fatalf("peer = %q", got)
 	}
@@ -225,6 +236,7 @@ func TestClientPeerStripsPort(t *testing.T) {
 // X-Forwarded-For (or RFC 7239 Forwarded) must never reach the upstream. The
 // upstream may only see the peer address the proxy derived from the connection.
 func TestEdgeRewriteStripsSpoofedForwardingHeaders(t *testing.T) {
+	t.Parallel()
 	seen := make(chan http.Header, 1)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen <- r.Header.Clone()

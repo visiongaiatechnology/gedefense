@@ -16,6 +16,7 @@ import (
 )
 
 func TestTitanInotifyMaskMapping(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		mask         uint32
 		want         TitanChangeType
@@ -41,6 +42,7 @@ func TestTitanInotifyMaskMapping(t *testing.T) {
 }
 
 func TestTitanLinuxObserverReportsCreation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -82,6 +84,7 @@ func TestTitanLinuxObserverReportsCreation(t *testing.T) {
 }
 
 func TestTitanLinuxObserverRejectsUnsafeRoots(t *testing.T) {
+	t.Parallel()
 	observer := &titanLinuxObserver{}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()

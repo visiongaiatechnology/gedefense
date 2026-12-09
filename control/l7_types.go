@@ -113,6 +113,21 @@ type L7Status struct {
 	InlineRateLimitedTotal    uint64     `json:"inline_rate_limited_total"`
 	InlineUpstreamErrorsTotal uint64     `json:"inline_upstream_errors_total"`
 	InlineLastError           string     `json:"inline_last_error,omitempty"`
+	// InlineUpstreamHealthy, InlineUpstreamLastError and InlineUpstreamDownSince are
+	// the watchdog's evidence about l7.inline_upstream. The listener fields above
+	// describe the edge socket the web server writes to; these three describe the
+	// origin the edge proxies to, which is a different failure domain: the socket can
+	// be bound and healthy while the upstream refuses every connection. The fields are
+	// written by the watchdog and never derived from the listener verdict.
+	//
+	// LastError is sanitized: it names the class of the failure and never the raw dial
+	// error, so the upstream address and any Unix-socket path stay out of the published
+	// status. DownSince is the time of the first failed probe of the current outage,
+	// not the time the second failure confirmed it, so the reported outage does not
+	// start one watchdog interval late.
+	InlineUpstreamHealthy   bool       `json:"inline_upstream_healthy"`
+	InlineUpstreamLastError string     `json:"inline_upstream_last_error,omitempty"`
+	InlineUpstreamDownSince *time.Time `json:"inline_upstream_down_since,omitempty"`
 	// InlineFindingsTotal and InlineLastRequestAt make the inline edge a
 	// first-class producer in the published status. Before they existed the only
 	// inline facts were request/blocked counters, so a host that served all of its

@@ -53,6 +53,7 @@ func combinedBeaconEvents() []CoreStyxFlowEvent {
 }
 
 func TestStyxXDRIntegrationEmitsExactlyOneIncidentAndDedupes(t *testing.T) {
+	t.Parallel()
 	engine, state, clock := newStyxXDRFixture(t, activeBeaconConfig())
 	engine.recordStyxFlowBatch(periodicBeaconEvents(30*time.Second, 13, 128, 0), 0, clock.Now())
 	snapshot := state.Snapshot()
@@ -84,6 +85,7 @@ func TestStyxXDRIntegrationEmitsExactlyOneIncidentAndDedupes(t *testing.T) {
 }
 
 func TestStyxXDRIntegrationCombinedSignalsProduceOneContainIncident(t *testing.T) {
+	t.Parallel()
 	engine, state, clock := newStyxXDRFixture(t, activeBeaconConfig())
 	state.SetModes("enforcement", "enforce")
 	engine.recordStyxFlowBatch(combinedBeaconEvents(), 0, clock.Now())
@@ -107,6 +109,7 @@ func TestStyxXDRIntegrationCombinedSignalsProduceOneContainIncident(t *testing.T
 }
 
 func TestStyxXDRIntegrationRecordsEvidenceBeforeResponse(t *testing.T) {
+	t.Parallel()
 	ledger, _ := evidenceFixture(t)
 	engine, state, clock := newStyxXDRFixture(t, activeBeaconConfig())
 	if err := state.AttachEvidenceLedger(ledger); err != nil {
@@ -135,6 +138,7 @@ func TestStyxXDRIntegrationRecordsEvidenceBeforeResponse(t *testing.T) {
 }
 
 func TestStyxXDRIntegrationDegradedAndObservePauseResponse(t *testing.T) {
+	t.Parallel()
 	engine, state, clock := newStyxXDRFixture(t, activeBeaconConfig())
 	state.SetModes("enforcement", "enforce")
 	engine.markDegradedCause("test", "simulated degradation")
@@ -166,6 +170,7 @@ func TestStyxXDRIntegrationDegradedAndObservePauseResponse(t *testing.T) {
 }
 
 func TestStyxXDRFlowOverflowDegradesAndRecovers(t *testing.T) {
+	t.Parallel()
 	engine, state, clock := newStyxXDRFixture(t, activeBeaconConfig())
 	for poll := 0; poll < 3; poll++ {
 		engine.recordStyxFlowBatch(nil, 5, clock.Now())
@@ -199,6 +204,7 @@ func TestStyxXDRFlowOverflowDegradesAndRecovers(t *testing.T) {
 }
 
 func TestStyxXDRFlowCapabilityGatesDetection(t *testing.T) {
+	t.Parallel()
 	engine, state, clock := newStyxXDRFixture(t, StyxBeaconConfig{Enabled: true, Mode: StyxModeMonitor, FlowCapabilityKnown: false})
 	events := periodicBeaconEvents(30*time.Second, 13, 128, 0)
 	engine.recordStyxFlowBatch(events, 0, clock.Now())

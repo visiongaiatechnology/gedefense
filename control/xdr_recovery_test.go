@@ -20,6 +20,7 @@ import (
 )
 
 func TestIncidentRecoveryArchivesCorruptChainBeforeReinitialization(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -116,6 +117,7 @@ func TestIncidentRecoveryArchivesCorruptChainBeforeReinitialization(t *testing.T
 }
 
 func TestXDRRecoveryAPIRequiresExactConfirmationAndRecovers(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -181,6 +183,7 @@ func TestXDRRecoveryAPIRequiresExactConfirmationAndRecovers(t *testing.T) {
 }
 
 func TestIncidentRecoveryRefusesHealthyLedger(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logger, err := NewIncidentLogger(filepath.Join(dir, "incidents.jsonl"), filepath.Join(dir, "xdr.key"))
 	if err != nil {
@@ -193,6 +196,7 @@ func TestIncidentRecoveryRefusesHealthyLedger(t *testing.T) {
 }
 
 func TestIncidentRecoveryReasonValidation(t *testing.T) {
+	t.Parallel()
 	valid := []string{"Operator approved recovery", "Incident chain geprüft"}
 	for _, value := range valid {
 		if !validRecoveryReason(value) {
@@ -215,6 +219,7 @@ func TestIncidentRecoveryReasonValidation(t *testing.T) {
 // of the protection until an operator intervened, which is what happened twice on the
 // production host in one day.
 func TestIncidentLogRotationKeepsTheChainAlive(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -271,6 +276,7 @@ func TestIncidentLogRotationKeepsTheChainAlive(t *testing.T) {
 // test above does) produces the recoverable state instead, where the same call succeeds - which is
 // why this defect survived the suite and reached production.
 func TestIncidentLogRotationWorksOnAHealthyLedgerAtTheBudget(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -320,6 +326,7 @@ func TestIncidentLogRotationWorksOnAHealthyLedgerAtTheBudget(t *testing.T) {
 // TestIncidentLogRotationRefusesAnEmptyLedger keeps the sealing honest: a rotation with nothing to
 // seal must not create an empty archive that looks like forensic evidence.
 func TestIncidentLogRotationRefusesAnEmptyLedger(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logger, err := NewIncidentLogger(filepath.Join(dir, "incidents.jsonl"), filepath.Join(dir, "xdr.key"), 4096)
 	if err != nil {
@@ -342,7 +349,7 @@ func fillIncidentLogToPercent(t *testing.T, logger *IncidentLogger, budget, perc
 		if _, err := logger.Append(XDRIncident{
 			ID: randomID(), Time: time.Now().UTC(), Severity: "warning", Score: 50,
 			RuleIDs: []string{"TEST"}, Categories: []string{"test"},
-			Summary: strings.Repeat("forensic record ", 8), Decision: "alert", Action: "none", Outcome: "observed",
+			Summary: strings.Repeat("forensic record ", 64), Decision: "alert", Action: "none", Outcome: "observed",
 		}); err != nil {
 			t.Fatalf("append %d failed before the retention threshold: %v", i, err)
 		}
@@ -361,6 +368,7 @@ func fillIncidentLogToPercent(t *testing.T, logger *IncidentLogger, budget, perc
 // paused indefinitely. Auditability is served by the sealed archive and the evidence records,
 // not by the enforcement mode.
 func TestIncidentLedgerRecoveryWorksWhileEnforcementIsRetained(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -410,6 +418,7 @@ func TestIncidentLedgerRecoveryWorksWhileEnforcementIsRetained(t *testing.T) {
 }
 
 func TestXDREngineRecoveryClearsOnlyIncidentLedgerDegradation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -474,6 +483,7 @@ func TestXDREngineRecoveryClearsOnlyIncidentLedgerDegradation(t *testing.T) {
 }
 
 func TestXDREngineRecoveryRefusesAdditionalDegradedCause(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -517,6 +527,7 @@ func TestXDREngineRecoveryRefusesAdditionalDegradedCause(t *testing.T) {
 }
 
 func TestEncryptedIncidentRecoveryCreatesVerifiableFreshHead(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")
@@ -594,6 +605,7 @@ func TestEncryptedIncidentRecoveryCreatesVerifiableFreshHead(t *testing.T) {
 // the chain is intact and complete, and archiving it preserves exactly the evidence the
 // operator needs.
 func TestABudgetExhaustedIncidentLogIsRecoverable(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	logPath := filepath.Join(dir, "incidents.jsonl")
 	keyPath := filepath.Join(dir, "xdr.key")

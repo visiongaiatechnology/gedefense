@@ -116,6 +116,7 @@ func countTitanExecEvents(events []Event, kind string) int {
 // ------------------------------------------------------------------ parser
 
 func TestParseCoreTitanExecEventsAcceptsValidWire(t *testing.T) {
+	t.Parallel()
 	events, dropped, err := parseCoreTitanExecEvents(titanExecBatch(titanExecValidRecord(), titanExecMmapAuditRecord()))
 	if err != nil || dropped != 0 || len(events) != 2 {
 		t.Fatalf("valid wire rejected: events=%d dropped=%d err=%v", len(events), dropped, err)
@@ -142,6 +143,7 @@ func TestParseCoreTitanExecEventsAcceptsValidWire(t *testing.T) {
 }
 
 func TestParseCoreTitanExecEventsAcceptsIdentityExceptions(t *testing.T) {
+	t.Parallel()
 	readFailure := titanExecValidRecord()
 	readFailure[2], readFailure[4], readFailure[14] = "0", "0", "7" // dev, ino, reason READ_FAILURE
 	if _, dropped, err := parseCoreTitanExecEvents("0|" + titanExecJoin(readFailure)); err != nil || dropped != 0 {
@@ -156,6 +158,7 @@ func TestParseCoreTitanExecEventsAcceptsIdentityExceptions(t *testing.T) {
 }
 
 func TestParseCoreTitanExecEventsAcceptsRawKernelComm(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		hex  string
@@ -183,6 +186,7 @@ func TestParseCoreTitanExecEventsAcceptsRawKernelComm(t *testing.T) {
 }
 
 func TestParseCoreTitanExecEventsRejectsHostileBatches(t *testing.T) {
+	t.Parallel()
 	nineRecords := make([]string, 0, 9)
 	for index := 0; index < 9; index++ {
 		record := titanExecValidRecord()
@@ -245,6 +249,7 @@ func TestParseCoreTitanExecEventsRejectsHostileBatches(t *testing.T) {
 }
 
 func TestParseCoreTitanExecEventsIsAllOrNothing(t *testing.T) {
+	t.Parallel()
 	valid := titanExecValidRecord()
 	invalid := titanExecValidRecord()
 	invalid[6] = "0" // pid zero
@@ -258,6 +263,7 @@ func TestParseCoreTitanExecEventsIsAllOrNothing(t *testing.T) {
 // ------------------------------------------------------------ XDR integration
 
 func TestTitanExecXDRIntegrationRecordsEvidenceBackedIncident(t *testing.T) {
+	t.Parallel()
 	engine, state := newTitanExecTestEngine(t, true)
 	ledger, _ := evidenceFixture(t)
 	if err := state.AttachEvidenceLedger(ledger); err != nil {
@@ -335,6 +341,7 @@ func TestTitanExecXDRIntegrationRecordsEvidenceBackedIncident(t *testing.T) {
 }
 
 func TestTitanExecXDRDegradedAndObserveDoNotRespond(t *testing.T) {
+	t.Parallel()
 	observeEngine, observeState := newTitanExecTestEngine(t, true)
 	observeLedger, _ := evidenceFixture(t)
 	if err := observeState.AttachEvidenceLedger(observeLedger); err != nil {
@@ -369,6 +376,7 @@ func TestTitanExecXDRDegradedAndObserveDoNotRespond(t *testing.T) {
 }
 
 func TestTitanExecAuditEventIsHonestAndUnblocked(t *testing.T) {
+	t.Parallel()
 	engine, state := newTitanExecTestEngine(t, true)
 	state.SetModes("enforcement", "enforce")
 	ledger, _ := evidenceFixture(t)
@@ -393,6 +401,7 @@ func TestTitanExecAuditEventIsHonestAndUnblocked(t *testing.T) {
 }
 
 func TestTitanExecHostileCommDoesNotSuppressBatch(t *testing.T) {
+	t.Parallel()
 	engine, state := newTitanExecTestEngine(t, true)
 	ledger, _ := evidenceFixture(t)
 	if err := state.AttachEvidenceLedger(ledger); err != nil {
@@ -441,6 +450,7 @@ func TestTitanExecHostileCommDoesNotSuppressBatch(t *testing.T) {
 }
 
 func TestTitanExecOverflowRepeatsThenDegradesAndRecovers(t *testing.T) {
+	t.Parallel()
 	engine, state := newTitanExecTestEngine(t, true)
 	now := time.Now().UTC()
 	engine.consumeTitanExecDrain("5|", nil, now)

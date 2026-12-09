@@ -34,6 +34,7 @@ func bootTrustSHA256(value []byte) []byte {
 }
 
 func TestBootTrustCollectsAstraeaOSEvidenceWithoutLeakingCmdline(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTestFile(t, root, "/etc/os-release", "ID=astraeaos\nNAME=\"AstraeaOS\"\nVERSION_ID=\"0.1\"\n")
 	writeBootTestFile(t, root, "/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c", string([]byte{7, 0, 0, 0, 1}))
@@ -86,6 +87,7 @@ func TestBootTrustCollectsAstraeaOSEvidenceWithoutLeakingCmdline(t *testing.T) {
 // signed document is the only way the probe may raise the local-attestation claim
 // level.
 func TestBootTrustVerifiesSignedAttestation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTrustBaseEvidence(t, root)
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -115,6 +117,7 @@ func TestBootTrustVerifiesSignedAttestation(t *testing.T) {
 // valid document with valid 64-character hex digests but without a detached
 // signature must never be reported as ENABLED.
 func TestBootTrustRejectsUnsignedAttestation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTrustBaseEvidence(t, root)
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -132,6 +135,7 @@ func TestBootTrustRejectsUnsignedAttestation(t *testing.T) {
 // TestBootTrustRejectsWrongAttestationSignature covers the forged-signature half
 // of requirement (a).
 func TestBootTrustRejectsWrongAttestationSignature(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTrustBaseEvidence(t, root)
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -147,6 +151,7 @@ func TestBootTrustRejectsWrongAttestationSignature(t *testing.T) {
 // TestBootTrustRejectsTamperedPCRReadout covers requirement (c): a validly signed
 // document whose PCR values no longer match the live TPM readout is FAILED.
 func TestBootTrustRejectsTamperedPCRReadout(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTrustBaseEvidence(t, root)
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -164,6 +169,7 @@ func TestBootTrustRejectsTamperedPCRReadout(t *testing.T) {
 // the pinned attestation signing key cannot substitute TPM measurements: the live
 // kernel PCR readout must still match.
 func TestBootTrustRejectsResignedPCRTampering(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTrustBaseEvidence(t, root)
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -190,6 +196,7 @@ func TestBootTrustRejectsResignedPCRTampering(t *testing.T) {
 // is part of the trust chain: changing the manifest breaks both the detached
 // signature and the attested measurement digest.
 func TestBootTrustRejectsTamperedVerityManifest(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTrustBaseEvidence(t, root)
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -214,6 +221,7 @@ func TestBootTrustRejectsTamperedVerityManifest(t *testing.T) {
 }
 
 func TestBootTrustRejectsAttestationFromAnotherBoot(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTrustBaseEvidence(t, root)
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -227,6 +235,7 @@ func TestBootTrustRejectsAttestationFromAnotherBoot(t *testing.T) {
 }
 
 func TestBootTrustRejectsStaleAttestation(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTrustBaseEvidence(t, root)
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -239,6 +248,7 @@ func TestBootTrustRejectsStaleAttestation(t *testing.T) {
 }
 
 func TestBootTrustRejectsAttestationWithoutPinnedKey(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTrustBaseEvidence(t, root)
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
@@ -255,6 +265,7 @@ func TestBootTrustRejectsAttestationWithoutPinnedKey(t *testing.T) {
 // TEST(calculate_policy_pcr)). A wrong formula would silently never verify a
 // genuine signed PCR policy.
 func TestBootTrustPolicyPCRDigestMatchesSystemdVectors(t *testing.T) {
+	t.Parallel()
 	vectors := map[int]string{
 		0:  "2124793cbbe60c3a8637d3b84a5d054e87c351e1469a285acc04755e8b204dec",
 		1:  "bf7592f18adcfdc549fc0b94939f5069a24697f9cff4a0dca29014767b97559d",
@@ -316,6 +327,7 @@ func TestBootTrustPolicyPCRDigestMatchesSystemdVectors(t *testing.T) {
 }
 
 func TestBootTrustCacheReturnsDefensiveCopy(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	writeBootTestFile(t, root, "/etc/os-release", "ID=astraeaos\n")
 	now := time.Date(2026, 7, 28, 15, 0, 0, 0, time.UTC)
@@ -332,6 +344,7 @@ func TestBootTrustCacheReturnsDefensiveCopy(t *testing.T) {
 }
 
 func TestBootTrustRejectsSymlinkEvidence(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	outside := filepath.Join(root, "outside")
 	if err := os.WriteFile(outside, []byte("ID=astraeaos\n"), 0o600); err != nil {

@@ -76,6 +76,9 @@ const (
 	titanExecReasonStateNotRdy   uint8 = 8
 	titanExecReasonCtimeMismatch uint8 = 9
 	titanExecReasonFSHard        uint8 = 10
+	titanExecReasonUntrustedPath uint8 = 11
+	titanExecReasonNonRootOwner  uint8 = 12
+	titanExecReasonWorldWritable uint8 = 13
 	titanExecReasonMax           uint8 = 13
 
 	// PROT_EXEC from <linux/mman.h>; an anonymous executable mmap without the JIT

@@ -33,6 +33,7 @@ func explainabilityTestIncident() XDRIncident {
 }
 
 func TestExplainabilityCompletenessOnRepresentativeIncidents(t *testing.T) {
+	t.Parallel()
 	e := newAP7TestEngine(t, t.TempDir())
 	e.platformCaps = PlatformCapabilities{DetectedAt: time.Now().UTC(), HasBPFLSM: false}
 	incident := explainabilityTestIncident()
@@ -88,6 +89,7 @@ func TestExplainabilityCompletenessOnRepresentativeIncidents(t *testing.T) {
 }
 
 func TestExplainabilityDoesNotMutateDecisionFields(t *testing.T) {
+	t.Parallel()
 	e := newAP7TestEngine(t, t.TempDir())
 	e.platformCaps = PlatformCapabilities{DetectedAt: time.Now().UTC(), HasBPFLSM: true}
 	incident := explainabilityTestIncident()
@@ -122,6 +124,7 @@ func TestExplainabilityDoesNotMutateDecisionFields(t *testing.T) {
 }
 
 func TestExplainabilityDegradedCapabilityIsHonest(t *testing.T) {
+	t.Parallel()
 	e := newAP7TestEngine(t, t.TempDir())
 	e.platformCaps = PlatformCapabilities{DetectedAt: time.Now().UTC(), HasBPFLSM: true}
 	e.markDegradedCause("incident_log", "incident history could not be restored: retained budget")
@@ -138,6 +141,7 @@ func TestExplainabilityDegradedCapabilityIsHonest(t *testing.T) {
 }
 
 func TestExplainabilityBlindspotsOnlyWhenKnown(t *testing.T) {
+	t.Parallel()
 	e := newAP7TestEngine(t, t.TempDir())
 	// Capability detection never ran: the block must say unknown, not assert a
 	// blindspot the engine cannot prove.
@@ -174,6 +178,7 @@ func TestExplainabilityBlindspotsOnlyWhenKnown(t *testing.T) {
 }
 
 func TestExplainabilityReportsRXTelemetryBlindspot(t *testing.T) {
+	t.Parallel()
 	e := newAP7TestEngine(t, t.TempDir())
 	e.platformCaps = PlatformCapabilities{DetectedAt: time.Now().UTC(), HasBPFLSM: true}
 	e.styx = &StyxEngine{}

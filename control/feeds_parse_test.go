@@ -7,6 +7,7 @@ import (
 )
 
 func TestParseThreatLine(t *testing.T) {
+	t.Parallel()
 	if got, ok := parseThreatLine("203.0.113.4 ; test"); !ok || got != "203.0.113.4/32" {
 		t.Fatalf("got %q %v", got, ok)
 	}
@@ -22,6 +23,7 @@ func TestParseThreatLine(t *testing.T) {
 }
 
 func TestParseThreatTokenMathematicalHardening(t *testing.T) {
+	t.Parallel()
 	// Length boundary checks (< 3 or > 49)
 	if _, ok := parseThreatToken(""); ok {
 		t.Fatal("empty token accepted")
@@ -105,6 +107,7 @@ func TestParseThreatTokenMathematicalHardening(t *testing.T) {
 }
 
 func TestAllowlistPrecedenceInvariant(t *testing.T) {
+	t.Parallel()
 	// Invariant 3: Management allowlists take precedence during enforcement.
 	// Do not discard an entire threat CIDR merely because it overlaps one allowlisted address or subnet.
 	targets := []string{
@@ -122,6 +125,7 @@ func TestAllowlistPrecedenceInvariant(t *testing.T) {
 }
 
 func TestJSONThreatFeedParser(t *testing.T) {
+	t.Parallel()
 	jsonPayload := `[
 		{"cidr": "203.0.113.0/24", "asn": 12345, "type": "DROP"},
 		{"cidr": "198.51.100.0/24", "asn": 54321, "type": "EDROP"},
@@ -146,6 +150,7 @@ func TestJSONThreatFeedParser(t *testing.T) {
 }
 
 func TestIPsumFormatParser(t *testing.T) {
+	t.Parallel()
 	lines := []string{
 		"# IPsum level 1+",
 		"203.0.113.10\t4",
@@ -168,6 +173,7 @@ func TestIPsumFormatParser(t *testing.T) {
 }
 
 func TestFeedActionSemantics(t *testing.T) {
+	t.Parallel()
 	// Invariant 1:
 	// Only BLOCK vectors may enter XDP/cgroup enforcement maps or cause DROP_THREAT_INTEL.
 	// Feodo Tracker and Spamhaus DROP IPv4/IPv6 are BLOCK.
@@ -205,6 +211,7 @@ func TestFeedActionSemantics(t *testing.T) {
 }
 
 func TestThreatIndexUsesPrefixMatches(t *testing.T) {
+	t.Parallel()
 	index := NewThreatIndex()
 	index.Replace([]string{
 		"203.0.113.0/24",
@@ -233,6 +240,7 @@ func TestThreatIndexUsesPrefixMatches(t *testing.T) {
 }
 
 func TestValidateFeedSourceURLRejectsSSRFNetworks(t *testing.T) {
+	t.Parallel()
 	bad := []string{
 		"http://example.com/feed.txt",
 		"https://localhost/feed.txt",
@@ -254,6 +262,7 @@ func TestValidateFeedSourceURLRejectsSSRFNetworks(t *testing.T) {
 }
 
 func TestForbiddenFeedIP(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"127.0.0.1", "10.1.2.3", "169.254.169.254", "::1", "fe80::1"} {
 		if !forbiddenFeedIP(net.ParseIP(raw)) {
 			t.Fatalf("expected forbidden feed IP: %s", raw)
@@ -265,6 +274,7 @@ func TestForbiddenFeedIP(t *testing.T) {
 }
 
 func TestDefaultThreatFeedsURLs(t *testing.T) {
+	t.Parallel()
 	if len(DefaultThreatFeeds) != 9 {
 		t.Fatalf("expected 9 default threat feeds, got %d", len(DefaultThreatFeeds))
 	}

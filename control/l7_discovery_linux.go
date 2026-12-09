@@ -42,15 +42,30 @@ var l7WebServerNames = map[string]string{
 	"haproxy":     "haproxy",
 	"traefik":     "traefik",
 	"php-fpm":     "php-fpm",
+	"php-fpm8.0":  "php-fpm",
 	"php-fpm8.1":  "php-fpm",
 	"php-fpm8.2":  "php-fpm",
 	"php-fpm8.3":  "php-fpm",
 	"php-fpm8.4":  "php-fpm",
+	"php-fpm8.5":  "php-fpm",
+	"php-fpm8.6":  "php-fpm",
 	"openresty":   "openresty",
 	"varnishd":    "varnish",
 	"envoy":       "envoy",
 	"wordpress":   "wordpress",
 	"wp-cron.php": "wordpress",
+	// Panel-managed and LiteSpeed stacks: these deployments are the ones whose HTTP
+	// surface most often reaches the host without an L7 path, and their process names
+	// are not otherwise recognisable. The label states what the comm value proves:
+	// `webserver` is aaPanel's bundled server (labelled after the panel because the
+	// comm does not reveal which server it installed), `sw-cp-serverd` is Plesk's
+	// nginx fork, and `lsphp` is LiteSpeed's PHP handler, which runs only while the
+	// web server does.
+	"webserver":     "aapanel",
+	"sw-cp-serverd": "plesk",
+	"openlitespeed": "openlitespeed",
+	"litespeed":     "litespeed",
+	"lsphp":         "lsphp",
 }
 
 // l7WebPorts is the set of listening ports that indicate plain web surface. It is a

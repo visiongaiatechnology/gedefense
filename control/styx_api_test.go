@@ -43,6 +43,7 @@ func styxAPIFixture(t *testing.T) (*APIServer, *styxPolicyFakeCore, *XDREngine) 
 }
 
 func TestStyxAPIStatusEndpointsAreReadOnlyAndBounded(t *testing.T) {
+	t.Parallel()
 	server, _, _ := styxAPIFixture(t)
 
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/styx/status", nil)
@@ -129,6 +130,7 @@ func TestStyxAPIStatusEndpointsAreReadOnlyAndBounded(t *testing.T) {
 // TestStyxAPIStatusWithoutEngineIsHonest proves the endpoint never invents a
 // running sensor: a server built with no XDR engine reports unavailable, not OK.
 func TestStyxAPIStatusWithoutEngineIsHonest(t *testing.T) {
+	t.Parallel()
 	server, _, _ := settingsAPIFixture(t)
 	rec := fabricRequest(t, server, http.MethodGet, "/api/v1/styx/status", nil)
 	if rec.Code != http.StatusOK {
@@ -148,6 +150,7 @@ func TestStyxAPIStatusWithoutEngineIsHonest(t *testing.T) {
 }
 
 func TestStyxFabricSettingsModuleAPI(t *testing.T) {
+	t.Parallel()
 	server, store, _ := settingsAPIFixture(t)
 
 	view := fabricRequest(t, server, http.MethodGet, "/api/v1/settings/styx", nil)

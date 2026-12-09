@@ -11,6 +11,7 @@ import (
 )
 
 func TestProtectionStatusBannerSitsOutsideStepperGrid(t *testing.T) {
+	t.Parallel()
 	html := embeddedWebFile(t, "index.html")
 	js := embeddedWebFile(t, "protection.js")
 	appCSS := embeddedWebFile(t, "css/components.css")
@@ -52,6 +53,7 @@ func TestProtectionStatusBannerSitsOutsideStepperGrid(t *testing.T) {
 }
 
 func TestI18nRespectsQueryLanguageParameter(t *testing.T) {
+	t.Parallel()
 	i18nJS := embeddedWebFile(t, "i18n.js")
 	if !strings.Contains(i18nJS, "URLSearchParams") || !strings.Contains(i18nJS, ".get('lang')") {
 		t.Fatal("i18n.js must honor the ?lang= URL query parameter cleanly")

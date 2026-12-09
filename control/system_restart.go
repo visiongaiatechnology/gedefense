@@ -167,8 +167,12 @@ func (s *APIServer) systemRestart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	delay := systemRestartDelay
+	if s.restartDelay > 0 {
+		delay = s.restartDelay
+	}
 	writeJSON(w, http.StatusAccepted, SystemRestartResult{
-		Accepted: true, PendingMilliseconds: int(systemRestartDelay / time.Millisecond),
+		Accepted: true, PendingMilliseconds: int(delay / time.Millisecond),
 		Detail: "The control plane is exiting so the supervisor restarts it with the persisted revision active. The dashboard reconnects on its own.",
 	})
 
@@ -181,7 +185,7 @@ func (s *APIServer) systemRestart(w http.ResponseWriter, r *http.Request) {
 		s.restartHook()
 	}
 	go func() {
-		time.Sleep(systemRestartDelay)
+		time.Sleep(delay)
 		systemRestartExit(0)
 	}()
 }

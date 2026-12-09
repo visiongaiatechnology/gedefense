@@ -82,6 +82,7 @@ func embeddedWebFiles(t *testing.T) []string {
 // directions: every embedded file is either served or explicitly declared unserved,
 // and every served entry exists.
 func TestEmbeddedWebAssetsAreExactlyAllowlisted(t *testing.T) {
+	t.Parallel()
 	files := embeddedWebFilesRecursive(t)
 	missing := make([]string, 0)
 	for _, name := range files {
@@ -118,6 +119,7 @@ func TestEmbeddedWebAssetsAreExactlyAllowlisted(t *testing.T) {
 // The shim exists because vendored code imports extensionless specifiers, and it
 // must not become a way to reach a file the allowlist does not expose.
 func TestAssetResolutionRejectsTraversalAndUnknownNames(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 
@@ -160,6 +162,7 @@ func TestAssetResolutionRejectsTraversalAndUnknownNames(t *testing.T) {
 }
 
 func TestEveryDashboardModuleReachableAndServed(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 
@@ -233,6 +236,7 @@ func TestEveryDashboardModuleReachableAndServed(t *testing.T) {
 // made this integration acceptable at all: nothing in the vendored tree reaches the
 // network, and the single Trusted Types sink is unreachable in our configuration.
 func TestVendoredLibraryStaysLocalAndTrustedTypesClean(t *testing.T) {
+	t.Parallel()
 	files := embeddedWebFilesRecursive(t)
 	namespaceURIs := map[string]bool{
 		"http://www.w3.org/2000/svg":   true,
@@ -321,6 +325,7 @@ func TestVendoredLibraryStaysLocalAndTrustedTypesClean(t *testing.T) {
 }
 
 func TestDashboardIndexEntryPointIsTheModuleGraphRoot(t *testing.T) {
+	t.Parallel()
 	document, err := webAssets.ReadFile("web/index.html")
 	if err != nil {
 		t.Fatal(err)
@@ -345,6 +350,7 @@ var webElementReferencePattern = regexp.MustCompile(`(?:getElementById\(|byID\(|
 // Restructuring a view is normal; leaving a module writing into an element that no
 // longer exists is not, and it fails silently in the browser.
 func TestWebModuleElementReferencesResolve(t *testing.T) {
+	t.Parallel()
 	document := embeddedWebFile(t, "index.html")
 	known := map[string]bool{}
 	for _, match := range regexp.MustCompile(`id="([A-Za-z0-9_-]+)"`).FindAllStringSubmatch(document, -1) {
@@ -384,6 +390,7 @@ func TestWebModuleElementReferencesResolve(t *testing.T) {
 // requests `.../js/setupContainerEvents` and the whole vendored tree fails to load.
 // The directory form must redirect to the trailing slash instead.
 func TestDirectoryImportRedirectsToATrailingSlash(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig()
 	server := NewAPIServer(cfg, NewState("test", cfg), nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 

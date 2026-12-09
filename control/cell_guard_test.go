@@ -13,6 +13,7 @@ import (
 // isolation; no runtime, no isolation; unknown incident, no isolation. Guessing is how the wrong
 // workload gets frozen.
 func TestCellGuardRefusesWhatItCannotProve(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig().Cells
 	cfg.AutoConfine = true
 	guard := NewCellGuard(NewState("test", Config{}), cfg)
@@ -38,6 +39,7 @@ func TestCellGuardRefusesWhatItCannotProve(t *testing.T) {
 // TestCellGuardCooldownIsBounded makes sure a repeating incident cannot hammer the runtime: the same
 // workload is retried after the cooldown, not on every scan.
 func TestCellGuardCooldownIsBounded(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig().Cells
 	cfg.AutoConfineCooldownSeconds = 300
 	now := time.Unix(1_800_000_000, 0).UTC()
@@ -58,6 +60,7 @@ func TestCellGuardCooldownIsBounded(t *testing.T) {
 
 // TestCellActionIsNormalised keeps a typo from being forwarded to the runtime as an action name.
 func TestCellActionIsNormalised(t *testing.T) {
+	t.Parallel()
 	if got := normalizeCellAction(""); got != cellActionRevokeNetwork {
 		t.Fatalf("empty action = %q", got)
 	}
@@ -72,6 +75,7 @@ func TestCellActionIsNormalised(t *testing.T) {
 // TestCellGuardDisabledDoesNotScan proves the default: without auto_confine nothing is isolated by the
 // background path.
 func TestCellGuardDisabledDoesNotScan(t *testing.T) {
+	t.Parallel()
 	state := NewState("test", Config{})
 	guard := NewCellGuard(state, defaultConfig().Cells)
 	state.RestoreIncidents([]XDRIncident{{ID: "inc-1", Score: 240, CellCgroupID: 11}})

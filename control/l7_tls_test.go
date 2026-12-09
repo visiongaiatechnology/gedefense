@@ -88,6 +88,7 @@ func buildSyntheticClientHello(sni string, ciphers []uint16, extensions []uint16
 }
 
 func TestL7TLSInvalidSNITrigger(t *testing.T) {
+	t.Parallel()
 	eng := NewTLSSecurityEngine([]string{"example.com"}, 15, 10, true)
 	// Direct IP literal in SNI
 	pkt := buildSyntheticClientHello("198.51.100.22", []uint16{0x002f}, nil, false)
@@ -106,6 +107,7 @@ func TestL7TLSInvalidSNITrigger(t *testing.T) {
 }
 
 func TestL7TLSForeignSNITrigger(t *testing.T) {
+	t.Parallel()
 	eng := NewTLSSecurityEngine([]string{"authorized-domain.com"}, 15, 10, true)
 	// Unauthorized foreign domain in SNI
 	pkt := buildSyntheticClientHello("attacker-controlled.net", []uint16{0x002f}, nil, false)
@@ -124,6 +126,7 @@ func TestL7TLSForeignSNITrigger(t *testing.T) {
 }
 
 func TestL7TLSHandshakeFloodDetection(t *testing.T) {
+	t.Parallel()
 	eng := NewTLSSecurityEngine([]string{"example.com"}, 15, 10, true)
 	pkt := buildSyntheticClientHello("example.com", []uint16{0x002f}, nil, false)
 	now := time.Now().UTC()
@@ -156,6 +159,7 @@ func TestL7TLSHandshakeFloodDetection(t *testing.T) {
 }
 
 func TestL7CoverageEvaluation(t *testing.T) {
+	t.Parallel()
 	// 1. Disabled
 	s1 := L7Status{Enabled: false}
 	if res := EvaluateL7Coverage(s1, 100); res != "DISABLED" {
@@ -191,6 +195,7 @@ func TestL7CoverageEvaluation(t *testing.T) {
 }
 
 func TestParseClientHelloRejectsFieldsPastHandshakeBoundary(t *testing.T) {
+	t.Parallel()
 	pkt := buildSyntheticClientHello("example.com", []uint16{0x002f}, nil, false)
 	// Claim that the ClientHello ends immediately after the session-id length
 	// byte while leaving the rest of the TLS record present. A parser must never
@@ -205,6 +210,7 @@ func TestParseClientHelloRejectsFieldsPastHandshakeBoundary(t *testing.T) {
 }
 
 func TestParseClientHelloRejectsMalformedALPN(t *testing.T) {
+	t.Parallel()
 	pkt := buildSyntheticClientHello("example.com", []uint16{0x002f}, []uint16{16}, false)
 	if _, err := ParseClientHello(pkt); err == nil {
 		t.Fatal("expected empty ALPN extension to be rejected")
@@ -212,6 +218,7 @@ func TestParseClientHelloRejectsMalformedALPN(t *testing.T) {
 }
 
 func TestTLSRepeatedInvalidSNIStrike(t *testing.T) {
+	t.Parallel()
 	eng := NewTLSSecurityEngine([]string{"example.com"}, 15, 3, true)
 	pkt := buildSyntheticClientHello("198.51.100.22", []uint16{0x002f}, nil, false)
 	now := time.Now().UTC()
@@ -236,6 +243,7 @@ func TestTLSRepeatedInvalidSNIStrike(t *testing.T) {
 }
 
 func TestTLSRepeatedInvalidSNIWindowExpires(t *testing.T) {
+	t.Parallel()
 	eng := NewTLSSecurityEngine([]string{"example.com"}, 15, 3, true)
 	pkt := buildSyntheticClientHello("198.51.100.22", []uint16{0x002f}, nil, false)
 	now := time.Now().UTC()
@@ -250,6 +258,7 @@ func TestTLSRepeatedInvalidSNIWindowExpires(t *testing.T) {
 }
 
 func TestTLSBehaviorTrackerEvictsInConstantRingOrder(t *testing.T) {
+	t.Parallel()
 	eng := NewTLSSecurityEngine([]string{"example.com"}, 15, 10, true, 2)
 	pkt := buildSyntheticClientHello("example.com", []uint16{0x002f}, nil, false)
 	now := time.Now().UTC()
@@ -268,6 +277,7 @@ func TestTLSBehaviorTrackerEvictsInConstantRingOrder(t *testing.T) {
 }
 
 func TestTLSJA3FindingUsesFingerprintFieldsNotEvidenceDigest(t *testing.T) {
+	t.Parallel()
 	pkt := buildSyntheticClientHello("example.com", []uint16{0x002f}, nil, false)
 	summary, err := ParseClientHello(pkt)
 	if err != nil {
@@ -300,6 +310,7 @@ func TestTLSJA3FindingUsesFingerprintFieldsNotEvidenceDigest(t *testing.T) {
 }
 
 func TestL7CoverageReportsTLSNotInPath(t *testing.T) {
+	t.Parallel()
 	// TLS silence is a finding only when TLS coverage was requested. Reporting it for
 	// every host that happens to have tls_enabled set made a deliberate configuration
 	// look like a broken path - the same over-reach as treating an idle engine as a
@@ -333,6 +344,7 @@ func FuzzParseClientHelloNeverPanics(f *testing.F) {
 }
 
 func TestTLSFingerprintFileRejectsWritableAndDuplicatePolicy(t *testing.T) {
+	t.Parallel()
 	eng := NewTLSSecurityEngine([]string{"example.com"}, 15, 10, true)
 	dir := t.TempDir()
 	writable := filepath.Join(dir, "writable.json")
@@ -359,6 +371,7 @@ func TestTLSFingerprintFileRejectsWritableAndDuplicatePolicy(t *testing.T) {
 }
 
 func TestTLSHandshakeFloodCannotBeBypassedByOneHTTPRequest(t *testing.T) {
+	t.Parallel()
 	eng := NewTLSSecurityEngine([]string{"example.com"}, 15, 10, true)
 	pkt := buildSyntheticClientHello("example.com", []uint16{0x002f}, nil, false)
 	now := time.Now().UTC()
@@ -379,6 +392,7 @@ func TestTLSHandshakeFloodCannotBeBypassedByOneHTTPRequest(t *testing.T) {
 }
 
 func TestTLSRepeatedForeignSNIEntersStrikeWindow(t *testing.T) {
+	t.Parallel()
 	eng := NewTLSSecurityEngine([]string{"example.com"}, 15, 3, true)
 	pkt := buildSyntheticClientHello("foreign.example.net", []uint16{0x002f}, nil, false)
 	now := time.Now().UTC()
@@ -397,6 +411,7 @@ func TestTLSRepeatedForeignSNIEntersStrikeWindow(t *testing.T) {
 }
 
 func TestNormalizeTLSAllowedPatternStrictWildcardRules(t *testing.T) {
+	t.Parallel()
 	for input, want := range map[string]string{
 		"Example.COM.":   "example.com",
 		"*.Example.COM.": "*.example.com",
@@ -414,6 +429,7 @@ func TestNormalizeTLSAllowedPatternStrictWildcardRules(t *testing.T) {
 }
 
 func TestL7EnabledCoverageSensorIsRequired(t *testing.T) {
+	t.Parallel()
 	cfg := l7TestConfig()
 	engine, err := NewL7Engine(cfg, nil, nil)
 	if err != nil {
@@ -455,6 +471,7 @@ func TestL7EnabledCoverageSensorIsRequired(t *testing.T) {
 }
 
 func TestTLSSignalCanOnlyResolveToNetworkResponse(t *testing.T) {
+	t.Parallel()
 	cfg := defaultConfig().Kinetic
 	cfg.EnforcementMode = "block"
 	eng := NewKineticEngine(cfg, nil, NewKineticRuleRegistry(), nil)

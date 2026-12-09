@@ -45,6 +45,14 @@ pub(super) fn valid_rule_token(rule: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
+/// Pure rename-storm evidence rule for the live `/proc` facts. A verified
+/// systemd infrastructure service can never be kill-evidence, even if its
+/// `/proc/<pid>/stat` is readable while `/proc/<pid>/exe` is not. The comm is
+/// intentionally not part of this rule.
+fn rename_storm_evidence(exe: &str, stat_readable: bool, protected_systemd: bool) -> bool {
+    !protected_systemd && (!exe.is_empty() || stat_readable)
+}
+
 /// Objective evidence contract for `SIGKILL` (unchanged from 6.1.x; the tree
 /// broker re-validates it for the tree root): the rule name decides which
 /// `/proc` fact must be verifiable before a kill.
@@ -62,7 +70,17 @@ pub(crate) fn objective_kill_evidence_for_root(pid: i32, rule: &str) -> bool {
         "XDR.RANSOM_ENTROPY_BURST" | "XDR.RANSOM_RENAME_STORM" => {
             // The ransomware broker already correlated the kernel sample; the
             // kill evidence is the live root identity that was checked above.
-            !exe.is_empty() || fs::metadata(format!("/proc/{pid}/stat")).is_ok()
+            // A verified systemd infrastructure service is excluded explicitly
+            // so the stat fallback cannot turn an unreadable exe into a kill
+            // authorization for the daemons that caused the 2026-12-08
+            // self-DoS.
+            let protected = rule == "XDR.RANSOM_RENAME_STORM"
+                && crate::process_tree::protected_systemd_service(pid);
+            rename_storm_evidence(
+                &exe,
+                fs::metadata(format!("/proc/{pid}/stat")).is_ok(),
+                protected,
+            )
         }
         "KD.LINUX.DESTRUCTIVE" => {
             let command = fs::read(format!("/proc/{pid}/cmdline"))
@@ -172,4 +190,27 @@ pub(super) fn peer_uid(stream: &UnixStream) -> Result<u32, BoxError> {
     }
     // SAFETY: getsockopt succeeded and returned the exact ucred size.
     Ok(unsafe { cred.assume_init().uid })
+}
+
+#[cfg(test)]
+mod rename_storm_evidence_tests {
+    use super::rename_storm_evidence;
+
+    #[test]
+    fn unreadable_exe_is_still_evidence_for_ordinary_processes() {
+        assert!(rename_storm_evidence("", true, false));
+        assert!(rename_storm_evidence("/usr/bin/curl", false, false));
+    }
+
+    #[test]
+    fn verified_systemd_service_is_never_rename_storm_kill_evidence() {
+        assert!(!rename_storm_evidence("", true, true));
+        assert!(!rename_storm_evidence("/usr/bin/udevadm", true, true));
+        // The comm alone is not an input; only the verified cgroup/euid flag is.
+        assert!(!rename_storm_evidence(
+            "/usr/bin/systemd-networkd",
+            true,
+            true
+        ));
+    }
 }

@@ -14,6 +14,7 @@ import (
 // that the score always comes from the catalogue, and that a switch never touches another rule's
 // override - the failure mode that would silently reset an unrelated tuning.
 func TestDetectionSwitchesMapOntoTheRuleCatalogue(t *testing.T) {
+	t.Parallel()
 	all := DetectionFabricSettings{
 		RuleLogTamper: true, RuleCredentialProbe: true, RuleTunnelBinary: true, RulePersistenceDropin: true,
 	}
@@ -56,6 +57,7 @@ func TestDetectionSwitchesMapOntoTheRuleCatalogue(t *testing.T) {
 // path, not a pattern. A directory whose name contains regular-expression syntax must match itself
 // and nothing else.
 func TestDetectionCredentialRuleQuotesOperatorPaths(t *testing.T) {
+	t.Parallel()
 	rule, ok := detectionCredentialRule([]string{"/srv/data/foo.*", "/etc/vgt/gedefense/secrets"})
 	if !ok {
 		t.Fatal("the operator rule was not generated")
@@ -81,6 +83,7 @@ func TestDetectionCredentialRuleQuotesOperatorPaths(t *testing.T) {
 // TestDetectionCredentialPathsAreValidated states the boundary: configuration mistakes are refused,
 // never quietly corrected.
 func TestDetectionCredentialPathsAreValidated(t *testing.T) {
+	t.Parallel()
 	if _, err := normalizeDetectionCredentialPaths([]string{"relative/path"}); err == nil {
 		t.Fatal("a relative path was accepted")
 	}
@@ -104,6 +107,7 @@ func TestDetectionCredentialPathsAreValidated(t *testing.T) {
 // TestDetectionPresetNeverDropsAConfiguredRoot keeps the promise the switch makes: it adds what
 // exists, it never removes what the operator configured.
 func TestDetectionPresetNeverDropsAConfiguredRoot(t *testing.T) {
+	t.Parallel()
 	settings := &RuntimeSettings{}
 	settings.XDRFabric.ProtectedPaths = []string{"/opt/vgt/gedefense/current/bin/gedefense-control"}
 

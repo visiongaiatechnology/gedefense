@@ -16,6 +16,7 @@ import (
 // checks produced a score of 100 and the level HARDENED. The level is a claim about the
 // host, so it needs enough of the host to be observable to support it.
 func TestHardeningPostureCapsItselfWhenEvidenceIsThin(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_700_000_000, 0).UTC()
 	thresholds := defaultHardeningThresholds()
 
@@ -95,6 +96,7 @@ func TestHardeningPostureCapsItselfWhenEvidenceIsThin(t *testing.T) {
 // real root, so on Linux these reads succeed and the evidence string carries the value
 // that is actually in force.
 func TestHardeningCollectorReadsLiveSysctlValues(t *testing.T) {
+	t.Parallel()
 	collector := NewHardeningCollector()
 	value, err := collector.regularText("proc/sys/kernel/randomize_va_space", 64)
 	if err != nil {
@@ -125,6 +127,7 @@ func TestHardeningCollectorReadsLiveSysctlValues(t *testing.T) {
 // controls that were already PROTECTED made ten switches inert on a hardened host for
 // no security reason, which is what the operator saw.
 func TestHardeningSwitchesAreAllSelectable(t *testing.T) {
+	t.Parallel()
 	// Wave 2a moved the hardening switch renderer out of app.js into the overview
 	// view module; the renderer contract below is unchanged.
 	source := embeddedWebFile(t, "js/views_overview.js")
