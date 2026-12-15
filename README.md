@@ -2,13 +2,13 @@
 
 <img width="320" alt="GeDefense Linux 6.4.3 — GeDefense Vasili Edition (Community Edition · CE)" src="docs/assets/vasiliedit.png" />
 
-# VGT GeDefense Linux `6.4.3` — *GeDefense Vasili Edition (Community Edition · CE)*
+# VGT GeDefense Linux `6.4.3` (Public Beta) — *GeDefense Vasili Edition (Community Edition · CE)*
 ### Local Sovereign Linux Security Fabric & Anti-Spyware Defense — Your Entenprise System
 
 [![License](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
 [![Version](https://img.shields.io/badge/Version-6.4.3-orange?style=for-the-badge)](RELEASE-NOTES.md)
 [![Edition](https://img.shields.io/badge/Edition-Vasili_Edition_%C2%B7_CE-ff6f61?style=for-the-badge)](#13--licensing--editions)
-[![Status](https://img.shields.io/badge/Stage-Production_Tested_since_6.3.0-brightgreen?style=for-the-badge)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/Stage-Public_Beta_v6.4.3_(Live--Tested)-yellow?style=for-the-badge)](BETA-TEST-PLAN.md)
 [![Platform](https://img.shields.io/badge/Platform-Linux_x86__64-lightgrey?style=for-the-badge&logo=linux)](docs/INSTALLATION.md)
 [![Data Plane](https://img.shields.io/badge/Data_Plane-Rust_eBPF%2FXDP%2FLSM-red?style=for-the-badge&logo=rust)](docs/ARCHITECTURE.md)
 [![Control Plane](https://img.shields.io/badge/Control_Plane-Go_1.27-00ADD8?style=for-the-badge&logo=go)](docs/ARCHITECTURE.md)
@@ -76,8 +76,8 @@ VGT GeDefense Linux 6.4.3 (Vasili Edition · CE)
 ```
 
 > [!IMPORTANT]
-> **Production & Live-Deployment Status (since `v6.3.0`):**  
-> Since version **`6.3.0`**, **GeDefense Linux** has been running **in active production on multiple live servers** and is continuously tested under real-world traffic, kernel eBPF/XDP filtering, L7 WAF bursts, hybrid PQC A/B updates, and FIM verification. Every release ships cryptographic provenance (`SHA256SUMS`, SPDX SBOM, hybrid `ML-DSA-87` + `SLH-DSA` signed manifest/index), passing Go/Rust test suites, and the static security audit. Installations start safely in `observe` and require target-host qualification (`lsm=...,bpf`, NIC XDP mode, allowlist sync) plus reviewing [`SECURITY.md`](SECURITY.md) before promoting to `enforce`.
+> **Public Beta Status (`v6.4.3`) & Live-Server Testing (since `v6.3.0`):**  
+> **GeDefense Linux `6.4.3` (*Vasili Edition · CE*) is an active Public Beta release.** Since **`v6.3.0`**, GeDefense has been running **in active production on multiple live servers** and is continuously hardened under real traffic, kernel eBPF/XDP filtering, L7 WAF bursts, hybrid PQC A/B updates, and FIM verification. Even with active live-server testing, it remains **Beta software** (not a formally certified GA appliance). Every release ships cryptographic provenance (`SHA256SUMS`, SPDX SBOM, hybrid `ML-DSA-87` + `SLH-DSA` signed manifest/index), passing Go/Rust test suites, and static security audits. Installations start safely in `observe` and require target-host qualification (`lsm=...,bpf`, NIC XDP mode, allowlist sync) plus reviewing [`SECURITY.md`](SECURITY.md) before promoting to `enforce`.
 
 ---
 
@@ -162,9 +162,17 @@ VGT GeDefense Linux 6.4.3 (Vasili Edition · CE)
 ## 06 · Benchmark Results (`VGT HardRed 1.3` & `GoTestWAF`)
 
 > [!NOTE]
-> **What `VGT HardRed` Combines & Evaluation Methodology:**  
-> **[VGT HardRed (`RedHard`)](https://github.com/visiongaiatechnology/redhard)** is not a proprietary black-box test — it unifies **established, audited open-source security frameworks** (**Wallarm GoTestWAF**, **OWASP CRS `go-ftw`**, **CNCF Falco `event-generator`**, **Red Canary Atomic Red Team**, **CISOfy Lynis**, **ClamAV testfiles**, **Sysbench**, and **FIO**) with deterministic Go kernel, ransomware, and network probes (`hardred-probe`, `hardred-netbench`) into a single snapshot-isolated harness (**Ubuntu 24.04**, **4 vCPU**, **4 GiB RAM**, **NGINX + PHP 8.3-FPM**; `OSS + SafeLine` tested with 6 GiB RAM + 2 GiB swap due to Docker + ClamAV memory footprint). Results export to **OCSF 1.9.0**, **SARIF 2.1.0**, and **MITRE ATT&CK v15**. Every updated stack was evaluated across **3 independent snapshot-restored runs (`μ ± σ`)**.  
-> **End Winner (Overall Across All 4 Axes & 6 Domains):** **GeDefense Linux `6.4.3`** (`1215b30`, Hybrid-PQC) with **`92.00 ± 1.40 / 100`** (`PASS`) — leading #2 (`SafeLine CE 9.4.7`, `50.41`) by **+41.59 points** and winning **every single individual security discipline**.
+> **Methodology, Role Fairness & Third-Party Reproducibility:**  
+> **[VGT HardRed (`RedHard`)](https://github.com/visiongaiatechnology/redhard)** is a VGT-developed meta-benchmark harness (not an independent third-party audit) that combines **established, audited open-source suites** (**Wallarm GoTestWAF**, **OWASP CRS `go-ftw`**, **CNCF Falco `event-generator`**, **Red Canary Atomic Red Team**, **CISOfy Lynis**, **ClamAV testfiles**, **Sysbench**, and **FIO**) with deterministic Go kernel/ransomware/network probes on snapshot-isolated **Ubuntu 24.04 (4 vCPU, 4 GiB RAM, NGINX + PHP 8.3-FPM)** VMs (`OSS + SafeLine`: 6 GiB RAM + 2 GiB swap for Docker + ClamAV). All updated stacks ran **3 independent times (`μ ± σ`)**.  
+> **Because the harness and default weights were chosen by VGT, we explicitly invite third-party reproduction with BYOW (*Bring Your Own Weights*):** you can inspect every domain score below, re-run the open-source suite yourself, and apply your own weights.
+>
+> **How to Read the Numbers Fairly (No Apples-vs.-Oranges Trap):**
+> - **Different tools have different jobs:** **Wazuh** is an HIDS/SIEM (not a WAF → `0/675` in GoTestWAF), and **CrowdSec** is a log/IP-reputation bouncer (not an inline L7 WAF → `0/675` in GoTestWAF). Scoring `0` in a domain outside a tool's design does not diminish its value in log correlation or IP reputation sharing.
+> - **Why GeDefense's lead is NOT just a "broad-scope zero-penalty artifact" (In-Scope-Only Check):** Even if we **completely ignore** every out-of-scope domain and evaluate each system **strictly inside its own supported scope** (`In-Scope Efficacy`), GeDefense (`92.46`, `100%` scope) still leads **SafeLine CE 9.4.7** (`56.79` across its `45.5%` scope), **OSS+SafeLine** (`37.58` / `90.9%`), **OSS-Stack** (`31.64` / `90.9%`), **Wazuh** (`22.83` / `81.8%`), and **CrowdSec** (`22.06` / `36.4%`).
+> - **WAF vs. WAF on neutral third-party ground (`Wallarm GoTestWAF`):** Comparing dedicated WAFs head-to-head in Wallarm's external corpus, **GeDefense `6.4.3` (`89.93%` TP, `100.0%` API Sec, `0.00%` FP)** outperforms **SafeLine CE `9.4.7` (`53.19%` TP, `0.00%` FP)** and **ModSecurity `3.0.12` / `CRS 3.3.5` (`34.22%` TP, `23.40%` FP)**.
+> - **Why a Baseline Linux VM scores `46.01`:** The 4-axis model rewards zero false positives (`A2 = 100`) and zero daemon overhead (`A4 = 100`) plus Ubuntu's Lynis baseline (`78`). An unprotected OS scores ~46 points with almost no active attack blocking (`A1 = 17.20`); OSS-Stack blocks more (`A1 = 31.64`) but loses points due to `23.40%` GoTestWAF false positives (`A2 = 57.14`).
+>
+> **Overall End Winner (All 4 Axes & 6 Domains):** **GeDefense Linux `6.4.3`** (`1215b30`, Hybrid-PQC) with **`92.00 ± 1.40 / 100`** (`PASS`, **+41.59 points** ahead of #2).
 
 ### A. Discipline-by-Discipline Winners (All 7 Evaluated Domains)
 
@@ -180,15 +188,15 @@ VGT GeDefense Linux 6.4.3 (Vasili Edition · CE)
 
 ### B. Overall HardRed Ranking (`3×` Runs `μ ± σ`, with Exact Software Versions)
 
-| Rank | System | Exact Versions / Stack | Runs | Overall (`μ ± σ`) | A1 Efficacy | A2 FP-Res. | A3 Latency | A4 Overhead | HTTP RPS | p95 (ms) | Sec RSS (MiB) | Gate |
-|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| **1 (Winner)** | **GeDefense Linux** | **`6.4.3`** (`1215b30`, Hybrid-PQC) | 3 | **92.00 ± 1.40** | 92.46 | 100.00 | 87.44 | 86.04 | 454.9 | 30.25 | **70.9** | **`PASS`** |
-| 2 | **SafeLine CE** *(Baseline 2026-12-06)* | `SafeLine CE 9.4.7` *(unchanged)* | 1 | **50.41** *(n=1)* | 35.78 | 100.00 | 27.69 | 58.50 | 381.9 | 37.94 | 967.1 | `PASS` |
-| 3 | **Wazuh** | `Wazuh v4.14.11` + `auditd 3.1.2` | 3 | **49.33 ± 0.30** | 22.83 | 100.00 | 20.29 | 100.00 | 269.0 | 67.72 | 57.7 | `PASS` |
-| 4 | **OSS + SafeLine** | `SafeLine CE 9.4.7` + `Suricata 8.0.8` + `Tetragon 1.8.0` + `ClamAV 1.5.5` + `Fail2Ban 1.0.2` | 3 | **49.21 ± 0.03** | 37.58 | 57.14 | 29.35 | 100.00 | 262.5 | 54.23 | 2518.3 | `PASS` |
-| 5 | **OSS-Stack** | `ModSecurity 3.0.12 (CRS 3.3.5)` + `Suricata 8.0.8` + `Tetragon 1.8.0` + `ClamAV 1.5.5` + `Fail2Ban 1.0.2` | 3 | **47.28 ± 0.04** | 31.64 | 57.14 | 33.10 | 100.00 | 270.8 | 48.98 | 1487.8 | `FAIL` |
-| 6 | **Baseline** *(2026-12-06)* | `Ubuntu 24.04` + `Nginx 1.24.0` *(unchanged)* | 1 | **46.01** *(n=1)* | 17.20 | 100.00 | 16.37 | 100.00 | 462.2 | 24.30 | 35.4 | `CONDITIONAL` |
-| 7 | **CrowdSec** | `CrowdSec v1.8.3` + `Firewall-Bouncer 0.0.38` + `Nginx-Bouncer 1.2.2` | 3 | **41.32 ± 0.00** | 14.05 | 100.00 | 0.00 | 100.00 | 598.1 | 22.18 | 240.8 | `PASS` |
+| Rank | System | Exact Versions / Stack | Runs | Scope | In-Scope Eff. | Overall (`μ ± σ`) | A1 Efficacy | A2 FP-Res. | A3 Latency | A4 Overhead | HTTP RPS | p95 (ms) | Sec RSS (MiB) | Gate |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **1 (Winner)** | **GeDefense Linux** | **`6.4.3`** (`1215b30`, Hybrid-PQC) | 3 | 100.0% | **92.46** | **92.00 ± 1.40** | 92.46 | 100.00 | 87.44 | 86.04 | 454.9 | 30.25 | **70.9** | **`PASS`** |
+| 2 | **SafeLine CE** *(Baseline 2026-12-06)* | `SafeLine CE 9.4.7` *(unchanged)* | 1 | 45.5% | 56.79 | **50.41** *(n=1)* | 35.78 | 100.00 | 27.69 | 58.50 | 381.9 | 37.94 | 967.1 | `PASS` |
+| 3 | **Wazuh** | `Wazuh v4.14.11` + `auditd 3.1.2` | 3 | 81.8% | 22.83 | **49.33 ± 0.30** | 22.83 | 100.00 | 20.29 | 100.00 | 269.0 | 67.72 | 57.7 | `PASS` |
+| 4 | **OSS + SafeLine** | `SafeLine CE 9.4.7` + `Suricata 8.0.8` + `Tetragon 1.8.0` + `ClamAV 1.5.5` + `Fail2Ban 1.0.2` | 3 | 90.9% | 37.58 | **49.21 ± 0.03** | 37.58 | 57.14 | 29.35 | 100.00 | 262.5 | 54.23 | 2518.3 | `PASS` |
+| 5 | **OSS-Stack** | `ModSecurity 3.0.12 (CRS 3.3.5)` + `Suricata 8.0.8` + `Tetragon 1.8.0` + `ClamAV 1.5.5` + `Fail2Ban 1.0.2` | 3 | 90.9% | 31.64 | **47.28 ± 0.04** | 31.64 | 57.14 | 33.10 | 100.00 | 270.8 | 48.98 | 1487.8 | `FAIL` |
+| 6 | **Baseline** *(2026-12-06)* | `Ubuntu 24.04` + `Nginx 1.24.0` *(unchanged)* | 1 | 100.0% | 17.20 | **46.01** *(n=1)* | 17.20 | 100.00 | 16.37 | 100.00 | 462.2 | 24.30 | 35.4 | `CONDITIONAL` |
+| 7 | **CrowdSec** | `CrowdSec v1.8.3` + `Firewall-Bouncer 0.0.38` + `Nginx-Bouncer 1.2.2` | 3 | 36.4% | 22.06 | **41.32 ± 0.00** | 14.05 | 100.00 | 0.00 | 100.00 | 598.1 | 22.18 | 240.8 | `PASS` |
 
 ### C. Dedicated GoTestWAF Evaluation (`403`-Only, TP/TN Separated, Zero `429` Rate-Limit Artifacts)
 
