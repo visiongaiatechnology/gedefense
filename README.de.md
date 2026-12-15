@@ -3,7 +3,7 @@
 <img width="320" alt="GeDefense Linux 6.4.3 — GeDefense Vasili Edition (Community Edition · CE)" src="docs/assets/vasiliedit.png" />
 
 # VGT GeDefense Linux `6.4.3` — *GeDefense Vasili Edition (Community Edition · CE)*
-### Souveräne lokale Linux Security Fabric & Anti-Spyware Defense — Your Enterprise System
+### Souveräne lokale Linux Security Fabric & Anti-Spyware Defense — Your Entenprise System
 
 [![License](https://img.shields.io/badge/License-AGPL--3.0--only-blue?style=for-the-badge)](https://www.gnu.org/licenses/agpl-3.0)
 [![Version](https://img.shields.io/badge/Version-6.4.3-orange?style=for-the-badge)](RELEASE-NOTES.md)

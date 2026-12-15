@@ -5,7 +5,7 @@ umask 0077
 
 readonly PRODUCT_VERSION="6.4.3"
 readonly PAYLOAD_SHA256="__SOURCE_PAYLOAD_SHA256__"
-readonly GO_VERSION="1.27.4"
+readonly GO_VERSION="1.27.5"
 readonly GO_LINUX_AMD64_SHA256="7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
 readonly GO_URL="https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz"
 readonly SELF="$(readlink -f -- "${BASH_SOURCE[0]}")"
