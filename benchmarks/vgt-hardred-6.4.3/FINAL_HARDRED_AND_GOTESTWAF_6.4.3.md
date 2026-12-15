@@ -47,4 +47,5 @@ Alle Vergleichssysteme wurden mit ihren **offiziellen Standardpaketen und Defaul
 $$\text{In-Scope Eff.} = \frac{\sum_{d \in \text{IN\_SCOPE}} w_d \cdot \text{Score}_d}{\sum_{d \in \text{IN\_SCOPE}} w_d}$$
 
 - Bei **Wazuh**, **OSS-Stack** und **OSS + SafeLine** stehen alle 6 Domänen auf `IN_SCOPE` (da in jeder Domäne mindestens eine Teilkomponente/Decoder vorhanden ist) → Nenner `= 1,00` → **`In-Scope Eff.` = `A1`**.
-- Bei **SafeLine CE** sind `4/6` Domänen `IN_SCOPE` (ohne Endpoint `0,28` und Anti-Spyware `0,20` → Gewichtssumme `0,52`) und bei **CrowdSec** `3/6` Domänen (`0,45`) → deshalb liegt `In-Scope Eff.` dort um Faktor `1/0,52` bzw. `1/0,45` über `A1`.
+- Bei **SafeLine CE** sind `4/6` Domänen `IN_SCOPE` (ohne `endpoint` `0,28` und `antispyware` `0,20` → Gewichtssumme `0,52`, `29,53 / 0,52 = 56,79`); in `A1` fließen die `NOT_IN_SCOPE`-Domänen weiterhin mit den gemessenen Ubuntu-VM-Werten ein (`0,28×16,96 + 0,20×7,50 = 6,25` → `29,53 + 6,25 = 35,78`).
+- Bei **CrowdSec** sind `3/6` Domänen `IN_SCOPE` (ohne `endpoint` `0,28`, `antispyware` `0,20` und `malware` `0,07` → Gewichtssumme `0,45` → `(0,20×7,50 + 0,15×7,50 + 0,10×73,00) / 0,45 = 22,06`).
