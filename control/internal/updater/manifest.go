@@ -77,7 +77,7 @@ type signedReleaseManifest struct {
 // different toolchain baseline requires a code change, not a manifest field.
 func expectedReleaseToolchains() map[string]string {
 	return map[string]string{
-		"go":         "go1.27.4",
+		"go":         "go1.27.5",
 		"node":       "v22.16.0",
 		"rust":       "1.97.1",
 		"rust-ebpf":  "nightly-2026-07-16",
