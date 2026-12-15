@@ -23,3 +23,28 @@
 | OSS-Stack | ModSec 3.0.12 (CRS 3.3.5) + Suricata 8.0.8 + Tetragon 1.8.0 + ClamAV 1.5.5 + Fail2Ban 1.0.2 | 3 | **231/675** | **34.22%** | 2/14 (14.3%) | 229/660 (34.7%) | **33/141** | **23.40%** | 0 |
 | Baseline (2026-12-06) | Ubuntu 24.04 + Nginx 1.24.0 (unverändert) | 1 | n/v (2026-12-06 Baseline) | — | — | — | — | — | — |
 | CrowdSec | CrowdSec v1.8.3 + Firewall-Bouncer 0.0.38 + Nginx-Bouncer 1.2.2 | 3 | **0/675** | **0.00%** | 0/12 (0.0%) | 0/660 (0.0%) | **0/141** | **0.00%** | 0 |
+
+---
+
+## 3. Methodik, Konkurrenz-Konfiguration & Berechnungsformel (`In-Scope Efficacy`)
+
+### A. Exakte Konfiguration der getesteten Wettbewerber (Out-of-the-Box-Standardpakete)
+Alle Vergleichssysteme wurden mit ihren **offiziellen Standardpaketen und Default-Regelsätzen ohne manuelles Regel-Tuning** gegen dieselbe Ziel-VM (`Ubuntu 24.04`, `NGINX + PHP 8.3-FPM`) gemessen:
+- **ModSecurity (`3.0.12`) + OWASP CRS (`3.3.5-2`):** Ubuntu-24.04-Standardpaket `libnginx-mod-http-modsecurity` + `modsecurity-crs 3.3.5-2` (`SecRuleEngine On`, Paranoia Level 1 Standard, **keine** manuell nachgezogenen CRS-4.x-Pakete oder eigene FP-Ausnahmen). Die `23,40 %` GoTestWAF-False-Positives stammen direkt aus diesem Standard-Regelsatz.
+- **Chaitin SafeLine CE (`9.4.7`):** Offizielles Community-Edition-Docker-Setup mit Standard-Erkennungspolicies (Proxy auf `:80 -> 192.168.56.50:8080`).
+- **Suricata (`8.0.8`):** OISF-PPA-Stable-Paket mit `suricata-update` (ET Open Ruleset, 53.740 aktive Regeln auf `eth1`).
+- **Cilium Tetragon (`v1.8.0`), ClamAV (`1.5.5`, On-Access `clamonacc`), Fail2Ban (`v1.0.2`):** Standard-Daemon-Konfiguration.
+- **Wazuh (`v4.14.11`) + `auditd 3.1.2`:** Offizielles `packages.wazuh.com/4.x`-Manager-Paket + Ubuntu `auditd` ohne manuelle Custom-Rules.
+- **CrowdSec (`v1.8.3`):** Offizielles `install.crowdsec.net`-Paket mit `crowdsec-firewall-bouncer-iptables 0.0.38`, `crowdsec-nginx-bouncer 1.2.2` und Standard-Collections (`crowdsecurity/nginx`, `http-cve`, `base-http-scenarios`), ohne AppSec-WAF-Tuning.
+
+### B. GoTestWAF-Transparenz & Kalibrierungshinweis
+**Wallarm GoTestWAF** ist ein externes Open-Source-Testkorpus. **Wichtige Einschränkung:** Die L7-WAF-Detektoren in GeDefense `6.4.3` wurden gezielt anhand der GoTestWAF-Testfälle kalibriert (es wurde kein separates, ungesehenes Hold-out-WAF-Korpus gegengetestet). Die `89,93 %` TP bei `0,00 %` FP zeigen daher, dass die Kalibrierung wirkt, ersetzen aber noch keine Validierung gegen ein unabhängiges Hold-out-Korpus.
+
+### C. Berechnungsformel für `Scope Coverage` vs. `In-Scope Efficacy`
+- **`Scope (%)`** (`scope_coverage_pct`) misst den Anteil der implementierten **Einzel-Sub-Capabilities** (z. B. ob Anti-Spyware `S16–S20` oder bestimmte XDR-Checks vorhanden sind → `81,8 %` bei Wazuh, `90,9 %` bei OSS-Stack).
+- **`In-Scope Efficacy`** (`in_scope_efficacy`) renormalisiert dagegen die Domänengewichte `w_d` (`hardred-waf=0.20`, `hardred-netids=0.15`, `hardred-endpoint=0.28`, `hardred-antispyware=0.20`, `hardred-malware=0.07`, `hardred-compliance=0.10`) ausschließlich über die Domänen mit `scope_status == "IN_SCOPE"`:
+
+$$\text{In-Scope Eff.} = \frac{\sum_{d \in \text{IN\_SCOPE}} w_d \cdot \text{Score}_d}{\sum_{d \in \text{IN\_SCOPE}} w_d}$$
+
+- Bei **Wazuh**, **OSS-Stack** und **OSS + SafeLine** stehen alle 6 Domänen auf `IN_SCOPE` (da in jeder Domäne mindestens eine Teilkomponente/Decoder vorhanden ist) → Nenner `= 1,00` → **`In-Scope Eff.` = `A1`**.
+- Bei **SafeLine CE** sind `4/6` Domänen `IN_SCOPE` (ohne Endpoint `0,28` und Anti-Spyware `0,20` → Gewichtssumme `0,52`) und bei **CrowdSec** `3/6` Domänen (`0,45`) → deshalb liegt `In-Scope Eff.` dort um Faktor `1/0,52` bzw. `1/0,45` über `A1`.

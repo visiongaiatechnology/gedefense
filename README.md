@@ -76,8 +76,8 @@ VGT GeDefense Linux 6.4.3 (Vasili Edition · CE)
 ```
 
 > [!IMPORTANT]
-> **Public Beta Status (`v6.4.3`) & Live-Server Testing (since `v6.3.0`):**  
-> **GeDefense Linux `6.4.3` (*Vasili Edition · CE*) is an active Public Beta release.** Since **`v6.3.0`**, GeDefense has been running **in active production on multiple live servers** and is continuously hardened under real traffic, kernel eBPF/XDP filtering, L7 WAF bursts, hybrid PQC A/B updates, and FIM verification. Even with active live-server testing, it remains **Beta software** (not a formally certified GA appliance). Every release ships cryptographic provenance (`SHA256SUMS`, SPDX SBOM, hybrid `ML-DSA-87` + `SLH-DSA` signed manifest/index), passing Go/Rust test suites, and static security audits. Installations start safely in `observe` and require target-host qualification (`lsm=...,bpf`, NIC XDP mode, allowlist sync) plus reviewing [`SECURITY.md`](SECURITY.md) before promoting to `enforce`.
+> **Public Beta Status (`v6.4.3`) · Not Externally Audited · First-Party Live Testing (since `2026-11-26`):**  
+> **GeDefense Linux `6.4.3` (*Vasili Edition · CE*) is an active Public Beta release and has NOT undergone an independent third-party security audit.** Since **`v6.3.0` (`2026-11-26`, ~3 weeks)**, GeDefense has been running continuously on **multiple first-party VGT production servers** under real-world traffic (kernel eBPF/XDP ingress, BPF-LSM `titan_exec`, L7 WAF bursts, hybrid PQC A/B updates, and FIM verification). Even with active first-party live testing, it remains **Beta software** (not a formally certified GA appliance). Every release ships cryptographic provenance (`SHA256SUMS`, SPDX SBOM, hybrid `ML-DSA-87` + `SLH-DSA` signed manifest/index), passing Go/Rust test suites, and static security audits. Installations start safely in `observe` and require target-host qualification (`lsm=...,bpf`, NIC XDP mode, allowlist sync) plus reviewing [`SECURITY.md`](SECURITY.md) before promoting to `enforce`.
 
 ---
 
@@ -169,7 +169,8 @@ VGT GeDefense Linux 6.4.3 (Vasili Edition · CE)
 > **How to Read the Numbers Fairly (No Apples-vs.-Oranges Trap):**
 > - **Different tools have different jobs:** **Wazuh** is an HIDS/SIEM (not a WAF → `0/675` in GoTestWAF), and **CrowdSec** is a log/IP-reputation bouncer (not an inline L7 WAF → `0/675` in GoTestWAF). Scoring `0` in a domain outside a tool's design does not diminish its value in log correlation or IP reputation sharing.
 > - **Why GeDefense's lead is NOT just a "broad-scope zero-penalty artifact" (In-Scope-Only Check):** Even if we **completely ignore** every out-of-scope domain and evaluate each system **strictly inside its own supported scope** (`In-Scope Efficacy`), GeDefense (`92.46`, `100%` scope) still leads **SafeLine CE 9.4.7** (`56.79` across its `45.5%` scope), **OSS+SafeLine** (`37.58` / `90.9%`), **OSS-Stack** (`31.64` / `90.9%`), **Wazuh** (`22.83` / `81.8%`), and **CrowdSec** (`22.06` / `36.4%`).
-> - **WAF vs. WAF on neutral third-party ground (`Wallarm GoTestWAF`):** Comparing dedicated WAFs head-to-head in Wallarm's external corpus, **GeDefense `6.4.3` (`89.93%` TP, `100.0%` API Sec, `0.00%` FP)** outperforms **SafeLine CE `9.4.7` (`53.19%` TP, `0.00%` FP)** and **ModSecurity `3.0.12` / `CRS 3.3.5` (`34.22%` TP, `23.40%` FP)**.
+> - **WAF vs. WAF (`Wallarm GoTestWAF`) — Calibration Disclosure:** Comparing dedicated WAFs in Wallarm's external corpus, **GeDefense `6.4.3` (`89.93%` TP, `100.0%` API Sec, `0.00%` FP)** outperforms **SafeLine CE `9.4.7` (`53.19%` TP, `0.00%` FP)** and **ModSecurity `3.0.12` / `CRS 3.3.5` (`34.22%` TP, `23.40%` FP)**. **Important disclosure:** GeDefense `6.4.3`'s L7 detectors were explicitly calibrated against the GoTestWAF corpus (no separate unseen hold-out WAF corpus was evaluated in this run), and competitors ran in their out-of-the-box Ubuntu/upstream default packages (`modsecurity-crs 3.3.5-2` PL1 without manual exclusions or CRS 4.x). See [`FINAL_HARDRED_AND_GOTESTWAF_6.4.3.md`](benchmarks/vgt-hardred-6.4.3/FINAL_HARDRED_AND_GOTESTWAF_6.4.3.md) for exact competitor configurations.
+- **How `In-Scope Efficacy` is calculated:** `Scope (%)` counts supported sub-capabilities, whereas `In-Scope Eff.` renormalizes the domain weights `w_d` (`waf=0.20`, `netids=0.15`, `endpoint=0.28`, `antispyware=0.20`, `malware=0.07`, `compliance=0.10`) strictly over domains where `scope_status == "IN_SCOPE"` ($\sum_{d \in \text{IN\_SCOPE}} w_d \cdot \text{Score}_d / \sum_{d \in \text{IN\_SCOPE}} w_d$). Because Wazuh, OSS-Stack, and OSS+SafeLine have at least one component in all 6 domains, their denominator is `1.00` (so `In-Scope Eff. == A1`); SafeLine CE (`4/6` domains, weight sum `0.52`) and CrowdSec (`3/6` domains, `0.45`) exclude `endpoint` and `antispyware` from the denominator, raising `In-Scope Eff.` above `A1`.
 > - **Why a Baseline Linux VM scores `46.01`:** The 4-axis model rewards zero false positives (`A2 = 100`) and zero daemon overhead (`A4 = 100`) plus Ubuntu's Lynis baseline (`78`). An unprotected OS scores ~46 points with almost no active attack blocking (`A1 = 17.20`); OSS-Stack blocks more (`A1 = 31.64`) but loses points due to `23.40%` GoTestWAF false positives (`A2 = 57.14`).
 >
 > **Overall End Winner (All 4 Axes & 6 Domains):** **GeDefense Linux `6.4.3`** (`1215b30`, Hybrid-PQC) with **`92.00 ± 1.40 / 100`** (`PASS`, **+41.59 points** ahead of #2).
@@ -213,9 +214,18 @@ VGT GeDefense Linux 6.4.3 (Vasili Edition · CE)
 
 ---
 
-## 07 · Verification & Evidence
+## 07 · Verification, Self-Tests & Code Coverage
 
 - 📁 **Complete `6.4.3` Benchmark Bundle:** [`benchmarks/vgt-hardred-6.4.3/`](benchmarks/vgt-hardred-6.4.3/) (`FINAL_HARDRED_AND_GOTESTWAF_6.4.3.md`, `summary.json`)
+
+**First-Party Test Suite & Measured Statement Coverage (`6.4.3`):**
+
+| Component | Test Files / Suite | Test Lines | Tests / Fuzz Targets | Measured Coverage (`go test -cover`) |
+|---|---|---:|---:|---|
+| **Go Control & Gateway** (`control/`, `gateway/`) | `382` `*_test.go` files | `92,928` lines | `2,081` `Test`/`Benchmark`/`Fuzz` | `control`: **`68.8%`** · `gateway`: **`67.4%`** · `pqc`: **`90.6%`** · `slhdsa`: **`97.0%`** · `releasekey`: **`84.3%`** · `updater`: **`73.7%`** |
+| **Rust Core, Common & Cell-Helper** (`rust/`) | Inline `#[test]` suites | — | `628` `#[test]` functions | Kernel eBPF/BPF-LSM paths verified via `gedefense-ebpf` verifier + VM live tests |
+| **Packaging, Security Scripts & Desktop C++** | `18` test files (`scripts/tests/`, `desktop/tray/tests/`) | `4,758` lines | Cross-language & Qt6 UI tests | Automated provenance, key-pinning & UI checks |
+| **Total First-Party Test Code** | **`400+` test files** | **`97,686` lines** *(Go/Scripts/C++)* | **`2,709+` automated tests** | Userspace Go statements ~`67–69%` (crypto `84–97%`) |
 
 **Verify Code & Security Gates Locally:**
 ```bash
@@ -314,8 +324,8 @@ GeDefense boots safely into **`observe`** and gates progression via explicit pro
 
 | Edition | Target Audience & Scope | License / Terms | Pricing |
 |---|---|---|---|
-| **CE — Community Edition** *(Vasili Edition)* | **Home & Private Use:** all private computers, workstations, and private servers (plus open-source / community use) | **`AGPL-3.0-only`** ([`LICENSE`](LICENSE)) — complete open-source engine without artificial feature crippling | **Free (`0 €`)** |
-| **Business Edition** | **Companies & Commercial Infrastructure:** **individually adapted and extended** to business requirements on demand (including commercial integration, deployment, and SLA support without AGPL copyleft constraints) | Commercial License Agreement (VGT) | **Price on request** |
+| **CE — Community Edition** *(Vasili Edition)* | **Anyone (Private, Open-Source & Commercial under AGPL-3.0):** full open-source engine; commercial use is permitted under `AGPL-3.0-only` (requires source disclosure for modified versions / network SaaS) | **`AGPL-3.0-only`** ([`LICENSE`](LICENSE)) — complete engine without feature crippling | **Free (`0 €`)** |
+| **Business Edition** | **Companies & Commercial Infrastructure:** optional commercial license **without AGPL-3.0 copyleft / source-disclosure obligations**, plus custom extensions, integration & SLA support | Commercial License Agreement (VGT) | **Price on request** |
 | **Mil Edition** | **Government Authorities, Public Sector & Critical Infrastructure:** high-assurance, air-gapped, and regulated environments with project-specific compliance | Dedicated Authority / Sovereign Contract | **Price on request** |
 
 > 📬 **Business & Mil Inquiries:** Contact **VisionGaiaTechnology (VGT)** via [visiongaiatechnology.de](https://visiongaiatechnology.de) for tailored scope assessment, custom extensions, and commercial/authority licensing.
