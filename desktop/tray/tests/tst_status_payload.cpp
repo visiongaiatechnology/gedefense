@@ -56,7 +56,7 @@ void TestStatusPayload::parsesFullPayload()
     QCOMPARE(payload->state, StatusState::Secure);
     QCOMPARE(payload->statusReason, QStringLiteral("Alle Schutzschichten aktiv"));
     QCOMPARE(payload->productVersion, QStringLiteral("5.1.0-beta.2"));
-    QCOMPARE(payload->nodeName, QStringLiteral("visiongaia.de"));
+    QCOMPARE(payload->nodeName, QStringLiteral("prod-node.example.com"));
     QCOMPARE(payload->releasePhase, QStringLiteral("enforce"));
     QCOMPARE(payload->enforcement, QStringLiteral("enforce"));
     QCOMPARE(payload->kernelPolicy, QStringLiteral("verified-enforce"));

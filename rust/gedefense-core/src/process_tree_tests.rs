@@ -244,11 +244,15 @@ fn trusted_group_exemption_keeps_package_managers_and_builds_unfrozen() {
     assert!(!group_has_trusted_comm(600, &plain_table, &trusted));
     // Special groups are always exempt (never a freeze target).
     assert!(group_has_trusted_comm(1, &plain_table, &trusted));
-    // Built-in trusted list covers the documented build/backup set; the standard
-    // Debian/Ubuntu maintenance programs live in the rename-only tier instead
-    // (v6.3.2 AP 1) so their entropy signal stays live.
-    for name in ["tar", "gzip", "cargo", "rustc", "dpkg-deb"] {
+    // FIND-002: built-in trusted list covers narrow non-scriptable package
+    // managers and initramfs tools only; interpreters/archivers/compilers must
+    // not be in TRUSTED_COMMS, and Debian/Ubuntu maintenance programs remain in
+    // the rename-only tier instead (v6.3.2 AP 1) so their entropy signal stays live.
+    for name in ["dpkg-deb", "pacman", "rpm", "zypper", "mkinitcpio"] {
         assert!(crate::ransom::TRUSTED_COMMS.contains(&name), "{name}");
+    }
+    for forbidden in ["python3", "node", "git", "tar", "gzip", "cargo", "rustc", "gcc"] {
+        assert!(!crate::ransom::TRUSTED_COMMS.contains(&forbidden), "{forbidden}");
     }
     for name in ["apt", "apt-get", "dpkg", "logrotate", "ldconfig"] {
         assert!(
@@ -371,4 +375,74 @@ fn panel_server_exe_paths_allow_immutable_server_trees_and_reject_wwwroot() {
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o775)).expect("chmod g+w");
     assert!(!path_chain_immutable_under(&root, &bin, false));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn mixed_pgid_trusted_or_protected_sibling_never_shields_untrusted_tgid() {
+    // FIND-003: a harmless trusted sibling (`dpkg-deb`) in PGID 7000 must
+    // never exempt an untrusted triggering TGID (`7002`) or untrusted child.
+    let mixed_trusted = vec![
+        entry(7001, 1, 7000, 10, "dpkg-deb"),
+        entry(7002, 7001, 7000, 11, "encryptor"),
+        entry(7003, 7002, 7000, 12, "worker"),
+    ];
+    let is_trusted = |e: &ProcEntry| e.comm == "dpkg-deb";
+    assert!(
+        !target_is_verified_trusted_group(7002, 7000, &mixed_trusted, is_trusted),
+        "untrusted triggering tgid must never be exempted by a trusted PGID sibling"
+    );
+    assert!(
+        !target_is_verified_trusted_group(7001, 7000, &mixed_trusted, is_trusted),
+        "mixed PGID with untrusted members must never receive blanket group trust"
+    );
+    assert!(
+        !target_is_verified_trusted_group(7099, 7000, &mixed_trusted, is_trusted),
+        "vanished tgid must never be exempted by a trusted PGID sibling"
+    );
+    assert_eq!(
+        classify_ransom_freeze_scope(7002, 7000, &mixed_trusted, false, is_trusted, |_| false),
+        RansomFreezeScope::DescendantsOnly
+    );
+
+    // Mixed PGID with a protected sibling (`systemd-udevd`) isolates only the
+    // rogue TGID subtree instead of skipping the whole PGID.
+    let mixed_protected = vec![
+        entry(7101, 1, 7100, 10, "systemd-udevd"),
+        entry(7102, 1, 7100, 11, "encryptor"),
+    ];
+    let is_protected = |e: &ProcEntry| e.comm == "systemd-udevd";
+    assert_eq!(
+        classify_ransom_freeze_scope(7102, 7100, &mixed_protected, false, |_| false, is_protected),
+        RansomFreezeScope::DescendantsOnly
+    );
+    assert_eq!(
+        classify_ransom_freeze_scope(7101, 7100, &mixed_protected, false, |_| false, is_protected),
+        RansomFreezeScope::Exempt
+    );
+
+    // Pure trusted PGID (all members trusted, trigger present) stays exempt;
+    // pure untrusted PGID keeps full group freeze.
+    let pure_trusted = vec![
+        entry(7201, 1, 7200, 10, "dpkg-deb"),
+        entry(7202, 7201, 7200, 11, "dpkg-deb"),
+    ];
+    assert!(target_is_verified_trusted_group(
+        7201,
+        7200,
+        &pure_trusted,
+        is_trusted
+    ));
+    assert_eq!(
+        classify_ransom_freeze_scope(7201, 7200, &pure_trusted, false, is_trusted, |_| false),
+        RansomFreezeScope::Exempt
+    );
+
+    let pure_untrusted = vec![
+        entry(7301, 1, 7300, 10, "encryptor"),
+        entry(7302, 7301, 7300, 11, "worker"),
+    ];
+    assert_eq!(
+        classify_ransom_freeze_scope(7301, 7300, &pure_untrusted, false, is_trusted, |_| false),
+        RansomFreezeScope::Group
+    );
 }

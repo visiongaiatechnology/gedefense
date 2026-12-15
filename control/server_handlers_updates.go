@@ -259,10 +259,14 @@ func (s *APIServer) updatesUpload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// updatesStatus handles GET /api/v1/updates/status (read-only, no step-up).
+// updatesStatus handles GET /api/v1/updates/status (operator-scoped, no step-up).
 func (s *APIServer) updatesStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writePublicError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if RoleFromRequest(r) < RoleOperator {
+		writePublicError(w, http.StatusForbidden, "the presented role does not permit this action")
 		return
 	}
 	policy, err := resolveUpdateUploadPolicy()

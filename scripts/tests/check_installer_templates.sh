@@ -37,6 +37,8 @@ substitutions = {
     "__RELEASE_INDEX_B64__": b64,
     "__RELEASE_VERIFIER_B64__": b64,
     "__RELEASE_TRUST_MODE__": "prebuilt",
+    "__RELEASE_PQC_ROOT_KEYS_B64__": b64,
+    "__RELEASE_PQC_HYBRID__": "0",
     "__SOURCE_PAYLOAD_SHA256__": "0" * 64,
     "__PAYLOAD_SHA256__": "0" * 64,
     "__CONTROL_SHA256__": "0" * 64,
@@ -270,9 +272,18 @@ server_installer_hardening_gate(){
     echo "FAIL: gedefense-access ownership is used before the account provisioning" >&2
     failures=$((failures + 1))
   fi
-  # persist_release_floor must not reset the state directory (FIND-003).
+  # persist_release_floor and ensure_user_and_dirs must enforce root:gedefense 1770 (FIND-010).
   forbid 'install -d -o root -g root -m 0755 "$STATE"' "persist_release_floor resets \$STATE to root:root 0755"
-  check "'gedefense:gedefense:710'" "persist_release_floor no longer asserts the 0710 gedefense:gedefense state contract"
+  forbid "'gedefense:gedefense:710'" "installer still accepts weak non-sticky 0710 gedefense:gedefense state contract"
+  forbid 'install -d -o gedefense -g gedefense -m 0710 "$STATE"' "installer still creates 0710 gedefense:gedefense state dir"
+  check "'root:gedefense:1770'" "persist_release_floor does not enforce the 1770 root:gedefense state contract"
+  check 'install -d -o root -g gedefense -m 1770 "$STATE"' "installer does not provision \$STATE as root:gedefense 1770"
+  check 'g gedefense-capture - -' "systemd-sysusers block is missing gedefense-capture"
+  check 'u gedefense-capture - "VGT GeDefense capture helper"' "systemd-sysusers block is missing gedefense-capture user"
+  check 'install -d -o root -g gedefense-access -m 0750 "$ACCESS_CREDENTIALS_DIR"' "installer does not provision root:gedefense-access 0750 credentials dir"
+  check 'install -o root -g root -m 0644 "$TRUST_WORK/pqc-root-keys.json" "$PQC_ROOT_KEYS_FILE"' "installer does not install /etc/vgt/gedefense/pqc-root-keys.json"
+  check '--artifact-dir "$manifest_dir"' "installer does not bind manifest artifacts via --artifact-dir"
+  check '--verify-release-manifest "$manifest"' "installer does not cross-check manifest via gedefense-control"
   forbid '.tmp.$$' "predictable secret/password temp file name remains"
   check 'tempfile.mkstemp' "release floor is not written through an O_EXCL temp file"
   check 'chown root:root "$TLS_KEY_FILE"; chmod 0600 "$TLS_KEY_FILE"' "TLS private key is not root-only 0600"
@@ -301,10 +312,29 @@ server_installer_hardening_gate(){
     echo "FAIL: server installer hardening gate ($failures finding(s))" >&2
     return 1
   fi
-  echo "PASS: server installer hardening gate (signature first, no curl|sh, sysusers first, 0710 state, atomic secrets, root-only TLS key)"
+  echo "PASS: server installer hardening gate (signature first, no curl|sh, sysusers first, 1770 state, capture isolation, PQC/artifact binding, atomic secrets)"
 }
 
 server_installer_hardening_gate
+
+# FIND-008: shipped systemd units pin GEDEFENSE_PQC_ROOT_KEYS and close the legacy window.
+shipped_unit_pqc_gate(){
+  local failures=0 unit
+  for unit in "$ROOT/packaging/systemd/gedefense-updater.service" "$ROOT/packaging/systemd/gedefense-control.service"; do
+    grep -Fxq 'Environment=GEDEFENSE_PQC_ROOT_KEYS=/etc/vgt/gedefense/pqc-root-keys.json' "$unit" || {
+      echo "FAIL: $unit missing GEDEFENSE_PQC_ROOT_KEYS" >&2; failures=$((failures + 1))
+    }
+    grep -Fxq 'Environment=GEDEFENSE_PQC_LEGACY_VERIFY=0' "$unit" || {
+      echo "FAIL: $unit missing GEDEFENSE_PQC_LEGACY_VERIFY=0" >&2; failures=$((failures + 1))
+    }
+  done
+  grep -Fxq 'SupplementaryGroups=gedefense-l7 gedefense-desktop gedefense-capture' "$ROOT/packaging/systemd/gedefense-control.service" || {
+    echo "FAIL: gedefense-control.service missing gedefense-capture in SupplementaryGroups" >&2; failures=$((failures + 1))
+  }
+  (( failures == 0 )) || return 1
+  echo "PASS: shipped release units pin PQC root keys, close legacy verify window, and wire gedefense-capture"
+}
+shipped_unit_pqc_gate
 
 # --- AP 2: scoped AIDE canary exclusion wiring ------------------------------
 # The one-click installer must install and apply the shipped AIDE helper, and
@@ -338,8 +368,8 @@ installer_aide_canary_gate(){
     '"$SOURCE_ROOT/packaging/scripts/gedefense-aide-canary-exclusion"' \
     "source bootstrap must ship the AIDE canary exclusion helper in its signed payload"
   check_file "$ROOT/scripts/package-artifacts.sh" \
-    '"$ROOT/packaging/scripts/gedefense-aide-canary-exclusion"' \
-    "prebuilt payload builder must ship the AIDE canary exclusion helper"
+    '"$HEAD_TREE/packaging/scripts/gedefense-aide-canary-exclusion"' \
+    "prebuilt payload builder must ship the AIDE canary exclusion helper from clean HEAD"
   if (( failures > 0 )); then
     echo "FAIL: installer AIDE canary exclusion gate ($failures finding(s))" >&2
     return 1

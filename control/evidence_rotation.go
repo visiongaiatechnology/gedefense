@@ -645,8 +645,13 @@ func finishInterruptedEvidenceRotation(path, headPath string, storage *StorageCi
 		return rejectEvidenceRotation("evidence rotation predecessor checkpoint has an unsupported version")
 	}
 	if checkpoint.Sequence == 0 && checkpoint.HeadHash == "" {
-		// The swap already completed before the crash; only the marker was left behind. The
-		// fresh chain is left untouched and the marker is cleared.
+		// The swap already completed before the crash; only the marker (and
+		// potentially a stale watermark from the predecessor epoch) was left behind.
+		// Delete any stale watermark before clearing the rotation marker so
+		// VerifyIncremental cannot skip verification on the fresh chain.
+		if err := os.Remove(path + ".verified"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("clear stale evidence watermark: %w", err)
+		}
 		if err := os.Remove(markerPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("clear the rotation marker: %w", err)
 		}

@@ -16,7 +16,7 @@ It starts in Observe with all new V6 subsystems (StyX Egress, Titan Exec-Gate, E
 - The management allowlist is evaluated before the blocklist in XDP.
 - Enforce is unavailable while that allowlist is empty or not synchronized.
 - Public feeds enrich local correlation but are never automatically applied to XDP.
-- Policy state is ML-DSA-87-signed (V2; Ed25519 V1 only inside the explicit `GEDEFENSE_PQC_LEGACY_VERIFY` window). Release/installer manifests, TUF root/feed envelopes and GeoIP sidecars require a hybrid ML-DSA-87 + SLH-DSA signature (both must verify). Runtime settings and behavior/incident state are authenticated separately.
+- Policy state is ML-DSA-87-signed (V2; Ed25519 V1 only inside the explicit `GEDEFENSE_PQC_LEGACY_VERIFY` window). Release/installer manifests, TUF root/feed envelopes and GeoIP sidecars require a hybrid ML-DSA-87 + SLH-DSA signature (both must verify), pinned against `/etc/vgt/gedefense/pqc-root-keys.json` (`GEDEFENSE_PQC_ROOT_KEYS`) with `GEDEFENSE_PQC_LEGACY_VERIFY=0` in shipped release units. Runtime settings and behavior/incident state are authenticated separately.
 - Process actions use PID identity checks and pidfds. Kill requires objective evidence revalidation in the Rust broker.
 - Emergency Stop is reported successful only after authoritative core-ledger clearing, authenticated empty-map verification and signed Observe-policy persistence; every intermediate failure remains Degraded/Unverified.
 - The offline A/B updater separates duties: the control plane only pre-verifies and stages a signed bundle (it never writes below `/opt/vgt/gedefense`), and the privileged root worker re-verifies signature/checksums/anti-rollback, runs preflight and applies an atomic slot swap with a 45–60 s health gate and automatic rollback. See [`docs/UPDATER.md`](docs/UPDATER.md).
@@ -36,17 +36,18 @@ privileges that are deliberately kept outside the control plane:
 Both sockets live exclusively inside the dedicated
 `gedefense-capture-helper.service` unit (`gedefense-control --capture-helper`):
 
-- Runs as `User=gedefense`, `Group=gedefense`, `NoNewPrivileges=true`,
+- Runs as `User=gedefense-capture`, `Group=gedefense-capture` (never a member of `gedefense`), `NoNewPrivileges=true`,
   `ProtectSystem=strict`, `ProtectHome=true`, `PrivateDevices=true`,
-  `IPAddressDeny=any`, `RuntimeDirectory=vgt-gedefense-capture` (`0700`).
+  `IPAddressDeny=any`, `RuntimeDirectory=vgt-gedefense-capture` (`0750`),
+  `InaccessiblePaths=/etc/vgt/gedefense /var/lib/vgt/gedefense /var/lib/vgt/gedefense-access /run/vgt-gedefense`.
 - Holds **only** `CAP_NET_RAW CAP_NET_ADMIN` (`CapabilityBoundingSet` +
   `AmbientCapabilities`) and `RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_PACKET`
   (no `AF_INET`/`AF_INET6`).
 - Has **zero** filesystem access to `/etc/vgt/gedefense`, `/var/lib/vgt/gedefense`,
-  or `/run/vgt-gedefense` (cannot read keys, secrets, state, or talk to
+  `/var/lib/vgt/gedefense-access`, or `/run/vgt-gedefense` (cannot read keys, secrets, state, or talk to
   `core.sock` / `cell-helper.sock`).
 - Streams strictly read-only bounded telemetry records (`Packet` / `ExitRecord`)
-  to the control plane over `/run/vgt-gedefense-capture/capture.sock` (`0600`,
+  to the control plane (`SupplementaryGroups=gedefense-capture`) over `/run/vgt-gedefense-capture/capture.sock` (`0660`,
   `SO_PEERCRED` verified against `gedefense`/root UID, symlink-refused,
   bounded to 4 concurrent connections). Raw socket FDs are never passed.
 

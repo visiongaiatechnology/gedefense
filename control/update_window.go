@@ -273,21 +273,35 @@ func (s *APIServer) updatesWindowOpen(w http.ResponseWriter, r *http.Request) {
 		writePublicError(w, http.StatusBadRequest, "update window release version mismatch")
 		return
 	}
-	// FIND-008: an update window may only name a strictly newer release than the
-	// installed slot. Re-opening a window for the current (or an older) version is
-	// a replay/downgrade path, not a migration.
-	if installedRaw, installedErr := activeSlotVersion(); installedErr == nil {
+	// FIND-008 / FIND-012: an update window may only name a strictly newer release
+	// than the installed active slot. Only an explicit errNoActiveReleaseSlot
+	// permits first-install semantics; any read, parse, or permission error on
+	// the slot state fails closed so downgrades/window-reuse are never permitted.
+	installedRaw, installedErr := activeSlotVersion()
+	switch {
+	case installedErr == nil:
+		if strings.TrimSpace(installedRaw) == "" {
+			writePublicError(w, http.StatusServiceUnavailable, "active release slot is unavailable")
+			return
+		}
 		allowed, versionErr := updateWindowVersionIsUpgrade(version, installedRaw)
 		if versionErr != nil {
-			writePublicError(w, http.StatusBadRequest, "update window release version is invalid")
+			log.Printf("update window active slot version invalid (%q): %v", installedRaw, versionErr)
+			writePublicError(w, http.StatusConflict, "active release slot version is invalid")
 			return
 		}
 		if !allowed {
 			writePublicError(w, http.StatusConflict, "update window requires a strictly newer release version")
 			return
 		}
-	} else if _, parseErr := updater.ParseVersion(version); parseErr != nil {
-		writePublicError(w, http.StatusBadRequest, "update window release version is invalid")
+	case errors.Is(installedErr, errNoActiveReleaseSlot):
+		if _, parseErr := updater.ParseVersion(version); parseErr != nil {
+			writePublicError(w, http.StatusBadRequest, "update window release version is invalid")
+			return
+		}
+	default:
+		log.Printf("update window active slot check failed: %v", installedErr)
+		writePublicError(w, http.StatusServiceUnavailable, "active release slot is unavailable")
 		return
 	}
 	ttlSeconds := request.TTLSeconds

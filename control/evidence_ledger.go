@@ -222,7 +222,7 @@ func newEvidenceLedgerWithTailLimit(path, keyPath, storageKeyPath, nodeName stri
 		// The bounded window covered the whole chain, so coverage is complete and the
 		// authenticated watermark may say so. Later passes then only have to cover what is
 		// written after this point instead of walking the history again.
-		if err := ledger.writeWatermark(evidenceWatermark{Version: evidenceRecordVersion, Sequence: sequence, HeadHash: head}); err != nil {
+		if err := ledger.writeWatermark(evidenceWatermark{Version: evidenceRecordVersion, LedgerEpoch: ledger.ledgerEpoch, Sequence: sequence, HeadHash: head}); err != nil {
 			ledger.verifyScope = "tail"
 		} else {
 			now := time.Now().UTC()
@@ -373,7 +373,7 @@ func (l *EvidenceLedger) Verify() error {
 		l.mu.Unlock()
 		return err
 	}
-	if err := l.writeWatermark(evidenceWatermark{Version: evidenceRecordVersion, Sequence: sequence, HeadHash: head}); err != nil {
+	if err := l.writeWatermark(evidenceWatermark{Version: evidenceRecordVersion, LedgerEpoch: l.ledgerEpoch, Sequence: sequence, HeadHash: head}); err != nil {
 		// The walk just verified every record; only the durable coverage hint could not be
 		// written. Treating that as an integrity error quarantined a healthy chain because of a
 		// disk condition - a false-positive degradation. The next full walk retries the write.
@@ -441,7 +441,9 @@ func (l *EvidenceLedger) VerifyIncremental() error {
 
 	from := uint64(1)
 	prev := ""
-	if mark, markErr := l.readWatermark(); markErr == nil {
+	if mark, markErr := l.readWatermark(); markErr == nil &&
+		mark.LedgerEpoch == checkpoint.LedgerEpoch &&
+		mark.Sequence <= checkpoint.Sequence {
 		from = mark.Sequence + 1
 		prev = mark.HeadHash
 	}
@@ -487,7 +489,7 @@ func (l *EvidenceLedger) VerifyIncremental() error {
 		// records than the captured checkpoint seals means the ledger shrank behind the writer.
 		return l.recordIntegrity(fmt.Errorf("evidence ledger holds %d records, fewer than the verified range ends at", walked))
 	}
-	if err := l.writeWatermark(evidenceWatermark{Version: evidenceRecordVersion, Sequence: to, HeadHash: head}); err != nil {
+	if err := l.writeWatermark(evidenceWatermark{Version: evidenceRecordVersion, LedgerEpoch: l.ledgerEpoch, Sequence: to, HeadHash: head}); err != nil {
 		// A watermark is a durable coverage hint, not the chain's integrity: the records were
 		// verified just now. Failing the pass as an integrity error quarantined a healthy
 		// ledger because a file could not be written, and the whole following pass would have

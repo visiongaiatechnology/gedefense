@@ -27,7 +27,7 @@ func truncateUTF8(value string, maxBytes int) string {
 
 func decodeTextBase64(value string, maxBytes int) (string, bool) {
 	trimmed := strings.TrimSpace(value)
-	if maxBytes <= 0 || len(trimmed) < 12 || len(trimmed) > base64.StdEncoding.EncodedLen(maxBytes)+4 || len(trimmed)%4 == 1 {
+	if maxBytes <= 0 || len(trimmed) < 8 || len(trimmed) > base64.StdEncoding.EncodedLen(maxBytes)+4 || len(trimmed)%4 == 1 {
 		return "", false
 	}
 	source := []byte(trimmed)
@@ -207,6 +207,12 @@ func expandL7DecodedLayers(value string, maxDepth, maxBytes, maxVisited int) ([]
 				}
 				return decoded, true
 			}},
+			{".query", decodeL7QueryPlus},
+			{".overlong", decodeL7OverlongUTF8},
+			{".entities", decodeL7NumericEntities},
+			{".shell", canonicalizeL7Shell},
+			{".vbs", canonicalizeL7VBS},
+			{".xss", compactL7ActiveScheme},
 			{".html", func(v string, max int) (string, bool) {
 				decoded := html.UnescapeString(v)
 				if decoded == v {

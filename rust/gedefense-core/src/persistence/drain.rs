@@ -196,9 +196,31 @@ impl PersistenceCore {
                 }
                 true
             }
+            PERSIST_KIND_PTRACE_ACCESS => {
+                // Own non-attach NOAUDIT procfs inspection (e.g. gedefense-ranso resolving
+                // /proc/<pid>/exe or maps) must not self-alert as MEMORY_SCRAPE_PROBE.
+                if event.tgid == std::process::id()
+                    && is_non_attach_noaudit_ptrace_bytes(event.detail_bytes())
+                {
+                    return false;
+                }
+                true
+            }
             _ => true,
         }
     }
+}
+
+fn is_non_attach_noaudit_ptrace_bytes(raw: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(raw) else {
+        return false;
+    };
+    let Ok(mode) = text.trim().parse::<u64>() else {
+        return false;
+    };
+    const PTRACE_MODE_ATTACH: u64 = 0x02;
+    const PTRACE_MODE_NOAUDIT: u64 = 0x04;
+    (mode & PTRACE_MODE_ATTACH) == 0 && (mode & PTRACE_MODE_NOAUDIT) != 0
 }
 
 impl PersistenceCore {

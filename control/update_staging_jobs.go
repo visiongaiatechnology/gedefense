@@ -16,10 +16,53 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/visiongaiatechnology/gedefense/control/internal/updater"
 )
+
+const updateBundleHashCooldown = 5 * time.Second
+
+type bundleFileFingerprint struct {
+	Dev     uint64
+	Ino     uint64
+	Size    int64
+	MtimeNS int64
+}
+
+type updateBundleHashCall struct {
+	done chan struct{}
+	hash string
+	err  error
+}
+
+type updateBundleHashEntry struct {
+	fp   bundleFileFingerprint
+	hash string
+	at   time.Time
+}
+
+var (
+	updateBundleHashMu       sync.Mutex
+	updateBundleHashInflight = make(map[string]*updateBundleHashCall)
+	updateBundleHashRecent   = make(map[string]updateBundleHashEntry)
+	updateArchiveHashCalls   atomic.Int64
+)
+
+func bundleFingerprintFromInfo(info os.FileInfo) bundleFileFingerprint {
+	fp := bundleFileFingerprint{
+		Size:    info.Size(),
+		MtimeNS: info.ModTime().UTC().UnixNano(),
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat != nil {
+		fp.Dev = uint64(stat.Dev)
+		fp.Ino = uint64(stat.Ino)
+	}
+	return fp
+}
 
 // updateJobMeta is the bounded upload metadata sidecar.
 type updateJobMeta struct {
@@ -29,6 +72,11 @@ type updateJobMeta struct {
 	Actor      string `json:"actor"`
 	RequestID  string `json:"request_id"`
 	UploadedAt string `json:"uploaded_at"`
+	Size       int64  `json:"size,omitempty"`
+	Dev        uint64 `json:"dev,omitempty"`
+	Inode      uint64 `json:"inode,omitempty"`
+	MtimeNS    int64  `json:"mtime_ns,omitempty"`
+	CachedAt   string `json:"cached_at,omitempty"`
 }
 
 // stagedUpdateJob is the operator-visible status projection of one queued job.
@@ -111,6 +159,12 @@ func acceptUpdateArchive(policy updateUploadPolicy, tempPath, rawName, actor, re
 		_ = os.Remove(bundlePath)
 		return stagedUpdateJob{}, false, fmt.Errorf("%w: job file: %v", errUpdateUploadStorage, err)
 	}
+	size := int64(0)
+	var fp bundleFileFingerprint
+	if bundleInfo, statErr := os.Lstat(bundlePath); statErr == nil {
+		size = bundleInfo.Size()
+		fp = bundleFingerprintFromInfo(bundleInfo)
+	}
 	meta := updateJobMeta{
 		Schema:     updateJobMetaSchema,
 		SHA256:     hash,
@@ -118,6 +172,11 @@ func acceptUpdateArchive(policy updateUploadPolicy, tempPath, rawName, actor, re
 		Actor:      boundedUpdateText(actor, 120),
 		RequestID:  boundedUpdateText(requestID, 120),
 		UploadedAt: now.Format(time.RFC3339),
+		Size:       fp.Size,
+		Dev:        fp.Dev,
+		Inode:      fp.Ino,
+		MtimeNS:    fp.MtimeNS,
+		CachedAt:   now.Format(time.RFC3339),
 	}
 	if err := writeBoundedFileAtomic(policy.StagedDir, metaPath, meta, 0o600); err != nil {
 		_ = os.Remove(jobPath)
@@ -126,10 +185,6 @@ func acceptUpdateArchive(policy updateUploadPolicy, tempPath, rawName, actor, re
 	}
 	if err := syncUpdateDirectory(policy.StagedDir); err != nil {
 		return stagedUpdateJob{}, false, fmt.Errorf("%w: %v", errUpdateUploadStorage, err)
-	}
-	size := int64(0)
-	if bundleInfo, statErr := os.Lstat(bundlePath); statErr == nil {
-		size = bundleInfo.Size()
 	}
 	return stagedUpdateJob{
 		JobID:      jobName,
@@ -145,6 +200,10 @@ func acceptUpdateArchive(policy updateUploadPolicy, tempPath, rawName, actor, re
 // inspectStagedUpdateJob returns the current state of one job file, or nil when
 // it does not exist. It never follows symlinks.
 func inspectStagedUpdateJob(policy updateUploadPolicy, jobName string) *stagedUpdateJob {
+	return inspectStagedUpdateJobWithMode(policy, jobName, false)
+}
+
+func inspectStagedUpdateJobWithMode(policy updateUploadPolicy, jobName string, allowSidecarCache bool) *stagedUpdateJob {
 	if jobName != filepath.Base(jobName) || !strings.HasSuffix(jobName, updateJobSuffix) {
 		return nil
 	}
@@ -166,30 +225,59 @@ func inspectStagedUpdateJob(policy updateUploadPolicy, jobName string) *stagedUp
 	if err != nil || !bundleInfo.Mode().IsRegular() || bundleInfo.Mode()&os.ModeSymlink != 0 {
 		return nil
 	}
-	hash, err := hashUpdateArchive(bundlePath)
+	fp := bundleFingerprintFromInfo(bundleInfo)
+	metaPath := jobPath + ".meta.json"
+	meta, metaErr := readUpdateJobMeta(metaPath)
+	if allowSidecarCache && metaErr == nil && isUpdateManifestHex(strings.ToLower(meta.SHA256)) &&
+		fp.Ino != 0 && meta.Size == fp.Size && meta.Dev == fp.Dev && meta.Inode == fp.Ino && meta.MtimeNS == fp.MtimeNS {
+		return &stagedUpdateJob{
+			JobID:      jobName,
+			Bundle:     bundleName,
+			Version:    meta.Version,
+			SHA256:     strings.ToLower(meta.SHA256),
+			Size:       bundleInfo.Size(),
+			UploadedAt: document.RequestedAt,
+			Status:     "staged",
+		}
+	}
+
+	var hash string
+	if allowSidecarCache {
+		hash, err = hashUpdateArchiveCoalesced(bundlePath, fp, policy.Now())
+	} else {
+		hash, err = hashUpdateArchive(bundlePath)
+	}
 	if err != nil {
 		return nil
 	}
 	projection := &stagedUpdateJob{
-		JobID:  jobName,
-		Bundle: bundleName,
-		SHA256: hash,
-		Size:   bundleInfo.Size(),
-		Status: "staged",
+		JobID:      jobName,
+		Bundle:     bundleName,
+		SHA256:     hash,
+		Size:       bundleInfo.Size(),
+		UploadedAt: document.RequestedAt,
+		Status:     "staged",
 	}
-	projection.UploadedAt = document.RequestedAt
-	if meta, metaErr := readUpdateJobMeta(jobPath + ".meta.json"); metaErr == nil {
+	if metaErr == nil {
 		projection.Version = meta.Version
 		if meta.SHA256 != "" && meta.SHA256 != hash {
 			// A mismatching sidecar is reported, not trusted for the hash.
 			projection.Status = "metadata-mismatch"
+		} else if allowSidecarCache && meta.SHA256 == hash && fp.Ino != 0 {
+			meta.Size = fp.Size
+			meta.Dev = fp.Dev
+			meta.Inode = fp.Ino
+			meta.MtimeNS = fp.MtimeNS
+			meta.CachedAt = policy.Now().UTC().Format(time.RFC3339)
+			_ = overwriteBoundedFileAtomic(policy.StagedDir, metaPath, meta, 0o600)
 		}
 	}
 	return projection
 }
 
-// listStagedUpdateJobs lists queued jobs without following symlinks and without
-// trusting the metadata hash over the actual bundle bytes.
+// listStagedUpdateJobs lists queued jobs without following symlinks, using the
+// fingerprint-bound metadata sidecar cache (dev, ino, size, mtime) and
+// singleflight/cooldown coalescing so status GETs do not re-hash large bundles.
 func listStagedUpdateJobs(policy updateUploadPolicy) ([]stagedUpdateJob, error) {
 	entries, err := os.ReadDir(policy.StagedDir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -203,7 +291,7 @@ func listStagedUpdateJobs(policy updateUploadPolicy) ([]stagedUpdateJob, error) 
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), updateJobSuffix) {
 			continue
 		}
-		if job := inspectStagedUpdateJob(policy, entry.Name()); job != nil {
+		if job := inspectStagedUpdateJobWithMode(policy, entry.Name(), true); job != nil {
 			jobs = append(jobs, *job)
 		}
 	}
@@ -320,6 +408,14 @@ func readUpdateJobMeta(path string) (updateJobMeta, error) {
 }
 
 func writeBoundedFileAtomic(directory, destination string, document any, mode os.FileMode) error {
+	return writeBoundedFileAtomicWithMode(directory, destination, document, mode, false)
+}
+
+func overwriteBoundedFileAtomic(directory, destination string, document any, mode os.FileMode) error {
+	return writeBoundedFileAtomicWithMode(directory, destination, document, mode, true)
+}
+
+func writeBoundedFileAtomicWithMode(directory, destination string, document any, mode os.FileMode, allowOverwrite bool) error {
 	encoded, err := json.Marshal(document)
 	if err != nil {
 		return err
@@ -352,9 +448,11 @@ func writeBoundedFileAtomic(directory, destination string, document any, mode os
 		cleanup()
 		return err
 	}
-	if _, err := os.Lstat(destination); err == nil {
-		cleanup()
-		return errors.New("destination exists")
+	if info, err := os.Lstat(destination); err == nil {
+		if !allowOverwrite || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+			cleanup()
+			return errors.New("destination exists")
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		cleanup()
 		return err
@@ -427,7 +525,45 @@ func moveIntoPlace(source, destination string) error {
 	return syncUpdateDirectory(filepath.Dir(destination))
 }
 
+func hashUpdateArchiveCoalesced(bundlePath string, fp bundleFileFingerprint, now time.Time) (string, error) {
+	nowUTC := now.UTC()
+	updateBundleHashMu.Lock()
+	if recent, ok := updateBundleHashRecent[bundlePath]; ok && recent.fp == fp && nowUTC.Sub(recent.at) >= 0 && nowUTC.Sub(recent.at) < updateBundleHashCooldown {
+		updateBundleHashMu.Unlock()
+		return recent.hash, nil
+	}
+	if call, ok := updateBundleHashInflight[bundlePath]; ok {
+		updateBundleHashMu.Unlock()
+		<-call.done
+		return call.hash, call.err
+	}
+	call := &updateBundleHashCall{done: make(chan struct{})}
+	updateBundleHashInflight[bundlePath] = call
+	updateBundleHashMu.Unlock()
+
+	hash, err := hashUpdateArchive(bundlePath)
+
+	updateBundleHashMu.Lock()
+	delete(updateBundleHashInflight, bundlePath)
+	if err == nil {
+		if len(updateBundleHashRecent) >= 64 {
+			clear(updateBundleHashRecent)
+		}
+		updateBundleHashRecent[bundlePath] = updateBundleHashEntry{
+			fp:   fp,
+			hash: hash,
+			at:   nowUTC,
+		}
+	}
+	call.hash = hash
+	call.err = err
+	close(call.done)
+	updateBundleHashMu.Unlock()
+	return hash, err
+}
+
 func hashUpdateArchive(path string) (string, error) {
+	updateArchiveHashCalls.Add(1)
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err

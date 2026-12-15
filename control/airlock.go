@@ -70,10 +70,14 @@ var (
 	magicShebang = []byte("#!")
 )
 
-// Dangerous Script Pattern regexes for polyglot detection
+// Dangerous Script Pattern regexes for polyglot detection.
+// PHP and ASP/JSP tags require an explicit tag marker (`<?php`, `<?=...?>`, or
+// `<%...%>` with printable script text) instead of bare 2-byte `<?`/`<%`, which
+// appear ~15 times per MiB inside legitimate compressed PDF/image/ZIP streams as
+// well as standard `<?xpacket` XMP metadata.
 var dangerousPolyglotPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)<\?(?:php|=)?`),
-	regexp.MustCompile(`(?i)<%`),
+	regexp.MustCompile(`(?i)<\?(?:php\b|=[\x20-\x7e\t\r\n]{1,512}(?:\?>|\(|;|$))`),
+	regexp.MustCompile(`<%[=@!]?[\x20-\x7e\t\r\n]{1,512}%>`),
 	regexp.MustCompile(`(?i)<script\b`),
 	regexp.MustCompile(`(?i)\b(?:eval|exec|passthru|system|shell_exec|popen|proc_open)\s*\(`),
 	regexp.MustCompile(`(?i)\bbase64_decode\s*\(`),
@@ -138,7 +142,7 @@ var scriptCapableExtensions = map[string]struct{}{
 const (
 	airlockInspectHeaderBytes = 1024
 	airlockScanChunkBytes     = 64 << 10
-	airlockScanOverlapBytes   = 64 << 10
+	airlockScanOverlapBytes   = 4 << 10
 	airlockScanBudgetBytes    = 64 << 20
 )
 
@@ -172,44 +176,185 @@ func (s *airlockContentSignals) complete() bool {
 }
 
 func (s *airlockContentSignals) consume(window []byte) {
+	s.consumeWithScratch(window, nil)
+}
+
+func (s *airlockContentSignals) consumeWithScratch(window []byte, lowerScratch []byte) []byte {
 	if len(window) == 0 {
-		return
+		return lowerScratch
 	}
-	if !s.htmlActiveContent && htmlActiveContentPattern.Match(window) {
-		s.htmlActiveContent = true
+	lower := asciiLowerTo(lowerScratch, window)
+	hasLT := bytes.IndexByte(window, '<') >= 0
+	hasEq := bytes.IndexByte(window, '=') >= 0
+	hasColon := bytes.IndexByte(window, ':') >= 0
+	hasParen := bytes.IndexByte(window, '(') >= 0
+
+	if !s.htmlActiveContent {
+		if (hasLT && (bytes.Contains(lower, []byte("cript")) || bytes.Contains(lower, []byte("iframe")) ||
+			bytes.Contains(lower, []byte("object")) || bytes.Contains(lower, []byte("embed")) ||
+			bytes.Contains(lower, []byte("svg")) || bytes.Contains(lower, []byte("\u017fvg")) ||
+			bytes.Contains(lower, []byte("math")))) ||
+			(hasEq && hasWordOnEqualsCandidate(lower)) ||
+			(hasColon && ((bytes.Contains(lower, []byte("java")) && bytes.Contains(lower, []byte("cript"))) ||
+				bytes.Contains(lower, []byte("data")))) {
+			if htmlActiveContentPattern.Match(window) {
+				s.htmlActiveContent = true
+			}
+		}
 	}
-	if !s.malwareMarker && airlockMalwareMarkerPattern.Match(window) {
-		s.malwareMarker = true
+	if !s.malwareMarker {
+		if bytes.Contains(lower, []byte("eicar-standard-antivirus-test-file")) ||
+			(hasParen && bytes.Contains(window, []byte("$_"))) {
+			if airlockMalwareMarkerPattern.Match(window) {
+				s.malwareMarker = true
+			}
+		}
 	}
-	if !s.svgXXE && svgXXEEntity.Match(window) {
-		s.svgXXE = true
+	if !s.svgXXE && hasLT && bytes.Contains(lower, []byte("<!")) {
+		if svgXXEEntity.Match(window) {
+			s.svgXXE = true
+		}
 	}
-	if !s.svgActiveContent && (svgActiveElementPattern.Match(window) || svgDataURIPattern.Match(window) ||
-		svgForeignObjectPattern.Match(window) || svgDangerousAttrs.Match(window) || svgJavascriptURI.Match(window)) {
-		s.svgActiveContent = true
+	if !s.svgActiveContent {
+		if (hasLT && (bytes.Contains(lower, []byte("animate")) || bytes.Contains(lower, []byte("set")) ||
+			bytes.Contains(window, []byte("\u017fet")) || bytes.Contains(lower, []byte("discard")))) ||
+			(hasEq && (bytes.Contains(lower, []byte("attributename")) || bytes.Contains(lower, []byte("begin")))) {
+			if svgActiveElementPattern.Match(window) {
+				s.svgActiveContent = true
+			}
+		}
+		if !s.svgActiveContent && hasColon && hasEq && bytes.Contains(lower, []byte("data")) &&
+			(bytes.Contains(lower, []byte("href")) || bytes.Contains(lower, []byte("src")) || bytes.Contains(window, []byte("\u017frc"))) {
+			if svgDataURIPattern.Match(window) {
+				s.svgActiveContent = true
+			}
+		}
+		if !s.svgActiveContent && hasLT && bytes.Contains(lower, []byte("foreignobject")) {
+			if svgForeignObjectPattern.Match(window) {
+				s.svgActiveContent = true
+			}
+		}
+		if !s.svgActiveContent && hasEq && hasWordOnEqualsCandidate(lower) {
+			if svgDangerousAttrs.Match(window) {
+				s.svgActiveContent = true
+			}
+		}
+		if !s.svgActiveContent && hasColon && hasEq &&
+			(bytes.Contains(lower, []byte("href")) || bytes.Contains(lower, []byte("src")) || bytes.Contains(window, []byte("\u017frc"))) &&
+			(bytes.Contains(lower, []byte("cript")) || bytes.Contains(lower, []byte("data:text/html"))) {
+			if svgJavascriptURI.Match(window) {
+				s.svgActiveContent = true
+			}
+		}
 	}
-	if !s.svgDataURI && (svgDataURIMarkerPattern.Match(window) ||
-		(svgNamespacePattern.Match(window) && svgActiveElementPattern.Match(window))) {
-		s.svgDataURI = true
+	if !s.svgDataURI {
+		if hasColon && bytes.Contains(lower, []byte("data:image/svg+xml")) {
+			if svgDataURIMarkerPattern.Match(window) {
+				s.svgDataURI = true
+			}
+		}
+		if !s.svgDataURI &&
+			(bytes.Contains(lower, []byte("xmlns")) || (hasLT && (bytes.Contains(lower, []byte("<svg")) || bytes.Contains(window, []byte("<\u017fvg"))))) &&
+			(bytes.Contains(lower, []byte("animate")) || bytes.Contains(lower, []byte("set")) ||
+				bytes.Contains(window, []byte("\u017fet")) || bytes.Contains(lower, []byte("discard")) ||
+				bytes.Contains(lower, []byte("attributename")) || bytes.Contains(lower, []byte("begin"))) {
+			if svgNamespacePattern.Match(window) && svgActiveElementPattern.Match(window) {
+				s.svgDataURI = true
+			}
+		}
 	}
 	if s.polyglotIndex < 0 {
 		for index, re := range dangerousPolyglotPatterns {
+			switch index {
+			case 0:
+				if !hasLT || (!bytes.Contains(lower, []byte("<?php")) && !bytes.Contains(lower, []byte("<?="))) {
+					continue
+				}
+			case 1:
+				if !hasLT || !bytes.Contains(lower, []byte("<%")) || !bytes.Contains(lower, []byte("%>")) {
+					continue
+				}
+			case 2:
+				if !hasLT || !bytes.Contains(lower, []byte("cript")) {
+					continue
+				}
+			case 3:
+				if !hasParen || (!bytes.Contains(lower, []byte("eval")) && !bytes.Contains(lower, []byte("exec")) &&
+					!bytes.Contains(lower, []byte("passthru")) && !bytes.Contains(lower, []byte("pa\u017f")) &&
+					!bytes.Contains(lower, []byte("system")) && !bytes.Contains(lower, []byte("\u017fy\u017f")) &&
+					!bytes.Contains(lower, []byte("popen")) && !bytes.Contains(lower, []byte("proc_open"))) {
+					continue
+				}
+			case 4:
+				if !hasParen || !bytes.Contains(lower, []byte("e64_decode")) {
+					continue
+				}
+			case 5:
+				if !bytes.Contains(lower, []byte("/bin/")) {
+					continue
+				}
+			}
 			if re.Match(window) {
 				s.polyglotIndex = index
 				break
 			}
 		}
 	}
+	return lower
+}
+
+func asciiLowerTo(dst, src []byte) []byte {
+	if cap(dst) < len(src) {
+		dst = make([]byte, len(src))
+	} else {
+		dst = dst[:len(src)]
+	}
+	for i, b := range src {
+		if b >= 'A' && b <= 'Z' {
+			dst[i] = b + ('a' - 'A')
+		} else {
+			dst[i] = b
+		}
+	}
+	return dst
+}
+
+// hasWordOnEqualsCandidate returns true when lower might contain `\bon[a-z]+\s*=`.
+func hasWordOnEqualsCandidate(lower []byte) bool {
+	offset := 0
+	for {
+		rel := bytes.IndexByte(lower[offset:], '=')
+		if rel < 0 {
+			return false
+		}
+		eqIdx := offset + rel
+		j := eqIdx - 1
+		for j >= 0 && (lower[j] == ' ' || lower[j] == '\t' || lower[j] == '\r' || lower[j] == '\n' || lower[j] == '\f' || lower[j] == '\v') {
+			j--
+		}
+		letters := 0
+		for j >= 0 && lower[j] >= 'a' && lower[j] <= 'z' {
+			j--
+			letters++
+		}
+		if letters >= 3 && lower[j+1] == 'o' && lower[j+2] == 'n' {
+			if j < 0 || !(lower[j] >= '0' && lower[j] <= '9' || lower[j] == '_') {
+				return true
+			}
+		}
+		offset = eqIdx + 1
+	}
 }
 
 // scanAirlockBytes applies the streaming scan to an in-memory object.
 func scanAirlockBytes(data []byte, signals *airlockContentSignals) {
+	var lowerScratch []byte
 	for offset := 0; offset < len(data); offset += airlockScanChunkBytes {
 		end := offset + airlockScanChunkBytes + airlockScanOverlapBytes
 		if end > len(data) {
 			end = len(data)
 		}
-		signals.consume(data[offset:end])
+		lowerScratch = signals.consumeWithScratch(data[offset:end], lowerScratch)
 		if signals.complete() {
 			return
 		}
@@ -223,6 +368,7 @@ func scanAirlockReader(source io.Reader, signals *airlockContentSignals) error {
 	chunk := make([]byte, airlockScanChunkBytes)
 	carry := make([]byte, 0, airlockScanOverlapBytes)
 	window := make([]byte, 0, airlockScanChunkBytes+airlockScanOverlapBytes)
+	var lowerScratch []byte
 	for {
 		n, readErr := io.ReadFull(source, chunk)
 		if n > 0 {
@@ -230,7 +376,7 @@ func scanAirlockReader(source io.Reader, signals *airlockContentSignals) error {
 			window = append(window, carry...)
 			window = append(window, chunk[:n]...)
 			if !signals.complete() {
-				signals.consume(window)
+				lowerScratch = signals.consumeWithScratch(window, lowerScratch)
 			}
 			if len(window) > airlockScanOverlapBytes {
 				carry = append(carry[:0], window[len(window)-airlockScanOverlapBytes:]...)

@@ -155,7 +155,32 @@ func (n *L7Normalizer) normalizeRaw(req L7InspectionRequest, body []byte, snapsh
 		Candidates: make([]l7Candidate, 0, minInt(cfg.MaxDecodedValues, 128)),
 		ServerPID:  req.ServerPID, ServerProcess: safeProcessName(req.ServerProcess),
 	}
+	n.appendCandidate(cfg, &normalized, "uri.path.raw", rawPath, 0)
 	n.addCandidate(cfg, &normalized, "uri.path", rawPath)
+	if rawPath != "*" {
+		// AP2 (6.4.3): a URI path is a sequence of segments. The whole path starts
+		// with "/", which is not valid Base64, so inspect the segment sequence and
+		// the leading-slash-free form separately. The split happens before URL
+		// unescaping so an encoded %2F cannot merge two attacker segments.
+		if l7PathNeedsSegmentDecoding(rawPath) {
+			segments := strings.TrimPrefix(rawPath, "/")
+			if segments != "" {
+				n.addCandidate(cfg, &normalized, "uri.path.no_leading_slash", segments)
+				for index, segment := range strings.Split(segments, "/") {
+					if segment == "" {
+						continue
+					}
+					n.addCandidate(cfg, &normalized, fmt.Sprintf("uri.path.seg.%d", index), segment)
+				}
+			}
+		}
+		if parsedURI.Path != "" && parsedURI.Path != rawPath {
+			n.addCandidate(cfg, &normalized, "uri.path.decoded", parsedURI.Path)
+		}
+		if strings.ContainsAny(rawPath, "%\\") || strings.Contains(rawPath, "..") {
+			n.appendCandidate(cfg, &normalized, "uri.path.raw", rawPath, 0)
+		}
+	}
 	if normalized.RatePath != rawPath {
 		n.addCandidate(cfg, &normalized, "uri.path.canonical", normalized.RatePath)
 	}
@@ -179,6 +204,35 @@ func (n *L7Normalizer) normalizeRaw(req L7InspectionRequest, body []byte, snapsh
 		return l7NormalizedRequest{}, fmt.Errorf("%w: inspection candidate budget exhausted", ErrL7ResourceLimit)
 	}
 	return normalized, nil
+}
+
+// l7PathNeedsSegmentDecoding avoids multiplying the candidate set for ordinary
+// paths such as /index.php. Segment decoding is needed only when a segment is
+// URL-escaped, contains a traversal/UNC marker, or is a valid Base64 candidate.
+func l7PathNeedsSegmentDecoding(rawPath string) bool {
+	if strings.ContainsAny(rawPath, "%\\") || strings.Contains(rawPath, "..") {
+		return true
+	}
+	trimmed := strings.TrimPrefix(rawPath, "/")
+	// A Base64Flat URLPath can contain "/" itself (and "+" as well). Splitting it
+	// at "/" destroys the encoding, so check the whole no-leading-slash form as
+	// one candidate before falling back to per-segment checks.
+	if len(trimmed) >= 8 {
+		if _, ok := decodeTextBase64(trimmed, 4096); ok {
+			return true
+		}
+	}
+	for _, segment := range strings.Split(trimmed, "/") {
+		if segment == "" || len(segment) < 8 {
+			continue
+		}
+		if decoded, err := url.PathUnescape(segment); err == nil {
+			if _, ok := decodeTextBase64(decoded, 4096); ok {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func newL7RequestID() (string, error) {

@@ -54,6 +54,15 @@ type APIServer struct {
 	// block/allowlist deletions (F-22).
 	undoMu      sync.Mutex
 	undoEntries map[string]undoEntry
+	// Temporary allowlist entries are explicit, TTL-bounded measurement support.
+	// They may be removed in the enforcing phase (unlike ordinary management
+	// allowlist entries) but only when this server recorded the exact temporary
+	// target and only until its TTL expires. This keeps a benchmark cleanup from
+	// weakening the management-allowlist removal guard.
+	temporaryAllowlistOpMu sync.Mutex
+	temporaryAllowlistMu   sync.Mutex
+	temporaryAllowlist     map[string]temporaryAllowlistEntry
+	temporaryAllowlistGen  uint64
 	// evidenceVerifyMu bounds observer-triggered full ledger walks: only one runs
 	// at a time and a completed result is reused for a short cooldown (FIND-017).
 	evidenceVerifyMu     sync.Mutex
@@ -226,7 +235,7 @@ func NewAPIServer(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	// the Critical-Unlock step-up in-handler on top of the standard auth gate;
 	// the control plane stages only and never writes below /opt.
 	mux.HandleFunc("POST /api/v1/updates/upload", s.auth(s.updatesUpload))
-	mux.HandleFunc("GET /api/v1/updates/status", s.auth(s.updatesStatus))
+	mux.HandleFunc("GET /api/v1/updates/status", s.auth(s.requireRole(RoleOperator, s.updatesStatus)))
 	mux.HandleFunc("POST /api/v1/updates/reject", s.auth(s.updatesReject))
 	// AP 6.4: A/B worker window coordination + authorized finalize/rebaseline.
 	mux.HandleFunc("POST /api/v1/updates/window/open", s.auth(s.updatesWindowOpen))
@@ -365,6 +374,8 @@ func NewAPIServer(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	mux.HandleFunc("POST /api/v1/settings/{module}/preview", s.auth(s.fabricSettingsPreview))
 	mux.HandleFunc("PUT /api/v1/settings/{module}", s.auth(s.fabricSettingsUpdate))
 	mux.HandleFunc("POST /api/v1/allowlist", s.auth(s.addAllowlist))
+	mux.HandleFunc("POST /api/v1/allowlist/temporary", s.auth(s.addTemporaryAllowlist))
+	mux.HandleFunc("POST /api/v1/allowlist/temporary/remove", s.auth(s.removeTemporaryAllowlist))
 	mux.HandleFunc("POST /api/v1/allowlist/remove", s.auth(s.removeAllowlist))
 	mux.HandleFunc("POST /api/v1/allowlist/undo", s.auth(s.undoAllowlist))
 	mux.HandleFunc("POST /api/v1/blocks", s.auth(s.addBlock))
@@ -433,6 +444,7 @@ func NewAPIServer(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	s.ensureLimiters()
 	s.denialSeen = make(map[string]time.Time)
 	s.undoEntries = make(map[string]undoEntry)
+	s.reconcileTemporaryAllowlistStartup()
 	return s
 }
 
@@ -528,6 +540,7 @@ func (s *APIServer) RunWithReady(ready chan<- struct{}) error {
 	if err := validateTLSMaterial(s.cfg.Dashboard.TLSCertFile, s.cfg.Dashboard.TLSKeyFile); err != nil {
 		return err
 	}
+	s.reconcileTemporaryAllowlistStartup()
 	listener, err := net.Listen("tcp", s.http.Addr)
 	if err != nil {
 		return err
@@ -548,6 +561,7 @@ func (s *APIServer) RunWithReady(ready chan<- struct{}) error {
 }
 
 func (s *APIServer) Shutdown(ctx context.Context) error {
+	s.stopTemporaryAllowlistTimers()
 	s.setKineticRuntimeEnabled(false)
 	s.stopHardeningPosture()
 	s.stopPackageIntegrity()

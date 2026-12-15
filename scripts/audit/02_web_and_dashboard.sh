@@ -275,12 +275,14 @@ installer=(root/'scripts'/'oneclick-installer-header.sh').read_text(encoding='ut
 tmpfiles=(root/'packaging'/'tmpfiles'/'vgt-gedefense.conf').read_text(encoding='utf-8')
 core_unit=(root/'packaging'/'systemd'/'gedefense-core.service').read_text(encoding='utf-8')
 for anchor in (
-    'install -d -o gedefense -g gedefense -m 0710 "$STATE"',
-    "'gedefense:gedefense:710'",
+    'install -d -o root -g gedefense -m 1770 "$STATE"',
+    "'root:gedefense:1770'",
     'install -d -o root -g gedefense -m 0700 "$QUARANTINE_DIR" "$QUARANTINE_OBJECT_DIR"',
 ):
     if anchor not in installer:
         raise SystemExit('quarantine DAC bootstrap invariant missing: '+anchor)
+if 'gedefense:gedefense:710' in installer or 'install -d -o gedefense -g gedefense -m 0710 "$STATE"' in installer:
+    raise SystemExit('installer must not provision or accept non-sticky 0710 state directory')
 if 'd /var/lib/vgt/gedefense 1770 root gedefense -' not in tmpfiles:
     raise SystemExit('tmpfiles root-owned sticky state boundary invariant missing')
 if 'User=root' not in core_unit or 'Group=gedefense' not in core_unit:

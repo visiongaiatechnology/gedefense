@@ -82,6 +82,7 @@ emergency_stop.sh
 /audit_matrix.json
 /SOURCE-MANIFEST.sha256
 /docs/release/
+/docs/V6.4.1-ROLLOUT.md
 /ERWEITERUNGSPLAN_*.md
 /OPENAI_*.md
 /GEDEFENSE_4*.md

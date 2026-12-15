@@ -417,27 +417,36 @@ fn read_effective_uid(pid: i32) -> Option<u32> {
     None
 }
 
-/// Last `.service` component of the unified cgroup path, if any.
-fn read_cgroup_unit(pid: i32) -> String {
-    let Some(text) = read_bounded(format!("/proc/{pid}/cgroup")) else {
-        return String::new();
+/// Extracts `<unit>.service` strictly from `/system.slice/<unit>.service`
+/// (with optional `.scope` children), rejecting user slices and arbitrary suffixes.
+pub(crate) fn system_slice_service_unit(path: &str) -> Option<&str> {
+    let rest = (path.len() <= 1024 && !path.bytes().any(|b| b == 0 || b.is_ascii_control()))
+        .then(|| path.strip_prefix("/system.slice/"))??;
+    let valid = |s: &str| {
+        !s.is_empty() && s.len() <= 128 && !s.starts_with('.') && !s.contains("..")
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'@'))
     };
-    for line in text.lines() {
-        let Some(path) = line.splitn(3, ':').nth(2) else {
-            continue;
-        };
-        // A nested scope (`/unit.service/init.scope`) still exposes the parent
-        // service; find the first `.service` segment from the right.
-        for unit in path.rsplit('/') {
-            if unit.len() <= 128
-                && unit.ends_with(".service")
-                && !unit.bytes().any(|byte| byte.is_ascii_whitespace())
-            {
-                return unit.to_owned();
-            }
-        }
-    }
-    String::new()
+    let mut segs = rest.split('/');
+    let unit = segs.next().filter(|u| valid(u) && u.ends_with(".service") && u.len() > 8)?;
+    (!segs.any(|s| !valid(s) || !s.ends_with(".scope"))).then_some(unit)
+}
+
+/// Extracts the `/system.slice/<unit>.service` unit from `/proc/<pid>/cgroup` v2 text.
+pub(crate) fn cgroup_unit_from_proc_cgroup(text: &str) -> String {
+    text.lines()
+        .find_map(|line| {
+            let mut p = line.splitn(3, ':');
+            matches!((p.next(), p.next()), (Some("0"), Some("")))
+                .then(|| p.next().and_then(system_slice_service_unit))
+                .flatten()
+        })
+        .unwrap_or("")
+        .to_owned()
+}
+
+fn read_cgroup_unit(pid: i32) -> String {
+    read_bounded(format!("/proc/{pid}/cgroup"))
+        .map_or_else(String::new, |t| cgroup_unit_from_proc_cgroup(&t))
 }
 
 fn read_cmdline(pid: i32) -> Vec<String> {

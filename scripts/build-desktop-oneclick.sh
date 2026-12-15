@@ -27,21 +27,36 @@ print(raw.hex())
 PY
 )
 
-for cmd in python3 tar gzip sha256sum bash; do
+for cmd in python3 tar gzip sha256sum bash git; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "missing packaging tool: $cmd" >&2; exit 1; }
 done
+
+if [[ -n $(git -C "$ROOT" status --porcelain --untracked-files=all) ]]; then
+    echo "working tree has uncommitted or untracked changes; desktop release requires a clean committed tree (fail closed)" >&2
+    exit 1
+fi
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/gedefense-desktop-oneclick.XXXXXX")
 cleanup() { rm -rf -- "$WORK"; }
 trap cleanup EXIT
 
+HEAD_TREE="$WORK/head"
+mkdir -p "$HEAD_TREE"
+git -C "$ROOT" archive --format=tar HEAD | tar -xf - -C "$HEAD_TREE"
+
 PAYLOAD_ROOT="$WORK/payload"
 mkdir -p "$PAYLOAD_ROOT/desktop"
-cp -a "$ROOT/desktop/tray" "$PAYLOAD_ROOT/desktop/tray"
+cp -a "$HEAD_TREE/desktop/tray" "$PAYLOAD_ROOT/desktop/tray"
 rm -rf "$PAYLOAD_ROOT/desktop/tray/build" "$PAYLOAD_ROOT/desktop/tray/target"
-cp "$ROOT/README.md" "$PAYLOAD_ROOT/README.md"
-cp "$ROOT/LICENSE" "$PAYLOAD_ROOT/LICENSE"
-cp "$ROOT/THIRD-PARTY-LICENSES.md" "$PAYLOAD_ROOT/THIRD-PARTY-LICENSES.md"
+cp "$HEAD_TREE/README.md" "$PAYLOAD_ROOT/README.md"
+cp "$HEAD_TREE/LICENSE" "$PAYLOAD_ROOT/LICENSE"
+cp "$HEAD_TREE/THIRD-PARTY-LICENSES.md" "$PAYLOAD_ROOT/THIRD-PARTY-LICENSES.md"
+python3 - "$ROOT" "$PAYLOAD_ROOT" <<'PY'
+import pathlib, sys
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "scripts"))
+import vgt_release_security as security
+security.scan_tree_markers(sys.argv[2])
+PY
 
 PAYLOAD="$WORK/payload.tar.gz"
 tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \

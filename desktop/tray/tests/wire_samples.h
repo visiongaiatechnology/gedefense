@@ -22,7 +22,7 @@ inline constexpr auto kFullReply = R"({
   "status_reason": "Alle Schutzschichten aktiv",
   "generated_at": "2026-10-16T14:57:03Z",
   "product_version": "5.1.0-beta.2",
-  "node_name": "visiongaia.de",
+  "node_name": "prod-node.example.com",
   "release_phase": "enforce",
   "enforcement": "enforce",
   "kernel_policy": "verified-enforce",
@@ -37,7 +37,7 @@ inline constexpr auto kFullReply = R"({
 
 inline constexpr auto kCompactReply
     = R"({"v":1,"status":"secure","status_reason":"Alle Schutzschichten aktiv","product_version":"5.1.0-beta.2",)"
-      R"("node_name":"visiongaia.de","ebpf_active":true,"blocked_active":288,"active_alert":null})";
+      R"("node_name":"prod-node.example.com","ebpf_active":true,"blocked_active":288,"active_alert":null})";
 
 inline constexpr auto kStateSecure = R"({"v":1,"status":"secure"})";
 inline constexpr auto kStateWarning = R"({"v":1,"status":"warning"})";

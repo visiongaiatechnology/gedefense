@@ -7,13 +7,26 @@ impl ExecInodeCore {
 }
 
 impl ExecInodeCore {
+    /// Returns the default `EXEC_INODE_ALLOW_*` flags for a built-in path, if any.
+    #[cfg(test)]
+    pub(crate) fn default_trust_flags_for_path(path: &str) -> Option<u32> {
+        if AUTH_EXEC_PATHS.contains(&path) {
+            Some(EXEC_INODE_ALLOW_CRED_READ | EXEC_INODE_ALLOW_RANSOM_FULL)
+        } else if SYSTEM_RANSOM_PATHS.contains(&path) {
+            Some(EXEC_INODE_ALLOW_RANSOM_FULL)
+        } else if MAINTENANCE_RENAME_PATHS.contains(&path)
+            || SYSTEM_SERVICE_RENAME_PATHS.contains(&path)
+            || POOL_SERVICE_PATHS.contains(&path)
+        {
+            Some(EXEC_INODE_ALLOW_RANSOM_POOL_META)
+        } else {
+            None
+        }
+    }
+
     /// Resolves the default trusted path contract into `(s_dev, i_ino)` identity
     /// keys. Missing paths are skipped and counted; nothing is guessed.
     pub(super) fn populate_default_trust(&mut self) {
-        for path in AUTH_EXEC_PATHS {
-            let flags = EXEC_INODE_ALLOW_CRED_READ | EXEC_INODE_ALLOW_RANSOM_FULL;
-            self.insert_default_path(path, flags);
-        }
         // V6.3.0 AP-1 fix: `/opt/vgt/gedefense/current` is an upgrade symlink, so
         // `openat2(RESOLVE_NO_SYMLINKS)` intentionally rejects it. Derive the
         // concrete release root from the kernel-resolved `/proc/self/exe` target
@@ -26,19 +39,25 @@ impl ExecInodeCore {
                 self.insert_default_path(s, flags);
             }
         }
-        for path in SYSTEM_RANSOM_PATHS {
-            self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_FULL);
-        }
-        // v6.3.2 AP 1: standard maintenance programs are rename/unlink-storm
-        // exempt only; a real entropy burst stays visible for them.
-        for path in MAINTENANCE_RENAME_PATHS {
-            self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_POOL_META);
-        }
-        for path in SYSTEM_SERVICE_RENAME_PATHS {
-            self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_POOL_META);
-        }
-        for path in POOL_SERVICE_PATHS {
-            self.insert_default_path(path, EXEC_INODE_ALLOW_RANSOM_POOL_META);
+        // v6.3.2 AP 1 / FIND-002: only AUTH_EXEC_PATHS and narrow non-scriptable
+        // SYSTEM_RANSOM_PATHS receive ALLOW_RANSOM_FULL; maintenance, systemd
+        // infrastructure, and pool services keep entropy detection live.
+        for (paths, flags) in [
+            (
+                AUTH_EXEC_PATHS,
+                EXEC_INODE_ALLOW_CRED_READ | EXEC_INODE_ALLOW_RANSOM_FULL,
+            ),
+            (SYSTEM_RANSOM_PATHS, EXEC_INODE_ALLOW_RANSOM_FULL),
+            (MAINTENANCE_RENAME_PATHS, EXEC_INODE_ALLOW_RANSOM_POOL_META),
+            (
+                SYSTEM_SERVICE_RENAME_PATHS,
+                EXEC_INODE_ALLOW_RANSOM_POOL_META,
+            ),
+            (POOL_SERVICE_PATHS, EXEC_INODE_ALLOW_RANSOM_POOL_META),
+        ] {
+            for path in paths {
+                self.insert_default_path(path, flags);
+            }
         }
     }
 

@@ -306,7 +306,7 @@ func (s *APIServer) addAllowlist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.state.Snapshot()
-	if snap.CoreConnected {
+	if snap.CoreConnected && s.core != nil {
 		if err := s.core.AllowAdd(normalized); err != nil {
 			s.state.SetAllowlistReady(false)
 			apiError(w, http.StatusServiceUnavailable, "kernel allowlist update failed", err)
@@ -315,7 +315,7 @@ func (s *APIServer) addAllowlist(w http.ResponseWriter, r *http.Request) {
 	}
 	updated, _, err := s.settings.AddAllowlist(normalized)
 	if err != nil {
-		if snap.CoreConnected {
+		if snap.CoreConnected && s.core != nil {
 			if rollbackErr := s.core.AllowDelete(normalized); rollbackErr != nil {
 				s.state.SetAllowlistReady(false)
 				apiError(w, http.StatusServiceUnavailable, "allowlist transaction reconciliation failed", errors.Join(err, rollbackErr))
@@ -325,6 +325,7 @@ func (s *APIServer) addAllowlist(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "allowlist update rejected", err)
 		return
 	}
+	s.invalidateTemporaryAllowlistTarget(normalized)
 	s.state.SetSettings(updated)
 	s.state.SetAllowlistReady(snap.CoreConnected)
 	if s.kinetic != nil {
@@ -371,7 +372,7 @@ func (s *APIServer) removeAllowlist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.state.Snapshot()
-	if snap.CoreConnected {
+	if snap.CoreConnected && s.core != nil {
 		if err := s.core.AllowDelete(normalized); err != nil {
 			apiError(w, http.StatusServiceUnavailable, "kernel allowlist removal failed", err)
 			return
@@ -379,7 +380,7 @@ func (s *APIServer) removeAllowlist(w http.ResponseWriter, r *http.Request) {
 	}
 	updated, _, err := s.settings.RemoveAllowlist(normalized)
 	if err != nil {
-		if snap.CoreConnected {
+		if snap.CoreConnected && s.core != nil {
 			if rollbackErr := s.core.AllowAdd(normalized); rollbackErr != nil {
 				s.state.SetAllowlistReady(false)
 				apiError(w, http.StatusServiceUnavailable, "allowlist transaction reconciliation failed", errors.Join(err, rollbackErr))
@@ -393,6 +394,7 @@ func (s *APIServer) removeAllowlist(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "allowlist update rejected", err)
 		return
 	}
+	s.invalidateTemporaryAllowlistTarget(normalized)
 	s.state.SetSettings(updated)
 	s.state.SetAllowlistReady(snap.CoreConnected)
 	if s.kinetic != nil {
@@ -439,7 +441,7 @@ func (s *APIServer) undoAllowlist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	snap := s.state.Snapshot()
-	if snap.CoreConnected {
+	if snap.CoreConnected && s.core != nil {
 		if err := s.core.AllowAdd(normalized); err != nil {
 			s.state.SetAllowlistReady(false)
 			apiError(w, http.StatusServiceUnavailable, "kernel allowlist update failed", err)
@@ -448,7 +450,7 @@ func (s *APIServer) undoAllowlist(w http.ResponseWriter, r *http.Request) {
 	}
 	updated, _, err := s.settings.AddAllowlist(normalized)
 	if err != nil {
-		if snap.CoreConnected {
+		if snap.CoreConnected && s.core != nil {
 			if rollbackErr := s.core.AllowDelete(normalized); rollbackErr != nil {
 				s.state.SetAllowlistReady(false)
 				apiError(w, http.StatusServiceUnavailable, "allowlist transaction reconciliation failed", errors.Join(err, rollbackErr))
@@ -458,6 +460,7 @@ func (s *APIServer) undoAllowlist(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusConflict, "undo rejected", err)
 		return
 	}
+	s.invalidateTemporaryAllowlistTarget(normalized)
 	s.state.SetSettings(updated)
 	s.state.SetAllowlistReady(snap.CoreConnected)
 	if s.kinetic != nil {
@@ -475,6 +478,7 @@ func (s *APIServer) undoAllowlist(w http.ResponseWriter, r *http.Request) {
 // live components. It is intentionally centralized so legacy and module-scoped
 // mutation paths cannot drift into different runtime behavior.
 func (s *APIServer) applyRuntimeSettings(previous, updated RuntimeSettings, module string) error {
+	s.reconcileTemporaryAllowlistAgainstSettings(updated.ManagementAllowlist)
 	if s.state != nil {
 		s.state.SetSettings(updated)
 		s.state.SetXDREnabled(updated.XDREnabled, updated.NetworkSensorEnabled)

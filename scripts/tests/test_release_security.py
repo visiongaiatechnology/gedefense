@@ -264,6 +264,37 @@ class ReleaseIndexTests(unittest.TestCase):
             with self.assertRaises(security.ReleaseError):
                 security.verify_release_index(document, key.public, expected_version="5.0.1")
 
+    def test_dirty_index_and_closed_legacy_window_rejected(self) -> None:
+        key = security.generate_key()
+        with tempfile.TemporaryDirectory() as temporary:
+            payload = Path(temporary) / "payload.tar.gz"
+            payload.write_bytes(b"payload-bytes")
+            artifacts = [{"name": "payload.tar.gz", "sha256": security.sha256_file(payload), "size": payload.stat().st_size, "role": "installer-payload"}]
+            dirty_index = security.build_release_index(
+                version="5.0.0-beta.1",
+                channel="beta",
+                commit="b5b103f04c7f21c2468f9cce876c4dec1e6dd523",
+                tree_clean=False,
+                epoch=1785110400,
+                key=key,
+                artifacts=artifacts,
+            )
+            dirty_doc = security.sign_release_index(dirty_index, key)
+            with self.assertRaises(security.ReleaseError):
+                security.verify_release_index(dirty_doc, key.public, expected_version="5.0.0-beta.1")
+
+            clean_doc = security.sign_release_index(self._index(key, artifacts), key)
+            previous = os.environ.get(security.PQC_LEGACY_VERIFY_ENV)
+            os.environ[security.PQC_LEGACY_VERIFY_ENV] = "0"
+            try:
+                with self.assertRaises(security.ReleaseError):
+                    security.verify_release_index(clean_doc, key.public, expected_version="5.0.0-beta.1")
+            finally:
+                if previous is None:
+                    os.environ.pop(security.PQC_LEGACY_VERIFY_ENV, None)
+                else:
+                    os.environ[security.PQC_LEGACY_VERIFY_ENV] = previous
+
 
 class GateTests(unittest.TestCase):
     def test_forbidden_paths(self) -> None:
@@ -387,6 +418,38 @@ class GateTests(unittest.TestCase):
             os.symlink("good.txt", root / "link")
             with self.assertRaises(security.GateError):
                 security.scan_tree_markers(root)
+
+    def test_untracked_go_source_fails_clean_tree_and_staging(self) -> None:
+        with TempRepo() as repo:
+            repo.write("VERSION", "6.4.3\n")
+            repo.write("README.md", "ok\n")
+            repo.write("control/main.go", "package main\n")
+            repo.commit()
+            self.assertTrue(security.repository_is_clean(repo.root))
+            self.assertTrue(security.git_metadata(repo.root)["tree_clean"])
+            repo.write("control/untracked_injected.go", "package main\nfunc backdoor() {}\n")
+            self.assertFalse(security.repository_is_clean(repo.root))
+            self.assertFalse(security.git_metadata(repo.root)["tree_clean"])
+            with tempfile.TemporaryDirectory() as temporary:
+                with self.assertRaises(security.GateError):
+                    security.stage_tracked_tree(repo.root, Path(temporary) / "stage")
+
+
+class PqcRootKeysTests(unittest.TestCase):
+    def test_shipped_pqc_root_keys_registry_is_public_and_valid(self) -> None:
+        registry_path = Path(__file__).resolve().parents[2] / "release" / "pqc-root-keys.json"
+        raw = security.read_limited(registry_path)
+        doc = security.validate_pqc_root_keys_document(raw)
+        self.assertEqual(doc["schema"], "vgt-gedefense-pqc-root-keys-v1")
+        self.assertGreaterEqual(len(doc["keys"]), 1)
+        tampered = json.loads(raw.decode("utf-8"))
+        tampered["keys"][0]["key_id"] = "0" * 64
+        with self.assertRaises(security.ReleaseError):
+            security.validate_pqc_root_keys_document(json.dumps(tampered).encode("utf-8"))
+        retired = json.loads(raw.decode("utf-8"))
+        retired["keys"][0]["state"] = "retired"
+        with self.assertRaises(security.ReleaseError):
+            security.validate_pqc_root_keys_document(json.dumps(retired).encode("utf-8"))
 
 
 class PackagingTests(unittest.TestCase):

@@ -165,7 +165,10 @@ func (l *L7RateLimiter) evaluatePolicyWithBudget(snapshot *l7RuntimeSnapshot, re
 		return true, ""
 	}
 	cfg := snapshot.cfg
-	clientKey := remoteIP + "|" + strings.ToLower(host)
+	// FIND-005: never incorporate an untrusted client-supplied Host header into
+	// client rate-limit buckets. Keying by peer-attested remoteIP prevents
+	// attackers from rotating arbitrary Host headers to multiply client budgets.
+	clientKey := remoteIP
 	// Every request consumes a token from exactly one finite bucket. Static reads
 	// use a separate, higher per-IP budget instead of the historical blanket
 	// exemption; dynamic routes and dynamic-looking suffixes always use the
@@ -189,7 +192,14 @@ func (l *L7RateLimiter) evaluatePolicyWithBudget(snapshot *l7RuntimeSnapshot, re
 		}
 	}
 	if snapshot.sensitivePath(path) {
-		globalKey := strings.ToLower(host) + "|" + method + "|" + path
+		// Key sensitive-global buckets by the canonical configured allowed host
+		// when allowed_hosts is active, or strictly by route (method + path)
+		// when no Host allowlist is configured so untrusted Host headers cannot
+		// rotate global sensitive-route budgets.
+		globalKey := method + "|" + path
+		if canonicalHost, ok := snapshot.canonicalAllowedHost(host); ok {
+			globalKey = canonicalHost + "|" + method + "|" + path
+		}
 		if !l.sensitiveGlobal.Allow(globalKey, l7Rate(cfg.SensitiveGlobalRatePerMinute), float64(cfg.SensitiveGlobalRateBurst), now) {
 			return false, "sensitive-route-global"
 		}

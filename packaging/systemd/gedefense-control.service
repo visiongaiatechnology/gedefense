@@ -11,7 +11,9 @@ NotifyAccess=main
 WatchdogSec=20s
 User=gedefense
 Group=gedefense
-SupplementaryGroups=gedefense-l7 gedefense-desktop
+SupplementaryGroups=gedefense-l7 gedefense-desktop gedefense-capture
+Environment=GEDEFENSE_PQC_ROOT_KEYS=/etc/vgt/gedefense/pqc-root-keys.json
+Environment=GEDEFENSE_PQC_LEGACY_VERIFY=0
 # FIND-008 (VGT-AUDIT-20261118-GD61-R2): the control plane holds zero Linux
 # capabilities and no AF_PACKET family. Passive AF_PACKET capture and CN_PROC
 # netlink fallback run inside the isolated gedefense-capture-helper.service unit.

@@ -244,12 +244,12 @@ func TestRansomMaintenanceProjectionIsThrottledButKeepsReleasing(t *testing.T) {
 	fake := &fakeRansomCore{}
 	engine := newRansomTestEngine(fake)
 	now := time.Now().UTC()
-	first := syntheticRansomEvent(RansomReasonEntropyBurst)
+	first := syntheticRansomEvent(RansomReasonRenameStorm)
 	second := first
 	second.TsNS = first.TsNS + 1
 	engine.handleRansomEvents([]CoreRansomEvent{first, second}, now, true)
 	if len(fake.resumed) != 2 {
-		t.Fatalf("both maintenance freezes must be released: %v", fake.resumed)
+		t.Fatalf("both maintenance rename freezes must be released: %v", fake.resumed)
 	}
 	if incidents := engine.state.Snapshot().Incidents; len(incidents) != 1 {
 		t.Fatalf("a maintenance window produced %d incidents instead of one", len(incidents))
@@ -260,6 +260,32 @@ func TestRansomMaintenanceProjectionIsThrottledButKeepsReleasing(t *testing.T) {
 	engine.handleRansomEvents([]CoreRansomEvent{late}, now.Add(ransomMaintenanceNoticeCooldown+time.Minute), true)
 	if incidents := engine.state.Snapshot().Incidents; len(incidents) != 2 {
 		t.Fatalf("a new maintenance burst after the cooldown was not projected: %d incidents", len(incidents))
+	}
+}
+
+func TestRansomEntropyBurstKillsEvenInVerifiedMaintenanceChain(t *testing.T) {
+	// FIND-014: verified maintenance-chain exemption is strictly rename-storm
+	// only. An entropy burst on a verified maintenance chain must stay armed
+	// and escalate to kill-tree + incident.
+	withMaintenanceProbe(t, "verified system maintenance process 100 (apt)", true)
+	previousExe := ransomProcExeHook
+	ransomProcExeHook = func(int) (string, error) { return "", errors.New("unavailable") }
+	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	previousHook := ransomStartTicksHook
+	ransomStartTicksHook = func(int) (uint64, error) { return 9911, nil }
+	t.Cleanup(func() { ransomStartTicksHook = previousHook })
+	fake := &fakeRansomCore{killCount: 2}
+	engine := newRansomTestEngine(fake)
+	engine.handleRansomEvents([]CoreRansomEvent{syntheticRansomEvent(RansomReasonEntropyBurst)}, time.Now().UTC(), true)
+	if len(fake.killed) != 1 || fake.killed[0] != 4242 {
+		t.Fatalf("entropy burst on maintenance chain was not killed: killed=%v", fake.killed)
+	}
+	if len(fake.resumed) != 0 {
+		t.Fatalf("entropy burst on maintenance chain was wrongly resumed: resumed=%v", fake.resumed)
+	}
+	incidents := engine.state.Snapshot().Incidents
+	if len(incidents) != 1 || incidents[0].Action != "kill-tree" || !containsString(incidents[0].RuleIDs, "XDR.RANSOM_ENTROPY_BURST") {
+		t.Fatalf("expected kill-tree incident for entropy burst, got %+v", incidents)
 	}
 }
 

@@ -168,8 +168,17 @@ func (l *IncidentLogger) ReadRecent(limit int) ([]XDRIncident, error) {
 		// A quarantined log is not read. Its contents are exactly what is in doubt.
 		return nil, fmt.Errorf("incident log is quarantined: %w", l.integrityErr)
 	}
+	if err := rejectSymlink(l.path); err != nil {
+		return nil, err
+	}
+	if err := verifyHeadCheckpointWithStorage(l.headPath, l.prevHash, l.crypto); err != nil {
+		return nil, err
+	}
 	f, err := os.Open(l.path)
 	if errors.Is(err, os.ErrNotExist) {
+		if l.sequence != 0 || l.prevHash != "" {
+			return nil, errors.New("incident log is missing despite non-empty trusted state")
+		}
 		return nil, nil
 	}
 	if err != nil {
@@ -178,17 +187,20 @@ func (l *IncidentLogger) ReadRecent(limit int) ([]XDRIncident, error) {
 	defer f.Close()
 	if st, statErr := f.Stat(); statErr != nil {
 		return nil, statErr
-	} else if st.Mode().Perm()&0o077 != 0 {
+	} else if !st.Mode().IsRegular() || st.Mode().Perm()&0o077 != 0 {
 		return nil, errors.New("incident log must not be group/world accessible")
+	} else if st.Size() != l.expectedSize {
+		return nil, errors.New("incident log size changed outside the trusted logger")
 	}
 
 	ring := make([]XDRIncident, 0, limit)
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 4096), 4<<20)
 	var lineNo uint64
+	last := ""
 	for sc.Scan() {
 		lineNo++
-		record, _, decodeErr := decodeIncidentLine(l.path, sc.Bytes(), lineNo, l.crypto)
+		record, legacy, decodeErr := decodeIncidentLine(l.path, sc.Bytes(), lineNo, l.crypto)
 		if decodeErr != nil {
 			// The chain was verified when the logger was constructed, so a line that
 			// cannot be read here is a change since then. Refusing is the only honest
@@ -196,6 +208,25 @@ func (l *IncidentLogger) ReadRecent(limit int) ([]XDRIncident, error) {
 			// truncated history as the whole one.
 			return nil, fmt.Errorf("incident log line %d is malformed: %w", lineNo, decodeErr)
 		}
+		if legacy && l.crypto != nil {
+			return nil, errors.New("plaintext incident record refused on runtime path")
+		}
+		if record.Version != incidentRecordVersion {
+			return nil, fmt.Errorf("incident log line %d has unsupported version", lineNo)
+		}
+		if record.PrevHash != last {
+			return nil, fmt.Errorf("incident log chain break at line %d", lineNo)
+		}
+		savedRecordHash := record.Incident.RecordHash
+		payload, payloadErr := readIncidentPayload(&record)
+		if payloadErr != nil {
+			return nil, fmt.Errorf("incident log line %d cannot be canonicalized: %w", lineNo, payloadErr)
+		}
+		if err := verifyIncidentRecordMAC(record, l.key, last, payload); err != nil {
+			return nil, fmt.Errorf("incident log authentication failed at line %d: %w", lineNo, err)
+		}
+		record.Incident.RecordHash = savedRecordHash
+		last = record.Hash
 		if len(ring) < limit {
 			ring = append(ring, record.Incident)
 			continue
@@ -205,6 +236,9 @@ func (l *IncidentLogger) ReadRecent(limit int) ([]XDRIncident, error) {
 	}
 	if err := sc.Err(); err != nil {
 		return nil, err
+	}
+	if last != l.prevHash || lineNo != l.sequence {
+		return nil, errors.New("incident log chain does not match trusted logger state")
 	}
 	return ring, nil
 }

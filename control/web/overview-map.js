@@ -2,6 +2,7 @@
 // Overview lifecycle, source inspector and WP-style telemetry stream.
 import { getOverviewThreatMap } from './api.js';
 import { t, locale } from './i18n.js';
+import { initOverviewAttackIntel, updateOverviewAttackIntel } from './overview-attack-intel.js';
 import { normalizePayload, telemetryRows, stateFor, LIMITS } from './overview-map-data.js';
 import { OverviewMapRenderer } from './overview-map-renderer.js';
 
@@ -190,6 +191,7 @@ function status(kind) {
 export function updateOverviewThreatMap(raw) {
   payload = normalizePayload(raw);
   try { renderTopCountries(payload); } catch (_) { /* panel is optional */ }
+  try { updateOverviewAttackIntel(payload.attackTelemetry); } catch (_) { /* panel is optional */ }
   stale = false;
   rows = telemetryRows(payload);
   renderMetadata();
@@ -247,6 +249,7 @@ export function startOverviewThreatMap() {
   if (running) return;
   const container = $('overviewThreatMap');
   if (!container) return;
+  initOverviewAttackIntel();
   running = true;
   events = new AbortController();
   const options = { signal: events.signal };

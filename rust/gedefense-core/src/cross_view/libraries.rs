@@ -124,6 +124,7 @@ impl CrossViewCore {
                         } else if *complete
                             && system_library_path(&path)
                             && !libraries.contains(&hash)
+                            && !is_verified_local_ossl_provider(&path)
                         {
                             (CROSS_VIEW_DETAIL_LIB_FOREIGN, true)
                         } else {
@@ -212,7 +213,7 @@ pub(super) fn build_debian_pkgdb(deadline: Instant) -> PkgDbState {
                 complete = false;
                 break;
             }
-            libraries.insert(fnv64(line.as_bytes()));
+            insert_debian_pkgdb_library(&mut libraries, line);
         }
     }
     PkgDbState::Indexed {
@@ -332,6 +333,47 @@ pub(super) fn system_library_path(path: &str) -> bool {
         return false;
     }
     SYSTEM_LIB_ROOTS.iter().any(|root| path.starts_with(root))
+}
+
+/// Inserts a Debian/Ubuntu packaged library path along with its `usrmerge`
+/// sibling (`/lib*` <-> `/usr/lib*`) so symlinked mappings in `/proc/<pid>/maps`
+/// match `dpkg` `.list` ownership records without exempting unpackaged `.so`s.
+pub(super) fn insert_debian_pkgdb_library(libraries: &mut HashSet<u64>, line: &str) {
+    libraries.insert(fnv64(line.as_bytes()));
+    let sibling = if let Some(rest) = line.strip_prefix("/lib/") {
+        Some(format!("/usr/lib/{rest}"))
+    } else if let Some(rest) = line.strip_prefix("/lib64/") {
+        Some(format!("/usr/lib64/{rest}"))
+    } else if let Some(rest) = line.strip_prefix("/lib32/") {
+        Some(format!("/usr/lib32/{rest}"))
+    } else if let Some(rest) = line.strip_prefix("/usr/lib/") {
+        Some(format!("/lib/{rest}"))
+    } else if let Some(rest) = line.strip_prefix("/usr/lib64/") {
+        Some(format!("/lib64/{rest}"))
+    } else if let Some(rest) = line.strip_prefix("/usr/lib32/") {
+        Some(format!("/lib32/{rest}"))
+    } else {
+        None
+    };
+    if let Some(alt) = sibling {
+        if libraries.len() < CROSS_VIEW_MAX_PKGDB_ENTRIES {
+            libraries.insert(fnv64(alt.as_bytes()));
+        }
+    }
+}
+
+/// Narrow root-only check for locally built OpenSSL 3 OQS provider module
+/// (`/usr/lib/x86_64-linux-gnu/ossl-modules/oqsprovider.so`) used by OpenSSH PQC.
+pub(super) fn is_verified_local_ossl_provider(path: &str) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    const OQS_PROVIDER_PATH: &str = "/usr/lib/x86_64-linux-gnu/ossl-modules/oqsprovider.so";
+    if path != OQS_PROVIDER_PATH {
+        return false;
+    }
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    meta.is_file() && meta.uid() == 0 && (meta.mode() & 0o022) == 0
 }
 
 // ===========================================================================

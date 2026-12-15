@@ -126,3 +126,30 @@
         assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0, "cat could not read {{input}}: status={status}");
         assert_eq!(kill(&mut h2), Ok(()));
     }
+
+    #[test]
+    fn proc_stat_start_ticks_and_pid_identity_reject_reuse() {
+        let sample = "4242 (parser (v2)) S 1 4242 4242 0 -1 4194304 10 0 0 0 1 0 0 0 20 0 1 0 987654 12345 10 0";
+        assert_eq!(parse_proc_stat_start_ticks(sample), Some(987654));
+        assert_eq!(parse_proc_stat_start_ticks("broken"), None);
+
+        let self_pid = std::process::id() as libc::pid_t;
+        let actual_start = proc_start_ticks(self_pid).expect("self start ticks");
+        assert!(verify_pid_identity(self_pid, actual_start));
+        assert!(!verify_pid_identity(self_pid, actual_start.wrapping_add(1)));
+        assert!(!verify_pid_identity(-1, actual_start));
+        assert!(!verify_pid_identity(self_pid, 0));
+
+        // A handle without pidfd and with a mismatched start time must not signal anything.
+        let mut stale_handle = CellHandle {
+            pid: self_pid, pid_start_ticks: actual_start.wrapping_add(1), pidfd: -1,
+            uuid: "ab".repeat(16), generation: 1, cgroup_id: 1, cgroup_path: PathBuf::new(),
+            root_dir: PathBuf::from("/nonexistent-cell-root"), export_fd: -1, export_path: PathBuf::new(),
+            started_at: 0, expires_at: 0, gate_fd: -1, sync_fd: -1,
+        };
+        assert!(!signal_verified_pidfd(stale_handle.pid, stale_handle.pid_start_ticks, libc::SIGKILL));
+        // Still alive after mismatched kill attempt; cleanup_root ignores non-existent root.
+        assert!(verify_pid_identity(self_pid, actual_start));
+        stale_handle.pid = -1;
+        assert!(terminate_handle(&mut stale_handle));
+    }

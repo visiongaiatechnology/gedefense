@@ -1,5 +1,10 @@
+#![cfg(test)]
+
 use super::policy::symlink_skip_error;
-use super::{POOL_SERVICE_PATHS, SYSTEM_RANSOM_PATHS, SYSTEM_SERVICE_RENAME_PATHS};
+use super::{
+    ExecInodeCore, POOL_SERVICE_PATHS, SYSTEM_RANSOM_PATHS, SYSTEM_SERVICE_RENAME_PATHS,
+};
+use gedefense_common::{EXEC_INODE_ALLOW_RANSOM_FULL, EXEC_INODE_ALLOW_RANSOM_POOL_META};
 
 #[test]
 fn symlink_resolution_failure_is_an_informational_skip_only() {
@@ -109,6 +114,79 @@ fn dovecot_binaries_are_full_ransom_exempt() {
         assert!(
             !SYSTEM_RANSOM_PATHS.contains(&path),
             "unexpected generic path {path}"
+        );
+    }
+}
+
+/// FIND-002: general-purpose script interpreters, shells, archivers, and build
+/// toolchains must NEVER receive `EXEC_INODE_ALLOW_RANSOM_FULL`.
+#[test]
+fn interpreters_shells_and_toolchains_never_receive_allow_ransom_full() {
+    for path in [
+        "/usr/bin/python3",
+        "/usr/bin/python",
+        "/usr/bin/node",
+        "/usr/bin/git",
+        "/usr/bin/tar",
+        "/usr/bin/gzip",
+        "/usr/bin/zstd",
+        "/usr/bin/bzip2",
+        "/usr/bin/xz",
+        "/usr/bin/unzip",
+        "/usr/bin/rsync",
+        "/usr/bin/gcc",
+        "/usr/bin/g++",
+        "/usr/bin/clang",
+        "/usr/bin/clang++",
+        "/usr/bin/ld",
+        "/usr/bin/ld.bfd",
+        "/usr/bin/ld.gold",
+        "/usr/bin/lld",
+        "/usr/bin/make",
+        "/usr/bin/cmake",
+        "/usr/bin/ninja",
+        "/usr/bin/cargo",
+        "/usr/bin/rustc",
+        "/usr/bin/go",
+        "/usr/lib/go/bin/go",
+        "/usr/local/go/bin/go",
+        "/usr/bin/makepkg",
+        "/bin/sh",
+        "/bin/bash",
+        "/usr/bin/dash",
+        "/usr/bin/perl",
+    ] {
+        assert!(
+            !SYSTEM_RANSOM_PATHS.contains(&path),
+            "FIND-002: {path} must not be in SYSTEM_RANSOM_PATHS"
+        );
+        let flags = ExecInodeCore::default_trust_flags_for_path(path).unwrap_or(0);
+        assert_eq!(
+            flags & EXEC_INODE_ALLOW_RANSOM_FULL,
+            0,
+            "FIND-002: {path} must not receive EXEC_INODE_ALLOW_RANSOM_FULL (flags={flags})"
+        );
+    }
+    // Maintenance tools keep metadata exemption only (entropy remains live).
+    for path in ["/usr/bin/apt", "/usr/bin/apt-get", "/usr/bin/dpkg"] {
+        assert_eq!(
+            ExecInodeCore::default_trust_flags_for_path(path),
+            Some(EXEC_INODE_ALLOW_RANSOM_POOL_META),
+            "{path} must remain rename-meta only"
+        );
+    }
+    // Narrow non-scriptable package/system tools retain ALLOW_RANSOM_FULL.
+    for path in [
+        "/usr/bin/dpkg-deb",
+        "/usr/lib/apt/methods/http",
+        "/usr/bin/pacman",
+        "/usr/bin/rpm",
+        "/usr/sbin/dovecot",
+    ] {
+        assert_eq!(
+            ExecInodeCore::default_trust_flags_for_path(path),
+            Some(EXEC_INODE_ALLOW_RANSOM_FULL),
+            "{path} should retain narrow ALLOW_RANSOM_FULL"
         );
     }
 }

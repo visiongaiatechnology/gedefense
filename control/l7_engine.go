@@ -74,10 +74,39 @@ func NewL7Engine(cfg L7Config, xdr *XDREngine, release *ReleaseController) (*L7E
 		if engine.release == nil {
 			return false
 		}
-		status := engine.release.Status()
-		return status.Phase == ReleasePhaseEnforce && !status.EmergencyStop && status.Ready
+		return l7ReleaseGateAllowsBlock(engine.release.Status())
 	}
 	return engine, nil
+}
+
+// l7ReleaseGateAllowsBlock is the fail-closed policy for L7 WAF blocking.
+//
+// The normal enforcing phase blocks while the release is Ready. In a degraded
+// phase the kernel enforcement can still be verified and retained (the release
+// gate is fail-closed by design); pausing WAF blocking for an unrelated XDR or
+// forensic-ledger degradation would turn a transient evidence problem into an
+// HTTP-200 bypass for live attack traffic. A degraded phase therefore keeps WAF
+// blocking when the kernel enforcement is verified, unless the blocker itself
+// says that L7 is unavailable. An emergency stop always wins.
+func l7ReleaseGateAllowsBlock(status ReleaseStatus) bool {
+	if status.EmergencyStop {
+		return false
+	}
+	if status.Phase == ReleasePhaseEnforce && status.Ready {
+		return true
+	}
+	if status.Phase != ReleasePhaseDegraded ||
+		!status.FailSafeVerified ||
+		status.KernelPolicyState != "verified-enforce" {
+		return false
+	}
+	for _, blocker := range status.Blockers {
+		lower := strings.ToLower(strings.TrimSpace(blocker))
+		if strings.HasPrefix(lower, "l7 ") || strings.Contains(lower, "l7 inspection") || strings.Contains(lower, "l7 inline") {
+			return false
+		}
+	}
+	return true
 }
 
 func validateL7EngineConfig(cfg L7Config) error {

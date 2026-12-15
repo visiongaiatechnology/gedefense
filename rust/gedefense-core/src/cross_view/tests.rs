@@ -819,3 +819,15 @@ fn link_tamper_is_suppressed_for_denied_or_incomplete_program_views() {
     not_enumerated.visible.clear();
     assert!(!link_tamper_comparable(&not_enumerated, true));
 }
+
+#[test]
+fn debian_pkgdb_indexes_usrmerge_library_siblings() {
+    let mut set = std::collections::HashSet::new();
+    super::libraries::insert_debian_pkgdb_library(
+        &mut set,
+        "/lib/x86_64-linux-gnu/security/pam_tmpdir.so",
+    );
+    assert!(set.contains(&super::fnv64(b"/lib/x86_64-linux-gnu/security/pam_tmpdir.so")));
+    assert!(set.contains(&super::fnv64(b"/usr/lib/x86_64-linux-gnu/security/pam_tmpdir.so")));
+    assert!(!super::libraries::is_verified_local_ossl_provider("/usr/lib/libevil.so"));
+}

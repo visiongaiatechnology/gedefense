@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# VGT GeDefense 6.4.2 Universal Linux One-Click Installer
+# VGT GeDefense 6.4.3 Universal Linux One-Click Installer
 set -Eeuo pipefail
 umask 0077
 
-readonly SETUP_VERSION="6.4.2"
-readonly PRODUCT_VERSION="6.4.2"
+readonly SETUP_VERSION="6.4.3"
+readonly PRODUCT_VERSION="6.4.3"
 readonly PAYLOAD_SHA256="__PAYLOAD_SHA256__"
 readonly CONTROL_SHA256="__CONTROL_SHA256__"
 readonly ACCESS_SHA256="__ACCESS_SHA256__"
@@ -30,9 +30,11 @@ readonly MALWARE_HASH_FILE="${CONFIG_DIR}/malware-hashes.sha256"
 readonly ACCESS_DIR="/etc/vgt/gedefense-access"
 readonly ACCESS_STATE_PARENT="/var/lib/vgt/gedefense-access"
 readonly ACCESS_STATE_DIR="${ACCESS_STATE_PARENT}/state"
+readonly ACCESS_CREDENTIALS_DIR="${ACCESS_STATE_PARENT}/credentials"
 readonly PASSWORD_FILE="${ACCESS_DIR}/access-password"
 readonly TLS_DIR="${CONFIG_DIR}/tls"
 readonly SECRETS_DIR="${CONFIG_DIR}/secrets"
+readonly PQC_ROOT_KEYS_FILE="${CONFIG_DIR}/pqc-root-keys.json"
 readonly CERT_FILE="${TLS_DIR}/access.crt"
 readonly TLS_KEY_FILE="${TLS_DIR}/access.key"
 readonly TOKEN_FILE="${ACCESS_STATE_PARENT}/dashboard.token"
@@ -92,6 +94,8 @@ readonly RELEASE_PUBKEY_HEX="__RELEASE_PUBKEY_HEX__"
 readonly RELEASE_INDEX_B64="__RELEASE_INDEX_B64__"
 readonly RELEASE_VERIFIER_B64="__RELEASE_VERIFIER_B64__"
 readonly RELEASE_TRUST_MODE="__RELEASE_TRUST_MODE__"
+readonly RELEASE_PQC_ROOT_KEYS_B64="__RELEASE_PQC_ROOT_KEYS_B64__"
+readonly RELEASE_PQC_HYBRID="__RELEASE_PQC_HYBRID__"
 readonly FLOOR_FILE="${STATE}/release-floor.json"
 
 WORK=""
@@ -99,7 +103,9 @@ TRUST_WORK=""
 PAYLOAD=""
 BUILD_ROOT=""
 CORE_BUILT_BIN=""
+EBPF_BUILT_BIN=""
 CELL_HELPER_BIN=""
+BUILD_RUST_FROM_SOURCE=0
 ALLOW_SYSTEM_UPGRADE="${GEDEFENSE_ALLOW_SYSTEM_UPGRADE:-0}"
 ACTIVATING=0
 BACKUP_DIR=""
@@ -151,8 +157,9 @@ restore_backup_path(){
     parent=$(dirname "$target")
     if [[ ! -d $parent ]]; then
       case "$target" in
-        "$STATE"/*) install -d -m 0700 -o gedefense -g gedefense "$parent" ;;
+        "$STATE"/*) install -d -m 1770 -o root -g gedefense "$parent" ;;
         "$ACCESS_DIR"/*) install -d -m 0750 -o gedefense-access -g gedefense-access "$parent" ;;
+        "$ACCESS_CREDENTIALS_DIR"/*) install -d -m 0750 -o root -g gedefense-access "$parent" ;;
         "$ACCESS_STATE_DIR"/*) install -d -m 0700 -o gedefense-access -g gedefense-access "$parent" ;;
         "$ACCESS_STATE_PARENT"/*) install -d -m 0750 -o gedefense -g gedefense-access "$parent" ;;
         *) install -d -m 0750 -o root -g gedefense "$parent" ;;
@@ -200,6 +207,7 @@ rollback(){
     restore_backup_path "$CONFIG_FILE" config.toml
     restore_backup_path "$BASELINE_FILE" xdr-baseline.json
     restore_backup_path "$MALWARE_HASH_FILE" malware-hashes.sha256
+    restore_backup_path "$PQC_ROOT_KEYS_FILE" pqc-root-keys.json
     restore_backup_path "$CERT_FILE" access.crt
     restore_backup_path "$TLS_KEY_FILE" access.key
     restore_backup_path "$CORE_KEY_FILE" core-ipc.key
@@ -223,6 +231,7 @@ rollback(){
     # removes a file this failed activation created for the first time).
     restore_backup_path "$CELL_HELPER_KEY" cell-helper.key
     restore_backup_path "$PARSER_PROFILE_FILE" parser-profiles.conf
+    restore_backup_path "$ACCESS_SECRET_COPY" gedefense-access-secret-copy
 
     if (( OLD_STATE_LATCH == 1 )) && [[ -f "$BACKUP_DIR/EMERGENCY_STOP.state" ]]; then
       install -o gedefense -g gedefense -m 0600 "$BACKUP_DIR/EMERGENCY_STOP.state" "$STATE/EMERGENCY_STOP"
@@ -277,7 +286,10 @@ release_trust_check(){
   release_placeholder_ok "$RELEASE_INDEX_B64" RELEASE_INDEX_B64
   release_placeholder_ok "$RELEASE_VERIFIER_B64" RELEASE_VERIFIER_B64
   release_placeholder_ok "$RELEASE_TRUST_MODE" RELEASE_TRUST_MODE
+  release_placeholder_ok "$RELEASE_PQC_ROOT_KEYS_B64" RELEASE_PQC_ROOT_KEYS_B64
+  release_placeholder_ok "$RELEASE_PQC_HYBRID" RELEASE_PQC_HYBRID
   [[ $RELEASE_PUBKEY_HEX =~ ^[0-9a-f]{64}$ ]] || fail "Release-Public-Key ist ungültig."
+  [[ $RELEASE_PQC_HYBRID == "0" || $RELEASE_PQC_HYBRID == "1" ]] || fail "Release-PQC-Modus ist ungültig."
   have python3 || fail "python3 ist für die Signaturprüfung erforderlich."
   have sha256sum || fail "sha256sum ist für die Signaturprüfung erforderlich."
   EFFECTIVE_TRUST_MODE=$RELEASE_TRUST_MODE
@@ -299,12 +311,35 @@ release_trust_check(){
   TRUST_WORK=$(mktemp -d "${TMPDIR:-/tmp}/gedefense-release-trust.XXXXXX")
   printf '%s' "$RELEASE_INDEX_B64" | base64 -d > "$TRUST_WORK/release-index.signed.json"
   printf '%s' "$RELEASE_VERIFIER_B64" | base64 -d > "$TRUST_WORK/release-verifier.py"
-  chmod 0600 "$TRUST_WORK/release-index.signed.json" "$TRUST_WORK/release-verifier.py"
-  python3 "$TRUST_WORK/release-verifier.py" verify-index \
-    --index "$TRUST_WORK/release-index.signed.json" \
-    --pubkey "$RELEASE_PUBKEY_HEX" \
-    --expected-version "$PRODUCT_VERSION" >/dev/null \
-    || fail "Signierte Release-Index-Prüfung fehlgeschlagen (falscher Schlüssel oder Manipulation)."
+  printf '%s' "$RELEASE_PQC_ROOT_KEYS_B64" | base64 -d > "$TRUST_WORK/pqc-root-keys.json"
+  chmod 0600 "$TRUST_WORK/release-index.signed.json" "$TRUST_WORK/release-verifier.py" "$TRUST_WORK/pqc-root-keys.json"
+  python3 - "$TRUST_WORK/release-verifier.py" "$TRUST_WORK/pqc-root-keys.json" "$RELEASE_PUBKEY_HEX" "$TRUST_WORK/release-public.key" <<'PYROOT' \
+    || fail "Eingebettete PQC-Root-Key-Registry ist ungültig."
+import importlib.util, pathlib, sys
+verifier_path, reg_path, pub_hex, pub_out = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("vgt_release_security", verifier_path)
+mod = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = mod
+spec.loader.exec_module(mod)
+mod.validate_pqc_root_keys_document(mod.read_limited(reg_path))
+pathlib.Path(pub_out).write_bytes(bytes.fromhex(pub_hex))
+PYROOT
+  chmod 0600 "$TRUST_WORK/release-public.key"
+  export GEDEFENSE_PQC_ROOT_KEYS="$TRUST_WORK/pqc-root-keys.json"
+  local verify_index_args=(
+    verify-index
+    --index "$TRUST_WORK/release-index.signed.json"
+    --pubkey "$RELEASE_PUBKEY_HEX"
+    --expected-version "$PRODUCT_VERSION"
+  )
+  if [[ $RELEASE_PQC_HYBRID == "1" ]]; then
+    # Before payload extraction, vgt-release-sign is not yet unpacked; verify
+    # Ed25519 + clean-tree + version-guard now and complete full Hybrid PQC
+    # verification immediately after extracting the payload before any install step.
+    verify_index_args+=(--defer-pqc-bootstrap)
+  fi
+  python3 "$TRUST_WORK/release-verifier.py" "${verify_index_args[@]}" >/dev/null \
+    || fail "Signierte Release-Index-Prüfung fehlgeschlagen (falscher Schlüssel, dirty tree oder Manipulation)."
   log "Signierter Release-Index gültig; Trust-Modus ${EFFECTIVE_TRUST_MODE}."
   resolve_installed_version
   local guard_args=(version-guard --candidate "$PRODUCT_VERSION" --floor-file "$FLOOR_FILE")
@@ -320,21 +355,58 @@ release_trust_check(){
 
 verify_release_payload(){
   if [[ $EFFECTIVE_TRUST_MODE == "prebuilt" ]]; then
+    local payload_pqc_keys="$PAYLOAD/templates/pqc-root-keys.json"
+    [[ -f $payload_pqc_keys && ! -L $payload_pqc_keys ]] || fail "PQC-Root-Key-Registry fehlt im Payload."
+    cmp -s "$payload_pqc_keys" "$TRUST_WORK/pqc-root-keys.json" \
+      || fail "Payload PQC-Root-Key-Registry weicht vom gepinnten Header ab."
+    if [[ $RELEASE_PQC_HYBRID == "1" ]]; then
+      [[ -f "$PAYLOAD/bin/vgt-release-sign" && ! -L "$PAYLOAD/bin/vgt-release-sign" ]] \
+        || fail "Hybrid-PQC-Verifier (vgt-release-sign) fehlt im Payload."
+      chmod 0755 "$PAYLOAD/bin/vgt-release-sign"
+      export GEDEFENSE_PQC_SIGN_TOOL="$PAYLOAD/bin/vgt-release-sign"
+      export GEDEFENSE_PQC_ROOT_KEYS="$TRUST_WORK/pqc-root-keys.json"
+      export GEDEFENSE_PQC_LEGACY_VERIFY=0
+    fi
     python3 "$TRUST_WORK/release-verifier.py" verify-index \
       --index "$TRUST_WORK/release-index.signed.json" --pubkey "$RELEASE_PUBKEY_HEX" \
       --expected-version "$PRODUCT_VERSION" \
       --artifact-file "payload.tar.gz=$WORK/payload.tar.gz" \
       --artifact-file "gedefense-control=$PAYLOAD/bin/gedefense-control" \
       --artifact-file "gedefense-access=$PAYLOAD/bin/gedefense-access" \
-      --artifact-file "gedefense-cell-helper=$PAYLOAD/bin/gedefense-cell-helper" >/dev/null \
+      --artifact-file "gedefense-updater=$PAYLOAD/bin/gedefense-updater" \
+      --artifact-file "gedefense-cell-helper=$PAYLOAD/bin/gedefense-cell-helper" \
+      --artifact-file "gedefense-core=$PAYLOAD/libexec/gedefense-core" \
+      --artifact-file "gedefense-ebpf=$PAYLOAD/lib/gedefense/gedefense-ebpf" \
+      --artifact-file "pqc-root-keys.json=$payload_pqc_keys" \
+      --artifact-file "release-manifest.signed.json=$PAYLOAD/share/release-manifest.signed.json" >/dev/null \
       || fail "Payload/Artefakte sind nicht durch den signierten Release-Index gedeckt."
     local manifest="$PAYLOAD/share/release-manifest.signed.json"
     [[ -f $manifest && ! -L $manifest ]] || fail "Signiertes Release-Manifest fehlt im Payload."
+    # FIND-009: assemble a regular-file artifact view (no symlinks) and bind
+    # EVERY artifact in the signed manifest via --artifact-dir.
+    local manifest_dir="$WORK/manifest-artifacts"
+    rm -rf -- "$manifest_dir"
+    mkdir -m 0700 "$manifest_dir"
+    cp -p -- "$PAYLOAD/bin/gedefense-control" "$manifest_dir/gedefense-control"
+    cp -p -- "$PAYLOAD/bin/gedefense-access" "$manifest_dir/gedefense-access"
+    cp -p -- "$PAYLOAD/bin/gedefense-updater" "$manifest_dir/gedefense-updater"
+    cp -p -- "$PAYLOAD/bin/gedefense-cell-helper" "$manifest_dir/gedefense-cell-helper"
+    cp -p -- "$PAYLOAD/libexec/gedefense-core" "$manifest_dir/gedefense-core"
+    cp -p -- "$PAYLOAD/lib/gedefense/gedefense-ebpf" "$manifest_dir/gedefense-ebpf"
+    cp -p -- "$PAYLOAD/share/sbom.spdx.json" "$manifest_dir/sbom.spdx.json"
+    cp -p -- "$PAYLOAD/share/build-provenance.json" "$manifest_dir/build-provenance.json"
     python3 "$TRUST_WORK/release-verifier.py" verify-manifest \
       --manifest "$manifest" --pubkey "$RELEASE_PUBKEY_HEX" \
-      --expected-version "$PRODUCT_VERSION" >/dev/null \
-      || fail "Signiertes Release-Manifest ist ungültig."
-    log "Payload und Komponenten gegen signiertes Release-Manifest verifiziert."
+      --expected-version "$PRODUCT_VERSION" \
+      --artifact-dir "$manifest_dir" >/dev/null \
+      || fail "Signiertes Release-Manifest oder Artefaktbindung ist ungültig."
+    chmod 0755 "$PAYLOAD/bin/gedefense-control"
+    "$PAYLOAD/bin/gedefense-control" --verify-release-manifest "$manifest" \
+      --release-public-key "$TRUST_WORK/release-public.key" \
+      --release-artifact-dir "$manifest_dir" >/dev/null \
+      || fail "Go-Manifest-Verifikation (inkl. PQC-Hybrid/Artefaktbindung) ist fehlgeschlagen."
+    rm -rf -- "$manifest_dir"
+    log "Payload, Manifest-Artefakte und Hybrid-PQC-Signatur verifiziert."
   else
     log "Quell-basierter Trust-Modus: Quell-Payload wurde beim Bootstrap signiert verifiziert; lokale Build-Artefakte sind nicht remote attestiert (dokumentierte Grenze)."
   fi
@@ -342,20 +414,14 @@ verify_release_payload(){
 
 persist_release_floor(){
   [[ -n ${NEXT_FLOOR:-} ]] || fail "Release-Floor ist nicht bestimmt; Signaturprüfung wurde übersprungen."
-  # FIND-003: never re-create or reset $STATE here. ensure_user_and_dirs sets the
-  # contract 0710 gedefense:gedefense so the unprivileged control plane can traverse
-  # it; a root:root 0755 reset at the end of the installation silently revoked that
-  # contract. Assert the expected state instead of chmod/chown-ing it back.
+  # FIND-010: never re-create or downgrade $STATE to 0710; enforce the sticky
+  # root:gedefense 1770 contract so control cannot unlink/replace root files.
   [[ -d $STATE && ! -L $STATE ]] || fail "Runtime-State-Verzeichnis fehlt: $STATE"
   local state_perms
   state_perms=$(stat -c '%U:%G:%a' "$STATE")
-  # Two contracts are valid: the installer-owned 0710 gedefense:gedefense tree and
-  # the packaged systemd-tmpfiles contract 1770 root:gedefense (root-owned sticky
-  # state boundary; the gedefense group keeps rwx). tmpfiles runs at boot and must
-  # not be fought by a later upgrade, so accept the packaged state as well.
   case $state_perms in
-    'gedefense:gedefense:710'|'root:gedefense:1770') ;;
-    *) fail "Runtime-State-Rechte unerwartet ($state_perms); erwartet gedefense:gedefense:710 oder root:gedefense:1770." ;;
+    'root:gedefense:1770') ;;
+    *) fail "Runtime-State-Rechte unerwartet ($state_perms); erwartet root:gedefense:1770." ;;
   esac
   python3 - "$FLOOR_FILE" "$NEXT_FLOOR" <<'PY'
 import json, os, pathlib, sys, tempfile, time
@@ -396,9 +462,10 @@ parse_args(){
     case $argument in
       --allow-downgrade) ALLOW_DOWNGRADE=1 ;;
       --allow-system-upgrade) ALLOW_SYSTEM_UPGRADE=1 ;;
+      --build-rust-from-source) BUILD_RUST_FROM_SOURCE=1 ;;
       --chameleon) ENABLE_CHAMELEON=1 ;;
       -h|--help)
-        printf 'VGT GeDefense %s installer\n\nOptions:\n  --allow-downgrade       explicit recovery downgrade (still blocked below the release floor)\n  --allow-system-upgrade  allow full pacman -Syu when missing Arch dependencies require install\n  --chameleon             enable opt-in Chameleon Identity Mode with neutral local installation names\n  --help\n' "$PRODUCT_VERSION"
+        printf 'VGT GeDefense %s installer\n\nOptions:\n  --allow-downgrade         explicit recovery downgrade (still blocked below the release floor)\n  --allow-system-upgrade    allow full pacman -Syu when missing Arch dependencies require install\n  --build-rust-from-source  compile Rust core/eBPF on host instead of installing signed prebuilt binaries\n  --chameleon               enable opt-in Chameleon Identity Mode with neutral local installation names\n  --help\n' "$PRODUCT_VERSION"
         exit 0 ;;
       *) fail "Unknown argument: $argument" ;;
     esac
@@ -467,10 +534,16 @@ extract_and_verify_payload(){
   actual=$(sha256sum "$archive" | awk '{print $1}')
   [[ $actual == "$PAYLOAD_SHA256" ]] || fail "Payload-Prüfsumme stimmt nicht."
   if [[ $EFFECTIVE_TRUST_MODE == "prebuilt" ]]; then
-    python3 "$TRUST_WORK/release-verifier.py" verify-index \
-      --index "$TRUST_WORK/release-index.signed.json" --pubkey "$RELEASE_PUBKEY_HEX" \
-      --expected-version "$PRODUCT_VERSION" \
-      --artifact-file "payload.tar.gz=$archive" >/dev/null \
+    local payload_index_args=(
+      verify-index
+      --index "$TRUST_WORK/release-index.signed.json" --pubkey "$RELEASE_PUBKEY_HEX"
+      --expected-version "$PRODUCT_VERSION"
+      --artifact-file "payload.tar.gz=$archive"
+    )
+    if [[ $RELEASE_PQC_HYBRID == "1" ]]; then
+      payload_index_args+=(--defer-pqc-bootstrap)
+    fi
+    python3 "$TRUST_WORK/release-verifier.py" "${payload_index_args[@]}" >/dev/null \
       || fail "Payload ist nicht durch den signierten Release-Index gedeckt."
     log "Payload-SHA-256 und Ed25519-Signatur des signierten Release-Index vor der Extraktion verifiziert."
   else
@@ -506,6 +579,8 @@ PY
   if [[ $EFFECTIVE_TRUST_MODE == "prebuilt" ]]; then
     [[ -f "$PAYLOAD/bin/gedefense-cell-helper" && ! -L "$PAYLOAD/bin/gedefense-cell-helper" ]] || fail "Parser-Cell-Helper fehlt im Payload."
     [[ $(sha256sum "$PAYLOAD/bin/gedefense-cell-helper" | awk '{print $1}') == "$HELPER_SHA256" ]] || fail "Parser-Cell-Helper-Binary ist beschädigt."
+    [[ -f "$PAYLOAD/libexec/gedefense-core" && ! -L "$PAYLOAD/libexec/gedefense-core" ]] || fail "Rust-Core-Binary fehlt im Payload."
+    [[ -f "$PAYLOAD/lib/gedefense/gedefense-ebpf" && ! -L "$PAYLOAD/lib/gedefense/gedefense-ebpf" ]] || fail "eBPF-Objekt fehlt im Payload."
   else
     [[ -f "$PAYLOAD/rust/gedefense-cell-helper/Cargo.toml" ]] || fail "Quell-Payload enthält das Parser-Cell-Helper-Crate nicht."
   fi
@@ -669,9 +744,11 @@ ensure_service_accounts(){
 g gedefense - -
 g gedefense-l7 - -
 g gedefense-access - -
+g gedefense-capture - -
 g gedefense-desktop - -
 u gedefense - "VGT GeDefense control plane" /var/lib/vgt/gedefense ${nologin}
 u gedefense-access - "VGT GeDefense HTTPS gateway" /var/lib/vgt/gedefense-access ${nologin}
+u gedefense-capture - "VGT GeDefense capture helper" /run/vgt-gedefense-capture ${nologin}
 EOF
     if systemd-sysusers "$sysusers_conf" >>"$LOG_FILE" 2>&1; then
       log "Dienstkonten über systemd-sysusers angelegt/abgeglichen."
@@ -683,30 +760,33 @@ EOF
   getent group gedefense >/dev/null 2>&1 || groupadd --system gedefense
   getent group gedefense-l7 >/dev/null 2>&1 || groupadd --system gedefense-l7
   getent group gedefense-access >/dev/null 2>&1 || groupadd --system gedefense-access
+  getent group gedefense-capture >/dev/null 2>&1 || groupadd --system gedefense-capture
   getent group gedefense-desktop >/dev/null 2>&1 || groupadd --system gedefense-desktop
   id gedefense >/dev/null 2>&1 || useradd --system --gid gedefense --home-dir "$STATE" --shell "$nologin" gedefense
   id gedefense-access >/dev/null 2>&1 || useradd --system --gid gedefense-access --home-dir "$ACCESS_STATE_PARENT" --shell "$nologin" gedefense-access
+  id gedefense-capture >/dev/null 2>&1 || useradd --system --gid gedefense-capture --home-dir /run/vgt-gedefense-capture --shell "$nologin" gedefense-capture
   getent group gedefense-desktop >/dev/null 2>&1 || fail "Dienstgruppe gedefense-desktop fehlt nach der Anlage."
   id gedefense >/dev/null 2>&1 || fail "Dienstkonto gedefense fehlt nach der Anlage."
   id gedefense-access >/dev/null 2>&1 || fail "Dienstkonto gedefense-access fehlt nach der Anlage."
+  id gedefense-capture >/dev/null 2>&1 || fail "Dienstkonto gedefense-capture fehlt nach der Anlage."
+  if id -nG gedefense-capture 2>/dev/null | tr ' ' '\n' | grep -qx 'gedefense'; then
+    fail "Dienstkonto gedefense-capture darf nicht Mitglied der Gruppe gedefense sein."
+  fi
 }
 
 ensure_user_and_dirs(){
   ensure_service_accounts
   install -d -o root -g root -m 0755 /opt /opt/vgt "$BASE" "$RELEASES"
-  # The root core deliberately runs without CAP_DAC_OVERRIDE and with
-  # Group=gedefense. 0710 lets that group traverse only to the root-owned
-  # 0700 quarantine vault while preserving private directory listings.
-  # An existing tree keeps the packaged tmpfiles contract (1770 root:gedefense);
-  # re-applying 0710 on every upgrade would silently revoke the sticky boundary.
-  if [[ ! -d $STATE ]]; then
-    install -d -o gedefense -g gedefense -m 0710 "$STATE"
-  fi
+  # FIND-010: always provision the runtime state root as root:gedefense 1770
+  # (sticky bit prevents the unprivileged control plane from unlinking/replacing
+  # root-owned artifacts such as release-floor.json or parser-burn-ledger.jsonl).
+  install -d -o root -g gedefense -m 1770 "$STATE"
   # Gateway credentials/TLS are prepared before install_units runs. Create the
   # separated gateway directories early with their exact final ownership.
   install -d -o gedefense -g gedefense-access -m 0750 "$ACCESS_STATE_PARENT"
   install -d -o gedefense-access -g gedefense-access -m 0750 "$ACCESS_DIR"
   install -d -o gedefense-access -g gedefense-access -m 0700 "$ACCESS_STATE_DIR"
+  install -d -o root -g gedefense-access -m 0750 "$ACCESS_CREDENTIALS_DIR"
   install -d -o root -g gedefense -m 0700 "$QUARANTINE_DIR" "$QUARANTINE_OBJECT_DIR"
   install -d -o root -g gedefense -m 0750 "$CONFIG_DIR" "$TLS_DIR" "$SECRETS_DIR" "$STATE/canaries"
   # POINT 2: helper staging roots. parser-inputs is control-owned
@@ -739,10 +819,10 @@ ensure_user_and_dirs(){
   [[ $(stat -c '%U:%G:%a' "$STATE/canaries") == 'root:gedefense:750' ]] ||
     fail "Canary-Verzeichnisrechte konnten nicht sicher gesetzt werden."
   install -d -o gedefense -g gedefense-l7 -m 0750 "$L7_RUNTIME_DIR"
-  case $(stat -c '%U:%G:%a' "$STATE") in
-    'gedefense:gedefense:710'|'root:gedefense:1770') ;;
-    *) fail "Runtime-State-Rechte konnten nicht sicher gesetzt werden." ;;
-  esac
+  [[ $(stat -c '%U:%G:%a' "$STATE") == 'root:gedefense:1770' ]] ||
+    fail "Runtime-State-Rechte konnten nicht sicher auf root:gedefense:1770 gesetzt werden."
+  [[ $(stat -c '%U:%G:%a' "$ACCESS_CREDENTIALS_DIR") == 'root:gedefense-access:750' ]] ||
+    fail "Gateway-Credential-Verzeichnis $ACCESS_CREDENTIALS_DIR hat unerwartete Rechte."
   [[ $(stat -c '%U:%G:%a' "$QUARANTINE_DIR") == 'root:gedefense:700' ]] ||
     fail "Quarantäne-Vault-Rechte konnten nicht sicher gesetzt werden."
   [[ $(stat -c '%U:%G:%a' "$QUARANTINE_OBJECT_DIR") == 'root:gedefense:700' ]] ||
@@ -946,6 +1026,16 @@ build_rust_stack(){
   BUILD_ROOT="$WORK/build"
   mkdir -p "$BUILD_ROOT"
   cp -a -- "$PAYLOAD/rust" "$BUILD_ROOT/rust"
+  if [[ $EFFECTIVE_TRUST_MODE == "prebuilt" && $BUILD_RUST_FROM_SOURCE -eq 0 ]]; then
+    CORE_BUILT_BIN="$PAYLOAD/libexec/gedefense-core"
+    EBPF_BUILT_BIN="$PAYLOAD/lib/gedefense/gedefense-ebpf"
+    CELL_HELPER_BIN="$PAYLOAD/bin/gedefense-cell-helper"
+    chmod 0755 "$CORE_BUILT_BIN" "$CELL_HELPER_BIN"
+    [[ -s $EBPF_BUILT_BIN ]] || fail "Signiertes eBPF-Artefakt fehlt im Payload."
+    [[ $("$CORE_BUILT_BIN" --version) == "$PRODUCT_VERSION" ]] || fail "Signierte Rust-Core-Version ist falsch."
+    log "Rust Core, eBPF und Parser-Cell-Helper: signierte Prebuilt-Artefakte aus dem verifizierten Payload."
+    return 0
+  fi
   export RUSTUP_HOME=${RUSTUP_HOME:-/root/.rustup}
   export CARGO_HOME=${CARGO_HOME:-/root/.cargo}
   export PATH="$CARGO_HOME/bin:$PATH"
@@ -966,7 +1056,8 @@ build_rust_stack(){
     cargo +"$RUST_STABLE_TOOLCHAIN" build --locked --manifest-path "$BUILD_ROOT/rust/Cargo.toml" -p gedefense-core --release >>"$LOG_FILE" 2>&1
     CORE_BUILT_BIN="$BUILD_ROOT/rust/target/release/gedefense-core"
   fi
-  [[ -s "$BUILD_ROOT/rust/target/bpfel-unknown-none/release/gedefense-ebpf" ]] || fail "eBPF-Artefakt fehlt."
+  EBPF_BUILT_BIN="$BUILD_ROOT/rust/target/bpfel-unknown-none/release/gedefense-ebpf"
+  [[ -s "$EBPF_BUILT_BIN" ]] || fail "eBPF-Artefakt fehlt."
   [[ -x "$CORE_BUILT_BIN" ]] || chmod 0755 "$CORE_BUILT_BIN"
   [[ $("$CORE_BUILT_BIN" --version) == "$PRODUCT_VERSION" ]] || fail "Rust-Core-Version ist falsch."
   # POINT 2: prebuilt trust mode ships a hash-bound helper in the payload; source
@@ -986,6 +1077,9 @@ build_rust_stack(){
 }
 
 write_config_and_baseline(){
+  install -o root -g root -m 0644 "$TRUST_WORK/pqc-root-keys.json" "$PQC_ROOT_KEYS_FILE"
+  [[ $(stat -c '%U:%G:%a' "$PQC_ROOT_KEYS_FILE") == 'root:root:644' ]] \
+    || fail "PQC-Root-Key-Registry-Rechte konnten nicht auf root:root:644 gesetzt werden."
   install -o root -g gedefense -m 0640 "$PAYLOAD/templates/malware-hashes.sha256" "$MALWARE_HASH_FILE"
   if [[ -f "$PAYLOAD/templates/geoip.csv" ]]; then
     install -o gedefense -g gedefense -m 0640 "$PAYLOAD/templates/geoip.csv" "$STATE/geoip.csv"
@@ -1072,8 +1166,30 @@ stage_release(){
   # POINT 2: the helper is prebuilt in the signed payload or built from the
   # signed source payload above; it is never rebuilt from untrusted input.
   install -o root -g root -m 0755 "$CELL_HELPER_BIN" "$staging/libexec/gedefense-cell-helper"
-  install -o root -g root -m 0644 "$BUILD_ROOT/rust/target/bpfel-unknown-none/release/gedefense-ebpf" "$staging/lib/gedefense/gedefense-ebpf"
+  install -o root -g root -m 0644 "$EBPF_BUILT_BIN" "$staging/lib/gedefense/gedefense-ebpf"
   install -o root -g root -m 0644 "$BUILD_ROOT/rust/Cargo.lock" "$staging/share/Cargo.lock"
+  if [[ $EFFECTIVE_TRUST_MODE != "prebuilt" || $BUILD_RUST_FROM_SOURCE -eq 1 ]]; then
+    python3 - "$staging/share/host-build-attestation.json" "$PRODUCT_VERSION" "$EFFECTIVE_TRUST_MODE" "$CORE_BUILT_BIN" "$EBPF_BUILT_BIN" "$CELL_HELPER_BIN" <<'PYATT'
+import hashlib, json, pathlib, sys
+out, version, mode, core_p, ebpf_p, helper_p = sys.argv[1:]
+def digest(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+doc = {
+    "schema": "vgt.gedefense.host-build-attestation.v1",
+    "version": version,
+    "trust_mode": mode,
+    "host_rebuilt": True,
+    "remote_attested": False,
+    "artifacts": {
+        "gedefense-core": digest(core_p),
+        "gedefense-ebpf": digest(ebpf_p),
+        "gedefense-cell-helper": digest(helper_p),
+    },
+}
+pathlib.Path(out).write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+PYATT
+    chmod 0644 "$staging/share/host-build-attestation.json"
+  fi
   install -o root -g root -m 0644 "$PAYLOAD/share/README.md" "$staging/share/README.md"
   # POINT 2 deployment-gate input: the signed release manifest travels with the
   # deployed release so scripts/validate-installed-linux-host.sh can prove that
@@ -1199,6 +1315,7 @@ backup_activation_state(){
   backup_path "$CONFIG_FILE" config.toml
   backup_path "$BASELINE_FILE" xdr-baseline.json
   backup_path "$MALWARE_HASH_FILE" malware-hashes.sha256
+  backup_path "$PQC_ROOT_KEYS_FILE" pqc-root-keys.json
   backup_path "$CERT_FILE" access.crt
   backup_path "$TLS_KEY_FILE" access.key
   backup_path "$CORE_KEY_FILE" core-ipc.key
@@ -1217,6 +1334,7 @@ backup_activation_state(){
   backup_path "$POLICY_FLOOR_FILE" policy.json.floor
   backup_path "$POLICY_LASTGOOD_FILE" policy.json.lastgood
   backup_path "$RELEASE_QUALIFICATION_FILE" release-qualification.json
+  backup_path "$ACCESS_SECRET_COPY" gedefense-access-secret-copy
   backup_path "$POLICY_PRIVATE_KEY_FILE" policy.ed25519
   backup_path "$POLICY_PUBLIC_KEY_FILE" policy.ed25519.pub
   backup_path "$INCIDENT_LOG_FILE" incidents.jsonl
@@ -1283,21 +1401,29 @@ install_units(){
   install -d -o gedefense -g gedefense-access -m 0750 "$ACCESS_STATE_PARENT"
   install -d -o gedefense-access -g gedefense-access -m 0750 "$ACCESS_DIR"
   install -d -o gedefense-access -g gedefense-access -m 0700 "$ACCESS_STATE_DIR"
+  install -d -o root -g gedefense-access -m 0750 "$ACCESS_CREDENTIALS_DIR"
   [[ $(stat -c '%U:%G:%a' "$ACCESS_STATE_PARENT") == 'gedefense:gedefense-access:750' ]] || fail "Gateway-Ablage $ACCESS_STATE_PARENT ist inkonsistent."
   [[ $(stat -c '%U:%G:%a' "$ACCESS_DIR") == 'gedefense-access:gedefense-access:750' ]] || fail "Gateway-Ablage $ACCESS_DIR ist inkonsistent."
   [[ $(stat -c '%U:%G:%a' "$ACCESS_STATE_DIR") == 'gedefense-access:gedefense-access:700' ]] || fail "Gateway-Zustand $ACCESS_STATE_DIR ist inkonsistent."
+  [[ $(stat -c '%U:%G:%a' "$ACCESS_CREDENTIALS_DIR") == 'root:gedefense-access:750' ]] || fail "Gateway-Credential-Ablage $ACCESS_CREDENTIALS_DIR ist inkonsistent."
   # The whole point of the separation: the internet-facing account must not reach the trust root. If any
   # of these reads succeeds, the separation is broken and the gateway can sign core commands or decrypt
   # the evidence store. su is used instead of sudo because it is present on a minimal target.
   # FIND-002: the account is created in ensure_service_accounts; a missing account is a hard failure
   # instead of silently skipping the separation proof.
   id -u gedefense-access >/dev/null 2>&1 || fail "Dienstkonto gedefense-access fehlt; Diensttrennung kann nicht geprüft werden."
+  id -u gedefense-capture >/dev/null 2>&1 || fail "Dienstkonto gedefense-capture fehlt; Diensttrennung kann nicht geprüft werden."
   for secret in "$CORE_KEY_FILE" "$STORAGE_KEY_FILE" "$POLICY_PRIVATE_KEY_FILE" "$XDR_KEY_FILE" "$RUNTIME_KEY_FILE"; do
     if [[ -n $secret ]] && su -s /bin/sh gedefense-access -c "test -r '$secret'" 2>/dev/null; then
       fail "Trennungsprüfung: gedefense-access kann $secret lesen - die Diensttrennung ist unwirksam."
     fi
   done
-  log "Trennungsprüfung: gedefense-access erreicht die Vertrauenswurzel nicht."
+  for secret in "$CORE_KEY_FILE" "$STORAGE_KEY_FILE" "$POLICY_PRIVATE_KEY_FILE" "$XDR_KEY_FILE" "$RUNTIME_KEY_FILE" "$CELL_HELPER_KEY" "$TOKEN_FILE"; do
+    if [[ -n $secret ]] && su -s /bin/sh gedefense-capture -c "test -r '$secret'" 2>/dev/null; then
+      fail "Trennungsprüfung: gedefense-capture kann $secret lesen - die Capture-Isolation ist unwirksam."
+    fi
+  done
+  log "Trennungsprüfung: gedefense-access und gedefense-capture erreichen die Vertrauenswurzel nicht."
   sed -e "s#@RELEASE@#/opt/vgt/gedefense/current#g" -e "s#@PUBLIC_PORT@#${PUBLIC_PORT}#g" -e "s#@PUBLIC_HOST@#${PUBLIC_HOST}:${PUBLIC_PORT}#g" "$PAYLOAD/systemd/gedefense-access.service.in" > /etc/systemd/system/gedefense-access.service
   chmod 0644 /etc/systemd/system/gedefense-core.service /etc/systemd/system/gedefense-access.service
 }
@@ -1697,7 +1823,9 @@ main(){
   detect_interface
   collect_access_settings
   ensure_user_and_dirs
-  install_rust_toolchains
+  if [[ $EFFECTIVE_TRUST_MODE != "prebuilt" || $BUILD_RUST_FROM_SOURCE -eq 1 ]]; then
+    install_rust_toolchains
+  fi
   build_rust_stack
   backup_activation_state
   prepare_secrets

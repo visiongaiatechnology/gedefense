@@ -222,8 +222,50 @@ fn verified_apt_method_exe(pid: i32) -> bool {
     !text.ends_with(" (deleted)") && text.starts_with("/usr/lib/apt/methods/")
 }
 
-/// Live `/proc` exemption check requiring `/proc/<pid>/exe` corroboration.
+pub(crate) fn is_verified_trusted_entry(entry: &ProcEntry, trusted: &[&str]) -> bool {
+    verified_trusted_comm_exe(entry.pid, &entry.comm, trusted)
+        || verified_apt_method_exe(entry.pid)
+}
+
+/// Pure mixed-PGID trust check (FIND-003): a single trusted process in a
+/// process group must NEVER exempt untrusted members or an untrusted
+/// triggering TGID. Returns `true` only when `pgid <= 1`, or when `tgid` is
+/// present in `pgid` and every member of `pgid` is verified trusted.
+pub(crate) fn target_is_verified_trusted_group<F>(
+    tgid: i32,
+    pgid: i32,
+    table: &[ProcEntry],
+    mut is_trusted: F,
+) -> bool
+where
+    F: FnMut(&ProcEntry) -> bool,
+{
+    if pgid <= 1 {
+        return true;
+    }
+    if tgid <= 1 {
+        return false;
+    }
+    let Some(trigger) = table
+        .iter()
+        .find(|entry| entry.pid == tgid && entry.pgrp == pgid)
+    else {
+        return false;
+    };
+    if !is_trusted(trigger) {
+        return false;
+    }
+    table
+        .iter()
+        .filter(|entry| entry.pgrp == pgid)
+        .all(|entry| is_trusted(entry))
+}
+
+/// Live `/proc` exemption check requiring `/proc/<pid>/exe` corroboration on
+/// the triggering `tgid` and every process in `pgid` (FIND-003).
+#[allow(dead_code)]
 pub(crate) fn process_group_has_verified_trusted_exe(
+    tgid: i32,
     pgid: i32,
     trusted: &[&str],
 ) -> Result<bool, BoxError> {
@@ -231,11 +273,12 @@ pub(crate) fn process_group_has_verified_trusted_exe(
         return Ok(true);
     }
     let table = read_process_table()?;
-    Ok(table.iter().any(|entry| {
-        entry.pgrp == pgid
-            && (verified_trusted_comm_exe(entry.pid, &entry.comm, trusted)
-                || verified_apt_method_exe(entry.pid))
-    }))
+    Ok(target_is_verified_trusted_group(
+        tgid,
+        pgid,
+        &table,
+        |entry| is_verified_trusted_entry(entry, trusted),
+    ))
 }
 
 /// Reads the bounded `/proc` snapshot and answers the exemption question for
@@ -406,6 +449,18 @@ pub(crate) fn collect_tree_live(
     };
     let isolate_worker_only = verified_entry_is_service_pool_worker(root, table);
     collect_tree_with_isolation(root, table, isolate_worker_only)
+}
+
+/// Collects only `root_pid` and its PPID descendants (ignoring PGID siblings)
+/// for mixed-PGID or pooled-worker freeze isolation (FIND-003).
+pub(crate) fn collect_descendants_live(
+    root_pid: i32,
+    table: &[ProcEntry],
+) -> Result<Vec<ProcEntry>, BoxError> {
+    let Some(root) = table.iter().find(|entry| entry.pid == root_pid) else {
+        return Err("freeze tree root is not present in the proc snapshot".into());
+    };
+    collect_tree_with_isolation(root, table, true)
 }
 
 #[cfg(test)]

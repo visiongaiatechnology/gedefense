@@ -22,6 +22,8 @@ PLACEHOLDERS = {
     "__RELEASE_INDEX_B64__": "index_b64",
     "__RELEASE_VERIFIER_B64__": "verifier_b64",
     "__RELEASE_TRUST_MODE__": "trust_mode",
+    "__RELEASE_PQC_ROOT_KEYS_B64__": "pqc_root_keys_b64",
+    "__RELEASE_PQC_HYBRID__": "pqc_hybrid",
     "__PAYLOAD_SHA256__": "payload_sha256",
     "__CONTROL_SHA256__": "control_sha256",
     "__ACCESS_SHA256__": "access_sha256",
@@ -38,6 +40,8 @@ def render(
     index_b64: str,
     verifier_b64: str,
     trust_mode: str,
+    pqc_root_keys_b64: str = "",
+    pqc_hybrid: str = "0",
     product_version: str = "",
     payload_sha256: str = "",
     control_sha256: str = "",
@@ -52,6 +56,8 @@ def render(
         "index_b64": index_b64,
         "verifier_b64": verifier_b64,
         "trust_mode": trust_mode,
+        "pqc_root_keys_b64": pqc_root_keys_b64,
+        "pqc_hybrid": pqc_hybrid,
         "payload_sha256": payload_sha256,
         "control_sha256": control_sha256,
         "access_sha256": access_sha256,
@@ -78,6 +84,8 @@ def main() -> int:
     parser.add_argument("--index", required=True)
     parser.add_argument("--verifier", required=True)
     parser.add_argument("--trust-mode", required=True, choices=["prebuilt", "source-signed"])
+    parser.add_argument("--pqc-root-keys", default="")
+    parser.add_argument("--pqc-hybrid", default="0", choices=["0", "1"])
     parser.add_argument("--product-version", default="")
     parser.add_argument("--payload-sha256", default="")
     parser.add_argument("--control-sha256", default="")
@@ -87,6 +95,9 @@ def main() -> int:
     options = parser.parse_args()
     verifier = Path(options.verifier).read_bytes()
     index = Path(options.index).read_bytes()
+    pqc_root_keys_b64 = ""
+    if options.pqc_root_keys:
+        pqc_root_keys_b64 = base64.b64encode(Path(options.pqc_root_keys).read_bytes()).decode("ascii")
     render(
         Path(options.template),
         Path(options.output),
@@ -94,6 +105,8 @@ def main() -> int:
         index_b64=base64.b64encode(index).decode("ascii"),
         verifier_b64=base64.b64encode(verifier).decode("ascii"),
         trust_mode=options.trust_mode,
+        pqc_root_keys_b64=pqc_root_keys_b64,
+        pqc_hybrid=options.pqc_hybrid,
         product_version=options.product_version,
         payload_sha256=options.payload_sha256,
         control_sha256=options.control_sha256,

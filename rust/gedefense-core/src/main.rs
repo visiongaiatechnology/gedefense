@@ -92,7 +92,7 @@ use canary::{collect_canary_roots, CanaryBroker};
 use malware::{handle_user_scan, MalwareScanner};
 #[cfg(test)]
 use process_control::valid_rule_token;
-use process_control::{lookup_identity, peer_uid, pidfd_signal};
+use process_control::{lookup_identity, pidfd_signal, verify_core_ipc_peer};
 use quarantine::{FileIdentity, QuarantineBroker};
 use std::{
     collections::{HashSet, VecDeque},

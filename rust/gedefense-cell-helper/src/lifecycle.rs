@@ -3,9 +3,11 @@
 //! cgroupfs. Burn is idempotent and generation/UUID-bound; the ledger is
 //! append-only (`0x1f`-separated `k=v`, fsync, 1 MiB rotation).
 use std::collections::BTreeMap;
+use std::ffi::CString;
 use std::fs;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use crate::config;
@@ -65,28 +67,101 @@ fn cg_read(dir: &Path, file: &str) -> Result<String, ErrorCode> {
     fs::read_to_string(dir.join(file)).map(|s| s.trim().to_string()).map_err(|_| ErrorCode::Internal)
 }
 fn cg_id(dir: &Path) -> Result<u64, ErrorCode> { Ok(fs::symlink_metadata(dir).map_err(|_| ErrorCode::Internal)?.ino()) }
+fn open_dir_nofollow(dir: &Path) -> Result<OwnedFd, ErrorCode> {
+    let dir_c = CString::new(dir.as_os_str().as_bytes()).map_err(|_| ErrorCode::Internal)?;
+    let raw = unsafe {
+        libc::open(
+            dir_c.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if raw < 0 { return Err(ErrorCode::Internal); }
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } != 0 { return Err(ErrorCode::Internal); }
+    if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR { return Err(ErrorCode::Internal); }
+    let euid = unsafe { libc::geteuid() };
+    let sticky_if_group_writable = (st.st_mode & 0o020) == 0 || (st.st_mode & (libc::S_ISVTX as libc::mode_t)) != 0;
+    if (st.st_mode & 0o002) != 0 || (euid == 0 && (st.st_uid != 0 || !sticky_if_group_writable)) {
+        return Err(ErrorCode::Internal);
+    }
+    Ok(fd)
+}
+fn open_ledger_append_at(dir_fd: RawFd, name: &CString, exclusive: bool) -> Result<(fs::File, libc::stat), ErrorCode> {
+    let mut flags = libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    if exclusive { flags |= libc::O_EXCL; }
+    let raw = unsafe { libc::openat(dir_fd, name.as_ptr(), flags, 0o640 as libc::mode_t) };
+    if raw < 0 { return Err(ErrorCode::Internal); }
+    let fd = unsafe { OwnedFd::from_raw_fd(raw) };
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } != 0 { return Err(ErrorCode::Internal); }
+    let euid = unsafe { libc::geteuid() };
+    if (st.st_mode & libc::S_IFMT) != libc::S_IFREG || st.st_uid != euid || (st.st_mode & 0o002) != 0 || (euid == 0 && (st.st_mode & 0o022) != 0) {
+        return Err(ErrorCode::Internal);
+    }
+    Ok((fs::File::from(fd), st))
+}
+fn split_ledger_path(path: &Path) -> Result<(&Path, CString, CString), ErrorCode> {
+    let name = path.file_name().and_then(|n| n.to_str()).ok_or(ErrorCode::Internal)?;
+    if name.is_empty() || name == "." || name == ".." { return Err(ErrorCode::Internal); }
+    let parent = match path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p,
+        _ => Path::new("."),
+    };
+    let file_c = CString::new(name.as_bytes()).map_err(|_| ErrorCode::Internal)?;
+    let rotated_c = CString::new(format!("{name}.1").into_bytes()).map_err(|_| ErrorCode::Internal)?;
+    Ok((parent, file_c, rotated_c))
+}
 /// Append-only burn ledger (own bounded text format, one line per event).
 pub struct BurnLedger { path: PathBuf }
 impl BurnLedger {
     pub fn open(path: PathBuf) -> Result<Self, ErrorCode> {
-        if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|_| ErrorCode::Internal)?; }
-        let ledger = BurnLedger { path };
-        if let Ok(md) = fs::metadata(&ledger.path) {
-            if !md.is_file() { return Err(ErrorCode::Internal); }
+        let (parent, file_c, _) = split_ledger_path(&path)?;
+        if let Ok(md) = fs::symlink_metadata(parent) {
+            if md.file_type().is_symlink() || !md.is_dir() { return Err(ErrorCode::Internal); }
+        } else {
+            fs::create_dir_all(parent).map_err(|_| ErrorCode::Internal)?;
         }
-        Ok(ledger)
+        let dir_fd = open_dir_nofollow(parent)?;
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        let rc = unsafe { libc::fstatat(dir_fd.as_raw_fd(), file_c.as_ptr(), &mut st, libc::AT_SYMLINK_NOFOLLOW) };
+        if rc == 0 {
+            let euid = unsafe { libc::geteuid() };
+            if (st.st_mode & libc::S_IFMT) != libc::S_IFREG || st.st_uid != euid || (st.st_mode & 0o002) != 0 || (euid == 0 && (st.st_mode & 0o022) != 0) {
+                return Err(ErrorCode::Internal);
+            }
+            // Also validate direct O_NOFOLLOW open on existing file (refuses symlink races).
+            let _ = open_ledger_append_at(dir_fd.as_raw_fd(), &file_c, false)?;
+        } else if std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT) {
+            return Err(ErrorCode::Internal);
+        }
+        Ok(BurnLedger { path })
     }
     pub fn append(&mut self, entry: &BurnLedgerEntry) -> Result<(), ErrorCode> {
         use std::io::Write;
         let line = entry.to_line();
-        let len = fs::metadata(&self.path).map(|m| m.len()).unwrap_or(0);
-        if len + line.len() as u64 > LEDGER_MAX_BYTES {
-            let name = self.path.file_name().and_then(|n| n.to_str()).ok_or(ErrorCode::Internal)?;
-            let rotated = self.path.with_file_name(format!("{}.1", name));
-            let _ = fs::remove_file(&rotated);
-            if self.path.exists() { fs::rename(&self.path, &rotated).map_err(|_| ErrorCode::Internal)?; }
+        let (parent, file_c, rotated_c) = split_ledger_path(&self.path)?;
+        let dir_fd = open_dir_nofollow(parent)?;
+        let (mut f, st) = open_ledger_append_at(dir_fd.as_raw_fd(), &file_c, false)?;
+        let len = u64::try_from(st.st_size).map_err(|_| ErrorCode::Internal)?;
+        if len.saturating_add(line.len() as u64) > LEDGER_MAX_BYTES {
+            let mut rot_st: libc::stat = unsafe { std::mem::zeroed() };
+            let rot_rc = unsafe { libc::fstatat(dir_fd.as_raw_fd(), rotated_c.as_ptr(), &mut rot_st, libc::AT_SYMLINK_NOFOLLOW) };
+            if rot_rc == 0 {
+                if (rot_st.st_mode & libc::S_IFMT) != libc::S_IFREG { return Err(ErrorCode::Internal); }
+                if unsafe { libc::unlinkat(dir_fd.as_raw_fd(), rotated_c.as_ptr(), 0) } != 0 {
+                    return Err(ErrorCode::Internal);
+                }
+            } else if std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT) {
+                return Err(ErrorCode::Internal);
+            }
+            if unsafe { libc::renameat(dir_fd.as_raw_fd(), file_c.as_ptr(), dir_fd.as_raw_fd(), rotated_c.as_ptr()) } != 0 {
+                return Err(ErrorCode::Internal);
+            }
+            drop(f);
+            let (fresh_f, _) = open_ledger_append_at(dir_fd.as_raw_fd(), &file_c, true)?;
+            f = fresh_f;
         }
-        let mut f = fs::OpenOptions::new().create(true).append(true).mode(0o640).open(&self.path).map_err(|_| ErrorCode::Internal)?;
         f.write_all(line.as_bytes()).map_err(|_| ErrorCode::Internal)?;
         f.sync_all().map_err(|_| ErrorCode::Internal)
     }
@@ -175,7 +250,7 @@ impl CellRegistry {
     /// Idempotent burn: cgroup.kill, seal + hash export, ledger, cleanup.
     pub fn burn(&mut self, uuid: &str, generation: u64, cgroup_id: u64, evidence_id: &str,
         reason: &str, now: TimeSample) -> Result<ExportMeta, ErrorCode> {
-        let (cgroup_path, pid, export_path, max_export) = {
+        let (cgroup_path, export_path, max_export) = {
             let entry = self.checked_entry_mut(uuid, generation, cgroup_id)?;
             if entry.record.state == CellState::Burned {
                 return Ok(ExportMeta { size: entry.record.export_size, sha256: entry.record.export_sha256.clone(), kind: "file".into() });
@@ -184,12 +259,15 @@ impl CellRegistry {
             entry.record.state = CellState::Burning;
             entry.record.burn_reason = token_or_dash(reason);
             entry.record.evidence_id = token_or_dash(evidence_id);
-            (entry.record.cgroup_path.clone(), entry.handle.pid, entry.handle.export_path.clone(), entry.max_export_bytes)
+            (entry.record.cgroup_path.clone(), entry.handle.export_path.clone(), entry.max_export_bytes)
         };
         if let Some(entry) = self.entries.get_mut(uuid) {
             if entry.handle.pid > 0 { let _ = crate::sandbox::kill(&mut entry.handle); }
         }
-        self.cg_kill(&cgroup_path, pid);
+        let (remaining_pid, remaining_start) = self.entries.get(uuid)
+            .map(|e| (e.handle.pid, e.handle.pid_start_ticks))
+            .unwrap_or((-1, 0));
+        self.cg_kill(&cgroup_path, remaining_pid, remaining_start);
         let target = self.entries.get_mut(uuid).expect("burn entry").export.take();
         if let Some(target) = target.as_ref() {
             if let Err(code) = target.flush_sync(max_export) {
@@ -255,7 +333,7 @@ impl CellRegistry {
             let uuid = name.trim_start_matches(CGROUP_PREFIX).to_string();
             if self.entries.get(&uuid).map(|e| !e.record.state.is_terminal()).unwrap_or(false) { continue; }
             let cgroup_id = cg_id(&dir).unwrap_or(0);
-            self.cg_kill(&dir, 0);
+            self.cg_kill(&dir, 0, 0);
             self.cg_remove(&dir);
             let profile = self.entries.get(&uuid).map(|e| e.record.profile.clone()).unwrap_or_default();
             let entry = BurnLedgerEntry { ts: now.wall_s, uuid: uuid.clone(), generation: 0, cgroup_id, profile,
@@ -302,15 +380,20 @@ impl CellRegistry {
         cg_write(path, "cgroup.procs", &pid.to_string())?;
         cg_id(path)
     }
-    fn cg_kill(&mut self, path: &Path, pid: i32) {
+    fn cg_kill(&mut self, path: &Path, mut pid: i32, expected_start: u64) {
         let _ = cg_write(path, "cgroup.kill", "1");
-        // SAFETY: SIGKILL + non-blocking waitpid reap so burned cells do not accumulate
-        // zombies against LimitNPROC=512 (LIN-M04).
-        if pid > 0 { unsafe { libc::kill(pid, libc::SIGKILL) }; }
+        // SAFETY: only signal via pidfd verified against the spawn start-time;
+        // never issue an unverified numeric libc::kill after reap (FIND-018d).
+        if pid > 0 && expected_start > 0 {
+            let _ = crate::sandbox::signal_verified_pidfd(pid, expected_start, libc::SIGKILL);
+        }
         for _ in 0..50 {
             if pid > 0 {
                 let mut status: libc::c_int = 0;
-                unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+                let r = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+                if r == pid || (r < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD)) {
+                    pid = -1;
+                }
             }
             if fs::read_to_string(path.join("cgroup.procs")).map(|s| s.trim().is_empty()).unwrap_or(true) { break; }
             std::thread::sleep(std::time::Duration::from_millis(20));

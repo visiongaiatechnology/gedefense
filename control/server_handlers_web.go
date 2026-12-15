@@ -60,6 +60,7 @@ var webAssetAllowlist = map[string]bool{
 	// The overview threat map: its module and its stylesheet. Both are part of the dashboard surface,
 	// so they belong in the allowlist - the exhaustive test refuses a file that is embedded but not
 	// reachable, and equally a file that is reachable but not embedded.
+	"overview-attack-intel.js": true,
 	"overview-map.css":         true,
 	"overview-map.js":          true,
 	"overview-map-data.js":     true,

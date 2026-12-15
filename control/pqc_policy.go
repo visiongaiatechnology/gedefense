@@ -23,25 +23,113 @@ package main
 // explicitly re-persist the intent with the V2 writer.
 
 import (
+	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/visiongaiatechnology/gedefense/control/pqc"
 )
+
+func resolvePinnedPolicyPQCPublicKey(cfg PolicyConfig) ([]byte, []byte, bool, error) {
+	var shaPin []byte
+	hasPin := false
+	if rawHex := strings.TrimSpace(os.Getenv(policyPQCPinnedPubKeySHA256Env)); rawHex != "" {
+		decoded, err := hex.DecodeString(rawHex)
+		if err != nil || len(decoded) != sha256.Size {
+			return nil, nil, true, fmt.Errorf("%w: invalid %s", ErrPQCSignerUnavailable, policyPQCPinnedPubKeySHA256Env)
+		}
+		shaPin = decoded
+		hasPin = true
+	}
+	requireRoot := strings.TrimSpace(os.Getenv(policyRequireRootPinEnv)) == "1"
+	var rawPin []byte
+	if pinFile := strings.TrimSpace(os.Getenv(policyPQCPinnedPubKeyFileEnv)); pinFile != "" {
+		pinned, err := readPinnedPublicKeyFile(pinFile, pqc.MLDSA87PublicKeySize, requireRoot || isRootPolicyPinPath(pinFile))
+		if err != nil {
+			return nil, nil, true, fmt.Errorf("%w: policy PQC pin: %v", ErrPQCSignerUnavailable, err)
+		}
+		rawPin = pinned
+		hasPin = true
+	} else if isRootPolicyPinPath(cfg.PublicKeyFile + ".mldsa87") {
+		if _, err := os.Lstat(cfg.PublicKeyFile + ".mldsa87"); err == nil {
+			pinned, pinErr := readPinnedPublicKeyFile(cfg.PublicKeyFile+".mldsa87", pqc.MLDSA87PublicKeySize, true)
+			if pinErr != nil {
+				return nil, nil, true, fmt.Errorf("%w: policy PQC root public key: %v", ErrPQCSignerUnavailable, pinErr)
+			}
+			rawPin = pinned
+			hasPin = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, nil, true, fmt.Errorf("%w: %v", ErrPQCSignerUnavailable, err)
+		}
+	} else if isProductionPolicyPath(cfg.SigningKeyFile) || isProductionPolicyPath(cfg.PublicKeyFile) {
+		if _, err := os.Lstat(defaultEtcPolicyPQCPubKeyPin); err == nil {
+			pinned, pinErr := readPinnedPublicKeyFile(defaultEtcPolicyPQCPubKeyPin, pqc.MLDSA87PublicKeySize, true)
+			if pinErr != nil {
+				return nil, nil, true, fmt.Errorf("%w: policy PQC root pin: %v", ErrPQCSignerUnavailable, pinErr)
+			}
+			rawPin = pinned
+			hasPin = true
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, nil, true, fmt.Errorf("%w: %v", ErrPQCSignerUnavailable, err)
+		}
+	}
+	return rawPin, shaPin, hasPin, nil
+}
 
 // newPolicyPQCSigner loads/creates the ML-DSA-87 key pair next to the legacy
 // Ed25519 policy key. The public key lives in a separate 2592-byte anchor file;
 // both paths keep the legacy key's naming scheme plus a ".mldsa87" suffix.
 func newPolicyPQCSigner(cfg PolicyConfig, storage *StorageCipher) (*runtimePQCSigner, error) {
-	return newRuntimePQCSigner(
+	rawPin, shaPin, hasPin, pinErr := resolvePinnedPolicyPQCPublicKey(cfg)
+	if pinErr != nil {
+		return nil, pinErr
+	}
+	privPath := cfg.SigningKeyFile + ".mldsa87"
+	pubPath := cfg.PublicKeyFile + ".mldsa87"
+	if _, err := os.Lstat(privPath); errors.Is(err, os.ErrNotExist) {
+		if hasPin {
+			return nil, fmt.Errorf("%w: policy PQC signing key missing while external public key pin is configured", ErrPQCSignerUnavailable)
+		}
+		if _, pubErr := os.Lstat(pubPath); pubErr == nil {
+			return nil, fmt.Errorf("%w: policy PQC signing key missing while public key anchor already exists", ErrPQCSignerUnavailable)
+		} else if !errors.Is(pubErr, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %v", ErrPQCSignerUnavailable, pubErr)
+		}
+	} else if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrPQCSignerUnavailable, err)
+	}
+	signer, err := newRuntimePQCSigner(
 		storage,
-		cfg.SigningKeyFile+".mldsa87",
-		cfg.PublicKeyFile+".mldsa87",
+		privPath,
+		pubPath,
 		"policy-pqc-signing-key",
 		pqc.DomainPolicySnapshot,
 	)
+	if err != nil {
+		return nil, err
+	}
+	if hasPin {
+		pubBytes := signer.PublicKeyBytes()
+		if len(rawPin) == pqc.MLDSA87PublicKeySize && !bytes.Equal(pubBytes, rawPin) {
+			signer.Zeroize()
+			return nil, fmt.Errorf("%w: policy PQC public key does not match external pinned anchor", ErrPQCSignerUnavailable)
+		}
+		if len(shaPin) == sha256.Size {
+			digest := sha256.Sum256(pubBytes)
+			if subtle.ConstantTimeCompare(digest[:], shaPin) != 1 {
+				signer.Zeroize()
+				return nil, fmt.Errorf("%w: policy PQC public key digest does not match external pin", ErrPQCSignerUnavailable)
+			}
+		}
+	}
+	return signer, nil
 }
 
 // legacyPolicySignerLabel is the operator-facing label of the V1 key.

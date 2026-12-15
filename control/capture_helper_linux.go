@@ -15,7 +15,9 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -69,13 +71,13 @@ func serveCaptureHelper(ctx context.Context, socketPath string, openCapture capt
 		_ = listener.Close()
 		_ = os.Remove(socketPath)
 	}()
-	if err := os.Chmod(socketPath, 0o600); err != nil {
+	if err := os.Chmod(socketPath, 0o660); err != nil {
 		return fmt.Errorf("chmod capture helper socket: %w", err)
 	}
 	if onListening != nil {
 		onListening()
 	}
-	log.Printf("capture helper listening on %s (mode=0600, uid=%d)", socketPath, os.Getuid())
+	log.Printf("capture helper listening on %s (mode=0660, uid=%d)", socketPath, os.Getuid())
 
 	sem := make(chan struct{}, maxCaptureHelperConns)
 	var wg sync.WaitGroup
@@ -121,6 +123,31 @@ func serveCaptureHelper(ctx context.Context, socketPath string, openCapture capt
 	return nil
 }
 
+func lookupControlUID() (uint32, bool) {
+	acct, err := user.Lookup("gedefense")
+	if err != nil || acct == nil {
+		return 0, false
+	}
+	parsed, err := strconv.ParseUint(acct.Uid, 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(parsed), true
+}
+
+func verifyCaptureHelperPeerCredentials(cred syscall.Ucred, selfUID uint32, selfPID int32, controlUID uint32, hasControlUID bool) error {
+	if cred.Uid == 0 {
+		return nil
+	}
+	if hasControlUID && cred.Uid == controlUID {
+		return nil
+	}
+	if cred.Uid == selfUID && (!hasControlUID || cred.Pid == selfPID) {
+		return nil
+	}
+	return fmt.Errorf("peer uid %d pid %d is not permitted (expected control uid or root)", cred.Uid, cred.Pid)
+}
+
 func verifyCaptureHelperPeer(conn net.Conn) error {
 	unixConn, ok := conn.(*net.UnixConn)
 	if !ok {
@@ -141,11 +168,11 @@ func verifyCaptureHelperPeer(conn net.Conn) error {
 	if sockErr != nil {
 		return sockErr
 	}
-	selfUID := uint32(os.Getuid())
-	if cred.Uid != selfUID && cred.Uid != 0 {
-		return fmt.Errorf("peer uid %d is not permitted (expected %d)", cred.Uid, selfUID)
+	if cred == nil {
+		return errors.New("missing peer credentials")
 	}
-	return nil
+	controlUID, hasControlUID := lookupControlUID()
+	return verifyCaptureHelperPeerCredentials(*cred, uint32(os.Getuid()), int32(os.Getpid()), controlUID, hasControlUID)
 }
 
 func handleCaptureHelperConn(ctx context.Context, conn net.Conn, openCapture captureOpener, runProc procExitRunner) {

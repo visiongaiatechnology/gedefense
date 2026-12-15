@@ -118,7 +118,11 @@ func (s *L7EdgeService) newReverseProxy(upstream *url.URL, network, address stri
 		Rewrite: func(request *httputil.ProxyRequest) {
 			normalized, _ := request.In.Context().Value(l7EdgeRequestContextKey{}).(l7NormalizedRequest)
 			request.SetURL(upstream)
-			request.Out.Host = request.In.Host
+			if normalized.Host != "" {
+				request.Out.Host = normalized.Host
+			} else {
+				request.Out.Host = request.In.Host
+			}
 			for _, header := range append([]string{
 				l7EdgeClientIPHeader, l7EdgeSchemeHeader, "X-Gedefense-Request-Id",
 				"Forwarded", "X-Forwarded-For", "X-Forwarded-Proto", "X-Forwarded-Host", "X-Real-Ip",
@@ -262,6 +266,19 @@ func (s *L7EdgeService) handle(w http.ResponseWriter, r *http.Request) {
 	if scheme != "http" && scheme != "https" {
 		writeL7EdgeJSON(w, http.StatusBadRequest, "invalid proxy metadata")
 		return
+	}
+	host, hostErr := normalizeL7Host(r.Host)
+	if hostErr != nil {
+		writeL7EdgeJSON(w, http.StatusBadRequest, "invalid host")
+		return
+	}
+	if s.live != nil && !l7SelfTestPeerAuthorized(r.Context(), r) {
+		if snap := s.live.current(); snap != nil {
+			if _, ok := snap.hostAllowed(host); !ok {
+				writeL7EdgeJSON(w, http.StatusForbidden, "host not allowed")
+				return
+			}
+		}
 	}
 
 	rawBody, err := readL7EdgeBody(w, r, s.runtimeConfig().MaxBodyBytes)

@@ -242,7 +242,7 @@ void TestStatusClient::pollsAndParsesReply()
     QVERIFY(payload.valid);
     QCOMPARE(payload.state, StatusState::Secure);
     QCOMPARE(payload.productVersion, QStringLiteral("5.1.0-beta.2"));
-    QCOMPARE(payload.nodeName, QStringLiteral("visiongaia.de"));
+    QCOMPARE(payload.nodeName, QStringLiteral("prod-node.example.com"));
     QVERIFY(payload.ebpfActive.has_value());
     QCOMPARE(*payload.ebpfActive, true);
     QVERIFY(payload.blockedActive.has_value());

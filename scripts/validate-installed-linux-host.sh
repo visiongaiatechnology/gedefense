@@ -5,7 +5,34 @@ set -Eeuo pipefail
 readonly cert=/etc/vgt/gedefense/tls/access.crt
 readonly tls_key=/etc/vgt/gedefense/tls/access.key
 readonly gateway_cert=/etc/vgt/gedefense-access/access.crt
-readonly token=/var/lib/vgt/gedefense/dashboard.token
+readonly config_file=/etc/vgt/gedefense/gedefense.toml
+readonly default_token=/var/lib/vgt/gedefense-access/dashboard.token
+resolve_token_path() {
+  if [[ -f $config_file && ! -L $config_file ]]; then
+    python3 - "$config_file" "$default_token" <<'PY'
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text(encoding='utf-8', errors='replace')
+in_dashboard = False
+for raw in text.splitlines():
+    line = raw.split('#', 1)[0].strip()
+    if not line:
+        continue
+    if line.startswith('[') and line.endswith(']'):
+        in_dashboard = (line.strip('[]').strip() == 'dashboard')
+        continue
+    if in_dashboard:
+        m = re.match(r'^token_file\s*=\s*"([^"]+)"\s*$', line)
+        if m:
+            print(m.group(1))
+            raise SystemExit(0)
+print(sys.argv[2])
+PY
+  else
+    printf '%s\n' "$default_token"
+  fi
+}
+readonly token=$(resolve_token_path)
 readonly core_socket=/run/vgt-gedefense/core.sock
 readonly release=/opt/vgt/gedefense/current
 readonly cell_helper="${release}/libexec/gedefense-cell-helper"

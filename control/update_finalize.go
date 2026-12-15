@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +41,11 @@ type updateFinalizeHooks struct {
 	rebaseline     func(version, reason string) (FIMRebaselineResult, TitanRebaselineAcceptance, error)
 }
 
-var updateFinalizeHooksOverride *updateFinalizeHooks
+var (
+	updateFinalizeHooksOverride *updateFinalizeHooks
+	updateSlotRootOverride      string
+	errNoActiveReleaseSlot      = errors.New("no active release slot")
+)
 
 // updateFinalizeRecord is the idempotency record of one completed finalize.
 type updateFinalizeRecord struct {
@@ -59,11 +65,56 @@ var (
 )
 
 // activeSlotVersion reads the currently active release version through the
-// updater slot API without mutating anything.
+// updater slot API without mutating anything. Only an explicit
+// errNoActiveReleaseSlot indicates a fresh install with no current slot; any
+// read, permission, symlink, or parse failure fails closed.
 func activeSlotVersion() (string, error) {
+	root := "/opt/vgt/gedefense"
+	if updateSlotRootOverride != "" {
+		root = updateSlotRootOverride
+	}
+	return activeSlotVersionAt(root)
+}
+
+func activeSlotVersionAt(root string) (string, error) {
+	if root == "" || !filepath.IsAbs(root) {
+		return "", errors.New("invalid release root path")
+	}
+	rootInfo, err := os.Lstat(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", errNoActiveReleaseSlot
+	}
+	if err != nil {
+		return "", err
+	}
+	if !rootInfo.IsDir() || rootInfo.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New("release root is not a real directory")
+	}
+	releasesDir := filepath.Join(root, "releases")
+	releasesInfo, releasesErr := os.Lstat(releasesDir)
+	if releasesErr != nil && !errors.Is(releasesErr, os.ErrNotExist) {
+		return "", releasesErr
+	}
+	if releasesErr == nil && (!releasesInfo.IsDir() || releasesInfo.Mode()&os.ModeSymlink != 0) {
+		return "", errors.New("releases directory is not a real directory")
+	}
+	currentLink := filepath.Join(root, "current")
+	if _, curErr := os.Lstat(currentLink); errors.Is(curErr, os.ErrNotExist) {
+		if _, prevErr := os.Lstat(filepath.Join(root, "previous")); prevErr == nil {
+			return "", errors.New("previous release slot exists without an active current slot")
+		} else if !errors.Is(prevErr, os.ErrNotExist) {
+			return "", prevErr
+		}
+		return "", errNoActiveReleaseSlot
+	} else if curErr != nil {
+		return "", curErr
+	}
+	if errors.Is(releasesErr, os.ErrNotExist) {
+		return "", errors.New("releases directory missing while current slot exists")
+	}
 	config := updater.DefaultConfig()
 	instance, err := updater.New(updater.Config{
-		RootDir:                "/opt/vgt/gedefense",
+		RootDir:                root,
 		PinnedReleasePublicKey: config.PinnedReleasePublicKey,
 	})
 	if err != nil {
@@ -74,7 +125,7 @@ func activeSlotVersion() (string, error) {
 		return "", err
 	}
 	if state.Current == "" {
-		return "", errors.New("no active release slot")
+		return "", errNoActiveReleaseSlot
 	}
 	return state.Current, nil
 }

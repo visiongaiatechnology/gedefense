@@ -282,6 +282,8 @@ var fabricSettingDefinitions = []fabricSettingDefinition{
 		desc: "Restart required. Only loopback and link-local HTTP upstreams are accepted."},
 	{module: "l7", group: "Inline Edge", key: "inline_max_response_bytes", label: "Max Response Bytes", kind: FabricTypeInteger, def: 65536, min: intPtr(0), max: intPtr(16777216), class: FabricApplyHot, risk: FabricRiskMedium,
 		desc: "Maximum response prefix inspected for information disclosure."},
+	{module: "l7", group: "Inline Edge", key: "allowed_hosts", label: "Allowed Hosts", kind: FabricTypeList, class: FabricApplyHot, risk: FabricRiskHigh,
+		desc: "Optional canonical Host header allowlist enforced at the L7 inline edge. Empty permits any structurally valid Host while client rate limits remain keyed without untrusted Host rotation."},
 	{module: "l7", group: "TLS Defense", key: "tls_enabled", label: "TLS Sensor", kind: FabricTypeBoolean, def: true, class: FabricApplyRestart, risk: FabricRiskHigh,
 		desc: "Restart required: the TLS inspection engine is constructed at service start. Disabling removes TLS coverage from readiness."},
 	{module: "l7", group: "TLS Defense", key: "tls_allowed_domains", label: "Allowed Domains", kind: FabricTypeList, class: FabricApplyReload, risk: FabricRiskHigh,

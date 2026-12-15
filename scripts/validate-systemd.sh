@@ -68,6 +68,7 @@ mkdir -p "${TEST_ROOT}/var/lib/vgt/gedefense/parser-inputs" \
   "${TEST_ROOT}/var/lib/vgt/gedefense/parser-exports" \
   "${TEST_ROOT}/var/lib/vgt/gedefense/quarantine" \
   "${TEST_ROOT}/var/lib/vgt/gedefense/canaries" \
+  "${TEST_ROOT}/var/lib/vgt/gedefense-access" \
   "${TEST_ROOT}/etc/vgt/gedefense/secrets" \
   "${TEST_ROOT}/etc/sysctl.d" \
   "${TEST_ROOT}/run/vgt-gedefense" \
@@ -276,10 +277,10 @@ capture_unit=$(
   <"$UNIT_DIR/gedefense-capture-helper.service"
 )
 for directive in \
-  'User=gedefense' \
-  'Group=gedefense' \
+  'User=gedefense-capture' \
+  'Group=gedefense-capture' \
   'RuntimeDirectory=vgt-gedefense-capture' \
-  'RuntimeDirectoryMode=0700' \
+  'RuntimeDirectoryMode=0750' \
   'NoNewPrivileges=true' \
   'ProtectSystem=strict' \
   'ProtectHome=true' \
@@ -287,13 +288,22 @@ for directive in \
   'IPAddressDeny=any' \
   'ReadOnlyPaths=/opt/vgt/gedefense/current' \
   'ReadWritePaths=/run/vgt-gedefense-capture' \
+  'InaccessiblePaths=/etc/vgt/gedefense /var/lib/vgt/gedefense /var/lib/vgt/gedefense-access /run/vgt-gedefense' \
   '--capture-helper' \
   '--capture-helper-socket=/run/vgt-gedefense-capture/capture.sock'; do
   grep -Fq -- "$directive" <<<"$capture_unit" || {
-    printf 'gedefense-capture-helper.service is missing required FIND-008 directive: %s\n' "$directive" >&2
+    printf 'gedefense-capture-helper.service is missing required FIND-008/FIND-001 directive: %s\n' "$directive" >&2
     exit 1
   }
 done
+if grep -Eq '^[[:space:]]*(User|Group)=gedefense([[:space:]]|$)' <<<"$capture_unit"; then
+  printf 'gedefense-capture-helper.service must not run under the control-plane gedefense user/group (FIND-001).\n' >&2
+  exit 1
+fi
+grep -Eq '^[[:space:]]*SupplementaryGroups=.*\bgedefense-capture\b' <<<"$control_unit" || {
+  printf 'gedefense-control.service must include SupplementaryGroups=gedefense-capture (FIND-001).\n' >&2
+  exit 1
+}
 capture_capabilities=$(grep -E '^[[:space:]]*(CapabilityBoundingSet|AmbientCapabilities)=' <<<"$capture_unit" | sed 's/^[[:space:]]*//' || true)
 expected_capture_capabilities=$'CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN\nAmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN'
 if [[ "$capture_capabilities" != "$expected_capture_capabilities" ]]; then

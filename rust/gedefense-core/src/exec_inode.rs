@@ -96,6 +96,9 @@ const AUTH_EXEC_PATHS: &[&str] = &[
     "/usr/sbin/sshd-session",
     "/usr/bin/sshd",
     "/usr/lib/ssh/sshd-session",
+    "/usr/lib/openssh/sshd-session",
+    "/opt/openssh-pqc/sbin/sshd",
+    "/opt/openssh-pqc/libexec/sshd-session",
     "/usr/bin/sudo",
     "/usr/bin/su",
     "/usr/bin/passwd",
@@ -150,7 +153,11 @@ const AUTH_EXEC_PATHS: &[&str] = &[
     "/usr/bin/gedefense-control",
 ];
 /// System binaries with the full ransom exemption (never credential readers).
-/// v6.3.2 AP 1: the Debian/Ubuntu maintenance programs moved to
+/// FIND-002: strictly scoped to narrow, non-scriptable package/system
+/// maintenance binaries and packaged mail binaries; general-purpose script
+/// interpreters, shells, archivers, sync tools, and build toolchains must never
+/// receive `EXEC_INODE_ALLOW_RANSOM_FULL`.
+/// v6.3.2 AP 1: Debian/Ubuntu maintenance programs remain in
 /// [`MAINTENANCE_RENAME_PATHS`] so their entropy signal stays live.
 const SYSTEM_RANSOM_PATHS: &[&str] = &[
     "/usr/bin/systemctl",
@@ -161,7 +168,6 @@ const SYSTEM_RANSOM_PATHS: &[&str] = &[
     "/usr/lib/apt/methods/gpgv",
     "/usr/bin/pacman",
     "/usr/bin/pacman-conf",
-    "/usr/bin/makepkg",
     "/usr/bin/dnf",
     "/usr/bin/dnf5",
     "/usr/bin/yum",
@@ -169,40 +175,6 @@ const SYSTEM_RANSOM_PATHS: &[&str] = &[
     "/usr/bin/zypper",
     "/usr/bin/mkinitcpio",
     "/usr/bin/dracut",
-    "/usr/bin/tar",
-    "/usr/bin/gzip",
-    "/usr/bin/zstd",
-    "/usr/bin/bzip2",
-    "/usr/bin/xz",
-    "/usr/bin/unzip",
-    "/usr/bin/git",
-    "/usr/bin/rsync",
-    "/usr/bin/gcc",
-    "/usr/bin/g++",
-    "/usr/bin/clang",
-    "/usr/bin/clang++",
-    "/usr/bin/ld",
-    "/usr/bin/ld.bfd",
-    "/usr/bin/ld.gold",
-    "/usr/bin/lld",
-    "/usr/bin/make",
-    "/usr/bin/cmake",
-    "/usr/bin/ninja",
-    "/usr/bin/cargo",
-    "/usr/bin/rustc",
-    "/usr/bin/python3",
-    "/usr/bin/node",
-    "/usr/bin/go",
-    "/usr/lib/go/bin/go",
-    "/usr/local/go/bin/go",
-    "/usr/lib/go/pkg/tool/linux_amd64/compile",
-    "/usr/lib/go/pkg/tool/linux_amd64/link",
-    "/usr/lib/go/pkg/tool/linux_amd64/cgo",
-    "/usr/lib/go/pkg/tool/linux_amd64/asm",
-    "/usr/local/go/pkg/tool/linux_amd64/compile",
-    "/usr/local/go/pkg/tool/linux_amd64/link",
-    "/usr/local/go/pkg/tool/linux_amd64/cgo",
-    "/usr/local/go/pkg/tool/linux_amd64/asm",
     // v6.3.2 AP 1 (FIND-NEW-02): system mail binaries. Dovecot's `mail_crypt`
     // plugin legitimately writes high-entropy ciphertext (prime256v1) and
     // performs Maildir renames during startup and IMAP/LMTP/POP3 delivery; a

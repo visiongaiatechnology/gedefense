@@ -134,9 +134,24 @@ else
 fi
 
 if (( have_git == 1 )); then
-  echo "== keygen + sign + verify (offline rehearsal) =="
+  echo "== keygen + sign + verify (offline rehearsal on clean git fixture) =="
+  clean_repo="$work/clean-repo"
+  mkdir -p "$clean_repo/control" "$clean_repo/gateway" "$clean_repo/rust"
+  cp "$ROOT/VERSION" "$clean_repo/VERSION"
+  cp "$ROOT/TOOLCHAINS.lock" "$clean_repo/TOOLCHAINS.lock"
+  cp "$ROOT/Makefile" "$clean_repo/Makefile"
+  cp "$ROOT/control/go.mod" "$clean_repo/control/go.mod"
+  cp "$ROOT/gateway/go.mod" "$clean_repo/gateway/go.mod"
+  cp "$ROOT/rust/Cargo.lock" "$clean_repo/rust/Cargo.lock"
+  git -C "$clean_repo" init -q
+  git -C "$clean_repo" config user.email "release-test@example.invalid"
+  git -C "$clean_repo" config user.name "Release Test"
+  git -C "$clean_repo" add -A
+  git -C "$clean_repo" commit -q -m "clean fixture"
+
   "$PYTHON" "$ROOT/scripts/release-tool.py" keygen --out "$work/keys" >/dev/null
   "$PYTHON" "$ROOT/scripts/release-tool.py" gate-tree --repo "$ROOT" >/dev/null
+  "$PYTHON" "$ROOT/scripts/release-tool.py" gate-tree --repo "$clean_repo" --require-clean >/dev/null
 
   mkdir -p "$work/artifacts"
   for name in gedefense-control gedefense-core gedefense-ebpf; do
@@ -147,20 +162,57 @@ if (( have_git == 1 )); then
   printf 'signed payload fixture\n' > "$work/artifacts/payload.tar.gz"
 
   SOURCE_DATE_EPOCH=1785110400 "$PYTHON" "$ROOT/scripts/release-tool.py" sign-go-manifest \
-    --repo "$ROOT" --artifact-dir "$work/artifacts" --out "$work/artifacts/release-manifest.signed.json" \
+    --repo "$clean_repo" --artifact-dir "$work/artifacts" --out "$work/artifacts/release-manifest.signed.json" \
     --private-key "$work/keys/release-private.key" >/dev/null
-  TOOLCHAINS=$("$PYTHON" "$ROOT/scripts/release-tool.py" toolchains --repo "$ROOT")
+  TOOLCHAINS=$("$PYTHON" "$ROOT/scripts/release-tool.py" toolchains --repo "$clean_repo")
   SOURCE_DATE_EPOCH=1785110400 "$PYTHON" "$ROOT/scripts/release-tool.py" verify-manifest \
     --manifest "$work/artifacts/release-manifest.signed.json" --pubkey "$work/keys/release-public.key" \
-    --expected-version "$(tr -d '\r\n' < "$ROOT/VERSION")" --toolchains-json "$TOOLCHAINS" >/dev/null
+    --expected-version "$(tr -d '\r\n' < "$clean_repo/VERSION")" --toolchains-json "$TOOLCHAINS" \
+    --artifact-dir "$work/artifacts" >/dev/null
 
   SOURCE_DATE_EPOCH=1785110400 "$PYTHON" "$ROOT/scripts/release-tool.py" sign-index \
-    --repo "$ROOT" --artifacts-dir "$work/artifacts" --out "$work/artifacts/release-index.signed.json" \
+    --repo "$clean_repo" --artifacts-dir "$work/artifacts" --out "$work/artifacts/release-index.signed.json" \
     --private-key "$work/keys/release-private.key" >/dev/null
   "$PYTHON" "$ROOT/scripts/release-tool.py" verify-release \
     --dir "$work/artifacts" --pubkey "$work/keys/release-public.key" \
-    --expected-version "$(tr -d '\r\n' < "$ROOT/VERSION")" --require-manifest >/dev/null
-  echo "PASS: signed manifest + signed index verify"
+    --expected-version "$(tr -d '\r\n' < "$clean_repo/VERSION")" --require-manifest --check-manifests-artifacts >/dev/null
+  echo "PASS: signed manifest + signed index verify (with artifact-dir binding)"
+
+  echo "== negative: closed PQC legacy window rejects Ed25519-only manifest & index =="
+  if GEDEFENSE_PQC_LEGACY_VERIFY=0 "$PYTHON" "$ROOT/scripts/release-tool.py" verify-manifest \
+      --manifest "$work/artifacts/release-manifest.signed.json" --pubkey "$work/keys/release-public.key" \
+      --expected-version "$(tr -d '\r\n' < "$clean_repo/VERSION")" >/dev/null 2>&1; then
+    echo "FAIL: closed legacy window accepted Ed25519-only manifest" >&2
+    exit 1
+  fi
+  if GEDEFENSE_PQC_LEGACY_VERIFY=0 "$PYTHON" "$ROOT/scripts/release-tool.py" verify-index \
+      --index "$work/artifacts/release-index.signed.json" --pubkey "$work/keys/release-public.key" \
+      --expected-version "$(tr -d '\r\n' < "$clean_repo/VERSION")" >/dev/null 2>&1; then
+    echo "FAIL: closed legacy window accepted Ed25519-only index" >&2
+    exit 1
+  fi
+  echo "PASS: closed PQC legacy window rejects legacy-only manifest and index"
+
+  echo "== negative: untracked Go source file fails provenance/clean-tree gates (FIND-007) =="
+  printf 'package main\nfunc rogue() {}\n' > "$clean_repo/control/untracked_rogue.go"
+  if "$PYTHON" "$ROOT/scripts/release-tool.py" gate-tree --repo "$clean_repo" --require-clean >/dev/null 2>&1; then
+    echo "FAIL: gate-tree --require-clean accepted untracked Go source file" >&2
+    exit 1
+  fi
+  if SOURCE_DATE_EPOCH=1785110400 "$PYTHON" "$ROOT/scripts/release-tool.py" sign-go-manifest \
+      --repo "$clean_repo" --artifact-dir "$work/artifacts" --out "$work/rogue-manifest.json" \
+      --private-key "$work/keys/release-private.key" >/dev/null 2>&1; then
+    echo "FAIL: sign-go-manifest signed from repo with untracked Go source file" >&2
+    exit 1
+  fi
+  if SOURCE_DATE_EPOCH=1785110400 "$PYTHON" "$ROOT/scripts/release-tool.py" sign-index \
+      --repo "$clean_repo" --artifacts-dir "$work/artifacts" --out "$work/rogue-index.json" \
+      --private-key "$work/keys/release-private.key" >/dev/null 2>&1; then
+    echo "FAIL: sign-index signed from repo with untracked Go source file" >&2
+    exit 1
+  fi
+  rm -f "$clean_repo/control/untracked_rogue.go"
+  echo "PASS: untracked Go source file rejected by clean-tree and signing gates"
 
   echo "== negative: tampered payload must be rejected =="
   printf 'tampered\n' >> "$work/artifacts/payload.tar.gz"
@@ -261,9 +313,10 @@ bootstrap_require(){
   }
 }
 # The source bootstrap hands off to the transactional full-stack installer and
-# must not reset the runtime-state contract afterwards (FIND-003 class).
+# must enforce the 1770 root:gedefense state contract (FIND-010).
 bootstrap_forbid 'install -d -o root -g root -m 0755 "$STATE_DIR"' "bootstrap resets \$STATE_DIR to root:root 0755"
-bootstrap_require "'gedefense:gedefense:710'" "bootstrap no longer asserts the 0710 gedefense:gedefense state contract"
+bootstrap_forbid "'gedefense:gedefense:710'" "bootstrap still accepts weak 0710 gedefense:gedefense state contract"
+bootstrap_require "'root:gedefense:1770'" "bootstrap no longer asserts the 1770 root:gedefense state contract"
 bootstrap_forbid '.tmp.$$' "predictable shell temp file name remains in the bootstrap"
 bootstrap_forbid 'with_name(target.name + f".tmp.{os.getpid()}")' "predictable PID-based release-floor temp path remains in the bootstrap"
 bootstrap_require 'tempfile.mkstemp' "release floor is not written through an O_EXCL temp file"

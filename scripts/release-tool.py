@@ -82,7 +82,7 @@ def _artifact_entries(root: Path) -> list[dict[str, object]]:
                 raise security.ReleaseError(f"release artifact directory contains a symlink: {path.name}")
             continue
         lower = path.name.lower()
-        if lower.endswith((".sig", ".sha256", ".sig.b64")) or path.name in {"SHA256SUMS", "release-manifest.signed.json"}:
+        if lower.endswith((".sig", ".sha256", ".sig.b64")) or path.name in {"SHA256SUMS", "release-index.signed.json"}:
             continue
         entries.append({"name": path.name, "sha256": security.sha256_file(path), "size": path.stat().st_size, "role": _infer_role(path.name)})
     if not entries:
@@ -146,6 +146,9 @@ def cmd_keygen(args: argparse.Namespace) -> int:
 
 def cmd_gate_tree(args: argparse.Namespace) -> int:
     root = _repo_root(args.repo)
+    clean = security.repository_is_clean(root)
+    if getattr(args, "require_clean", False) and not clean:
+        raise security.GateError("working tree has uncommitted or untracked changes (git status --porcelain --untracked-files=all must be empty)")
     files = security.collect_tracked_sources(root)
     scanned = 0
     for relative in files:
@@ -162,6 +165,7 @@ def cmd_gate_tree(args: argparse.Namespace) -> int:
         "packaged_files": len(files),
         "excluded_internal_files": len(security.git_tracked_files(root)) - len(files),
         "scanned": scanned,
+        "tree_clean": clean,
         "gate": "tracked-allowlist+FORBIDDEN_MARKERS",
         "repository_marker_findings": findings,
         "repository_marker_note": (
@@ -301,6 +305,8 @@ def cmd_provenance(args: argparse.Namespace) -> int:
 
 def cmd_sign_go_manifest(args: argparse.Namespace) -> int:
     root = _repo_root(args.repo)
+    if not security.repository_is_clean(root):
+        raise security.GateError("working tree has uncommitted or untracked changes; refuse to sign release manifest")
     version = _version(root, args.version)
     epoch = _epoch(args.epoch)
     key = _private_key(args.private_key)
@@ -319,6 +325,8 @@ def cmd_sign_go_manifest(args: argparse.Namespace) -> int:
 
 def cmd_sign_index(args: argparse.Namespace) -> int:
     root = _repo_root(args.repo)
+    if not security.repository_is_clean(root):
+        raise security.GateError("working tree has uncommitted or untracked changes; refuse to sign release index")
     version = _version(root, args.version)
     epoch = _epoch(args.epoch)
     key = _private_key(args.private_key)
@@ -642,6 +650,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     gate = sub.add_parser("gate-tree", help="enforce tracked-files allowlist and FORBIDDEN_MARKERS")
     gate.add_argument("--repo", default="")
+    gate.add_argument("--require-clean", action="store_true", help="fail closed when any tracked or untracked changes exist")
     gate.set_defaults(func=cmd_gate_tree)
 
     pack = sub.add_parser("pack-source", help="build the deterministic source archive")

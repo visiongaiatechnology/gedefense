@@ -68,7 +68,10 @@ PQC_SLH_KEY_ENV = "GEDEFENSE_PQC_RELEASE_SLH_KEY"
 PQC_LEGACY_VERIFY_ENV = "GEDEFENSE_PQC_LEGACY_VERIFY"
 PQC_LEGACY_WINDOW_CLOSED_VALUES = frozenset({"0", "false", "off", "no", "disabled"})
 PQC_ENVELOPE_SCHEMA = "vgt-gedefense-pqc-root-envelope-v1"
+PQC_ROOT_KEYS_SCHEMA = "vgt-gedefense-pqc-root-keys-v1"
+PQC_ROOT_KEY_ID_DOMAIN = b"vgt-gedefense-root-key-v1\n"
 PQC_RELEASE_MANIFEST_DOMAIN = "VGT-GEDEFENSE-RELEASE-MANIFEST-V2\n"
+PQC_RELEASE_INDEX_DOMAIN = PQC_RELEASE_MANIFEST_DOMAIN
 PQC_TOOL_TIMEOUT_SECONDS = 180
 
 
@@ -167,6 +170,65 @@ def pqc_sign_envelope(payload: bytes, domain: str) -> dict[str, object]:
     if not isinstance(wrapper.get("envelope_base64"), str) or not wrapper["envelope_base64"]:
         raise ReleaseError("hybrid PQC tool returned an empty envelope")
     return wrapper
+
+
+def validate_pqc_root_keys_document(raw: bytes) -> dict[str, object]:
+    """Strictly validate a public-only vgt-gedefense-pqc-root-keys-v1 registry."""
+    document = load_json_bytes(raw, "PQC root-key registry")
+    if not isinstance(document, dict) or set(document.keys()) != {"schema", "keys"}:
+        raise ReleaseError("PQC root-key registry top-level fields are invalid")
+    if document["schema"] != PQC_ROOT_KEYS_SCHEMA:
+        raise ReleaseError("PQC root-key registry schema mismatch")
+    keys = document["keys"]
+    if not isinstance(keys, list) or not (1 <= len(keys) <= 16):
+        raise ReleaseError("PQC root-key registry key count outside bounds")
+    allowed_key_fields = {
+        "key_id",
+        "state",
+        "ml_dsa_87_public_key_base64",
+        "slh_dsa_shake_256s_public_key_base64",
+        "legacy_ed25519_public_key_base64",
+    }
+    seen: set[str] = set()
+    usable = 0
+    for entry in keys:
+        if not isinstance(entry, dict) or not set(entry.keys()) <= allowed_key_fields:
+            raise ReleaseError("PQC root-key registry entry has unexpected fields")
+        state = str(entry.get("state", "")).strip().lower()
+        if state not in {"active", "overlap", "retired"}:
+            raise ReleaseError("PQC root-key registry entry has invalid state")
+        ml_b64 = entry.get("ml_dsa_87_public_key_base64")
+        slh_b64 = entry.get("slh_dsa_shake_256s_public_key_base64")
+        if not isinstance(ml_b64, str) or not isinstance(slh_b64, str):
+            raise ReleaseError("PQC root-key registry public key fields must be strings")
+        try:
+            ml_raw = base64.b64decode(ml_b64, validate=True)
+            slh_raw = base64.b64decode(slh_b64, validate=True)
+        except (ValueError, base64.binascii.Error) as error:  # type: ignore[attr-defined]
+            raise ReleaseError(f"PQC root-key registry base64 rejected: {error}") from error
+        if base64.b64encode(ml_raw).decode("ascii") != ml_b64 or base64.b64encode(slh_raw).decode("ascii") != slh_b64:
+            raise ReleaseError("PQC root-key registry public key encoding is not canonical base64")
+        if len(ml_raw) != 2592 or len(slh_raw) != 64:
+            raise ReleaseError("PQC root-key registry public key width is invalid")
+        legacy_b64 = entry.get("legacy_ed25519_public_key_base64")
+        if legacy_b64 is not None and legacy_b64 != "":
+            if not isinstance(legacy_b64, str):
+                raise ReleaseError("PQC root-key registry legacy public key must be a string")
+            try:
+                legacy_raw = base64.b64decode(legacy_b64, validate=True)
+            except (ValueError, base64.binascii.Error) as error:  # type: ignore[attr-defined]
+                raise ReleaseError(f"PQC root-key registry legacy base64 rejected: {error}") from error
+            if len(legacy_raw) != 32 or base64.b64encode(legacy_raw).decode("ascii") != legacy_b64:
+                raise ReleaseError("PQC root-key registry legacy public key is invalid")
+        expected_id = hashlib.sha256(PQC_ROOT_KEY_ID_DOMAIN + ml_raw + slh_raw).hexdigest()
+        if entry.get("key_id") != expected_id or expected_id in seen:
+            raise ReleaseError("PQC root-key registry key_id mismatch or duplicate")
+        seen.add(expected_id)
+        if state != "retired":
+            usable += 1
+    if usable == 0:
+        raise ReleaseError("PQC root-key registry has no active or overlap key")
+    return document
 
 
 def pqc_verify_envelope(payload: bytes, wrapper: Mapping[str, object], domain: str) -> None:
@@ -916,17 +978,21 @@ def build_release_index(
 
 
 def sign_release_index(index: Mapping[str, object], key: ReleaseKey) -> bytes:
+    if pqc_hybrid_required_but_unconfigured():
+        raise ReleaseError("hybrid PQC signing needs both the ML-DSA-87 seed and the SLH-DSA key")
     validated = _validate_index(index)
     if validated["key_fingerprint"] != key.fingerprint:
         raise ReleaseError("release index key fingerprint does not match the signing key")
     payload = canonical_json_bytes(validated)
     signature = ed25519_sign(key.seed, RELEASE_INDEX_DOMAIN + payload)
-    document = {
+    document: dict[str, object] = {
         "schema": SIGNED_INDEX_SCHEMA,
         "index": validated,
         "signer": key.signer_id,
         "signature": base64url_encode(signature),
     }
+    if pqc_hybrid_sign_configured():
+        document["pqc"] = pqc_sign_envelope(RELEASE_INDEX_DOMAIN + payload, PQC_RELEASE_INDEX_DOMAIN)
     return (json.dumps(document, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
@@ -956,28 +1022,48 @@ def verify_release_index(
     artifact_root: os.PathLike[str] | str | None = None,
     artifact_files: Mapping[str, os.PathLike[str] | str] | None = None,
     revoked_fingerprints: Iterable[str] = (),
+    allow_dirty: bool = False,
+    defer_pqc_if_no_tool: bool = False,
 ) -> dict[str, object]:
     document = load_json_bytes(document_bytes, "signed release index")
-    if not isinstance(document, dict) or set(document.keys()) != {"schema", "index", "signer", "signature"}:
+    allowed_fields = {"schema", "index", "signer", "signature"}
+    if isinstance(document, dict) and "pqc" in document:
+        allowed_fields.add("pqc")
+    if not isinstance(document, dict) or set(document.keys()) != allowed_fields:
         raise ReleaseError("signed release index top-level fields are invalid")
     if document["schema"] != SIGNED_INDEX_SCHEMA:
         raise ReleaseError("signed release index schema mismatch")
     index = _validate_index(document["index"])
+    if not allow_dirty and not index["tree_clean"]:
+        raise ReleaseError("signed release index records a dirty or untracked working tree (tree_clean=false)")
     signer = document["signer"]
-    if not isinstance(signer, str) or signer != "ed25519:" + public_key[:8].hex():
-        raise ReleaseError("signed release index signer fingerprint mismatch")
     if index["key_fingerprint"] != sha256_bytes(public_key):
         raise ReleaseError("signed release index key fingerprint does not match the trusted public key")
     revoked = set(revoked_fingerprints)
     if index["key_fingerprint"] in revoked:
         raise ReleaseError("signed release index was signed with a revoked release key")
-    try:
-        signature = base64url_decode(str(document["signature"]))
-    except (ValueError, base64.binascii.Error) as error:  # type: ignore[attr-defined]
-        raise ReleaseError(f"signed release index signature is not valid base64url: {error}") from error
     payload = canonical_json_bytes(index)
-    if not ed25519_verify(public_key, RELEASE_INDEX_DOMAIN + payload, signature):
-        raise ReleaseError("signed release index Ed25519 signature verification failed")
+    hybrid = "pqc" in document
+    pqc_deferred = False
+    if hybrid:
+        wrapper = document["pqc"]
+        if not isinstance(wrapper, dict):
+            raise ReleaseError("signed release index hybrid PQC envelope is invalid")
+        if defer_pqc_if_no_tool and pqc_tool_path() is None:
+            pqc_deferred = True
+        else:
+            pqc_verify_envelope(RELEASE_INDEX_DOMAIN + payload, wrapper, PQC_RELEASE_INDEX_DOMAIN)
+    if pqc_legacy_window_open() or pqc_deferred:
+        if not isinstance(signer, str) or signer != "ed25519:" + public_key[:8].hex():
+            raise ReleaseError("signed release index signer fingerprint mismatch")
+        try:
+            signature = base64url_decode(str(document["signature"]))
+        except (ValueError, base64.binascii.Error) as error:  # type: ignore[attr-defined]
+            raise ReleaseError(f"signed release index signature is not valid base64url: {error}") from error
+        if not ed25519_verify(public_key, RELEASE_INDEX_DOMAIN + payload, signature):
+            raise ReleaseError("signed release index Ed25519 signature verification failed")
+    elif not hybrid:
+        raise ReleaseError(f"legacy Ed25519 release index rejected: {PQC_LEGACY_VERIFY_ENV} is closed")
     if expected_version is not None and index["version"] != expected_version:
         raise ReleaseError(f"release index version mismatch: {index['version']} != {expected_version}")
     if artifact_root is not None:
@@ -1172,7 +1258,7 @@ def _git_head_modes(repo: Path) -> dict[str, str]:
 def repository_is_clean(root: os.PathLike[str] | str) -> bool:
     repository = Path(root).resolve()
     result = subprocess.run(
-        ["git", "-C", str(repository), "status", "--porcelain", "--untracked-files=no"],
+        ["git", "-C", str(repository), "status", "--porcelain", "--untracked-files=all"],
         check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -1535,7 +1621,7 @@ def git_metadata(root: os.PathLike[str] | str) -> dict[str, object]:
     commit = run("rev-parse", "HEAD")
     if not re.fullmatch(r"[0-9a-f]{40,64}", commit):
         raise ReleaseError("git HEAD could not be resolved to a commit hash")
-    status = run("status", "--porcelain")
+    status = run("status", "--porcelain", "--untracked-files=all")
     return {"commit": commit, "tree_clean": not status}
 
 
@@ -1741,6 +1827,7 @@ def _cmd_verify_index(args: Sequence[str]) -> int:
     parser.add_argument("--pubkey", required=True, help="32-byte hex public key or path to raw public key")
     parser.add_argument("--expected-version", required=True)
     parser.add_argument("--artifact-file", action="append", default=[], metavar="NAME=PATH")
+    parser.add_argument("--defer-pqc-bootstrap", action="store_true")
     options = parser.parse_args(args)
     public = _load_public_key_argument(options.pubkey)
     artifacts: dict[str, str] = {}
@@ -1754,6 +1841,7 @@ def _cmd_verify_index(args: Sequence[str]) -> int:
         public,
         expected_version=options.expected_version,
         artifact_files=artifacts,
+        defer_pqc_if_no_tool=options.defer_pqc_bootstrap,
     )
     print("index-ok version=%s channel=%s commit=%s artifacts=%d" % (index["version"], index["channel"], index["commit"], len(index["artifacts"])))
     return 0

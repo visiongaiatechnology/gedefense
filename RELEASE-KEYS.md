@@ -84,7 +84,7 @@ task for `RELEASE_SIGNING_OVERLAP_PUBLIC_KEY` and `--release-key-fingerprint`).
 | `ed25519-public.key` | 32 raw | 0644 | `RELEASE_SIGNING_PUBLIC_KEY` pin |
 | `mldsa87.pub` | 2592 raw | 0644 | hybrid registry / diagnostics |
 | `slhdsa.pub` | 64 raw | 0644 | hybrid registry / diagnostics |
-| `root-keys.json` | hybrid root-key registry | 0644 | `GEDEFENSE_PQC_ROOT_KEYS` |
+| `root-keys.json` | hybrid root-key registry | 0644 | `GEDEFENSE_PQC_ROOT_KEYS` (shipped public-only copy at `release/pqc-root-keys.json` -> installed `/etc/vgt/gedefense/pqc-root-keys.json`) |
 
 Private files are written atomically, 0600, and never overwrite an existing
 file without `--force`. Python writes only the two files its stdlib path can

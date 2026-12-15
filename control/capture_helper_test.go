@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -111,8 +112,8 @@ func TestCaptureHelperStreamsPacketsAndProcExitsAndEnforcesBounds(t *testing.T) 
 	if err != nil {
 		t.Fatalf("stat socket: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("socket mode = %o, want 0600", perm)
+	if perm := info.Mode().Perm(); perm != 0o660 {
+		t.Fatalf("socket mode = %o, want 0660", perm)
 	}
 
 	// Unknown operation rejected cleanly.
@@ -240,4 +241,28 @@ func TestCaptureHelperRecoversAfterReadTimeout(t *testing.T) {
 	}
 	cancel()
 	<-srvDone
+}
+
+func TestVerifyCaptureHelperPeerCredentials(t *testing.T) {
+	t.Parallel()
+	const selfUID uint32 = 995
+	const selfPID int32 = 1234
+	const controlUID uint32 = 998
+	const accessUID uint32 = 996
+
+	if err := verifyCaptureHelperPeerCredentials(syscall.Ucred{Pid: 10, Uid: 0, Gid: 0}, selfUID, selfPID, controlUID, true); err != nil {
+		t.Fatalf("root peer rejected: %v", err)
+	}
+	if err := verifyCaptureHelperPeerCredentials(syscall.Ucred{Pid: 2222, Uid: controlUID, Gid: controlUID}, selfUID, selfPID, controlUID, true); err != nil {
+		t.Fatalf("control-plane peer rejected: %v", err)
+	}
+	if err := verifyCaptureHelperPeerCredentials(syscall.Ucred{Pid: selfPID, Uid: selfUID, Gid: selfUID}, selfUID, selfPID, controlUID, true); err != nil {
+		t.Fatalf("same-process test peer rejected: %v", err)
+	}
+	if err := verifyCaptureHelperPeerCredentials(syscall.Ucred{Pid: 9999, Uid: selfUID, Gid: selfUID}, selfUID, selfPID, controlUID, true); err == nil {
+		t.Fatal("external process sharing capture-helper UID unexpectedly allowed when control UID is distinct")
+	}
+	if err := verifyCaptureHelperPeerCredentials(syscall.Ucred{Pid: 3333, Uid: accessUID, Gid: accessUID}, selfUID, selfPID, controlUID, true); err == nil {
+		t.Fatal("gateway/unrelated UID unexpectedly allowed")
+	}
 }

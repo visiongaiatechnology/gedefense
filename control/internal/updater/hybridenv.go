@@ -37,6 +37,9 @@ import (
 const (
 	// HybridRootKeysEnv names the pinned PQC root public-key registry file.
 	HybridRootKeysEnv = "GEDEFENSE_PQC_ROOT_KEYS"
+	// DefaultHybridRootKeysPath is the shipped pinned PQC root-key registry
+	// installed on target hosts by the OneClick installer / packages.
+	DefaultHybridRootKeysPath = "/etc/vgt/gedefense/pqc-root-keys.json"
 	// LegacyVerifyEnv is the dual-verify window switch. Default: enabled.
 	LegacyVerifyEnv = "GEDEFENSE_PQC_LEGACY_VERIFY"
 
@@ -89,14 +92,30 @@ func LegacyVerifyEnabled() bool {
 }
 
 // LoadHybridRootKeysFromEnv loads the pinned registry named by
-// GEDEFENSE_PQC_ROOT_KEYS. present=false means the variable is not configured;
-// a configured but invalid registry is always an error (fail closed).
+// GEDEFENSE_PQC_ROOT_KEYS, falling back to DefaultHybridRootKeysPath when the
+// variable is unset and the shipped registry exists on disk. An explicit empty
+// variable keeps registryPresent=false for legacy-window unit tests; a
+// configured or present invalid registry is always an error (fail closed).
 func LoadHybridRootKeysFromEnv() (keys []HybridRootKey, present bool, err error) {
-	path := strings.TrimSpace(os.Getenv(HybridRootKeysEnv))
-	if path == "" {
-		return nil, false, nil
+	path, set := os.LookupEnv(HybridRootKeysEnv)
+	if set {
+		trimmed := strings.TrimSpace(path)
+		if trimmed == "" {
+			return nil, false, nil
+		}
+		keys, err = LoadHybridRootKeysFile(trimmed)
+		if err != nil {
+			return nil, true, err
+		}
+		return keys, true, nil
 	}
-	keys, err = LoadHybridRootKeysFile(path)
+	if _, statErr := os.Lstat(DefaultHybridRootKeysPath); statErr != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, true, fmt.Errorf("hybrid root-key registry: %w", statErr)
+	}
+	keys, err = LoadHybridRootKeysFile(DefaultHybridRootKeysPath)
 	if err != nil {
 		return nil, true, err
 	}

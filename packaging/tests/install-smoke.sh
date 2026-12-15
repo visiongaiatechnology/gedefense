@@ -252,6 +252,7 @@ for line in \
   'd /etc/vgt/gedefense/tls 0750 root gedefense -' \
   'd /etc/vgt/gedefense-access 0750 gedefense-access gedefense-access -' \
   'd /var/lib/vgt/gedefense-access 0750 gedefense gedefense-access -' \
+  'd /var/lib/vgt/gedefense-access/credentials 0750 root gedefense-access -' \
   'd /var/lib/vgt/gedefense-access/state 0700 gedefense-access gedefense-access -' \
   'd /var/lib/vgt/gedefense/parser-inputs 0730 gedefense gedefense -' \
   'd /var/lib/vgt/gedefense/parser-exports 0750 root gedefense -' \
@@ -344,10 +345,17 @@ fi
 sysusers="${SOURCE_ROOT}/packaging/sysusers/vgt-gedefense.conf"
 assert_contains "$sysusers" 'g gedefense-access - -' "sysusers must create the separated gateway group"
 assert_contains "$sysusers" 'u gedefense-access - ' "sysusers must create the gateway account"
+assert_contains "$sysusers" 'g gedefense-capture - -' "sysusers must create the dedicated capture helper group"
+assert_contains "$sysusers" 'u gedefense-capture - ' "sysusers must create the dedicated capture helper account"
 if grep -Eq '^m gedefense-access|gedefense-access[[:space:]]+gedefense' "$sysusers"; then
   fail "gateway account must not join the control plane group"
 else
   pass "gateway account is not a member of the control-plane group"
+fi
+if grep -Eq '^m gedefense-capture|gedefense-capture[[:space:]]+gedefense([[:space:]]|$)' "$sysusers"; then
+  fail "capture-helper account must not join the control plane group"
+else
+  pass "capture-helper account is not a member of the control-plane group"
 fi
 
 pkgbuild="${SOURCE_ROOT}/packaging/arch/PKGBUILD"
@@ -674,6 +682,7 @@ for entry in \
   "etc/vgt/gedefense-access:750" \
   "var/lib/vgt/gedefense:1770" \
   "var/lib/vgt/gedefense-access:750" \
+  "var/lib/vgt/gedefense-access/credentials:750" \
   "var/lib/vgt/gedefense-access/state:700" \
   "var/lib/vgt/gedefense/parser-inputs:730" \
   "var/lib/vgt/gedefense/parser-exports:750" \

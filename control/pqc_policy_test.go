@@ -15,8 +15,11 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -454,5 +457,127 @@ func TestPolicyKeyStorePathsAreEncrypted(t *testing.T) {
 	}
 	if len(publicRaw) != pqc.MLDSA87PublicKeySize || !bytes.Equal(publicRaw, store.pqcSigner.PublicKeyBytes()) {
 		t.Fatalf("PQC public key anchor = %d bytes, want %d", len(publicRaw), pqc.MLDSA87PublicKeySize)
+	}
+}
+
+func TestPolicyRejectsPlaintextPrivateKeyMigrationAndEnforcesPinsAndGenerationCeiling(t *testing.T) {
+	// 1. DecryptForMigration refuses plaintext private signing keys when storage != nil.
+	cipher, storageKeyPath := pqcTestStorageCipher(t)
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cipher.DecryptForMigration("/var/lib/vgt/gedefense/policy.ed25519", "policy-signing-key", priv, nil); !errors.Is(err, errStoragePlaintext) {
+		t.Fatalf("DecryptForMigration accepted plaintext policy signing key: err=%v", err)
+	}
+
+	// 2. NewPolicyStore refuses plaintext 64-byte Ed25519 private key when StorageKeyFile is configured.
+	dir := t.TempDir()
+	privPath := filepath.Join(dir, "policy.ed25519")
+	pubPath := filepath.Join(dir, "policy.ed25519.pub")
+	if err := os.WriteFile(privPath, priv, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pubPath, pub, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := PolicyConfig{
+		StateFile:      filepath.Join(dir, "policy.json"),
+		SigningKeyFile: privPath,
+		PublicKeyFile:  pubPath,
+		StorageKeyFile: storageKeyPath,
+		RequireSigned:  true,
+	}
+	if _, err := NewPolicyStore(cfg); err == nil {
+		t.Fatal("NewPolicyStore accepted plaintext Ed25519 private key when StorageKeyFile is configured")
+	}
+	// File must NOT have been silently re-encrypted.
+	afterRaw, readErr := os.ReadFile(privPath)
+	if readErr != nil || !bytes.Equal(afterRaw, priv) {
+		t.Fatalf("plaintext private key file was modified on rejected load: err=%v", readErr)
+	}
+
+	// 3. loadPermitBrokerSigningKey refuses plaintext key when cipher != nil.
+	if got := loadPermitBrokerSigningKey(privPath, cipher); got != nil {
+		t.Fatal("loadPermitBrokerSigningKey accepted plaintext Ed25519 key when StorageCipher is configured")
+	}
+
+	// 4. External public-key pinning (Ed25519 + ML-DSA-87) accepts matching pins and rejects mismatched pins.
+	cfg2 := pqcTestPolicyConfig(t)
+	store2, err := NewPolicyStore(cfg2)
+	if err != nil {
+		t.Fatalf("create store2: %v", err)
+	}
+	pqcDigest := sha256.Sum256(store2.pqcSigner.PublicKeyBytes())
+	edPinFile := filepath.Join(t.TempDir(), "pinned.ed25519.pub")
+	pqcPinFile := filepath.Join(t.TempDir(), "pinned.mldsa87.pub")
+	if err := os.WriteFile(edPinFile, store2.TrustedPublicKey(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(pqcPinFile, store2.pqcSigner.PublicKeyBytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(policyPinnedPubKeyFileEnv, edPinFile)
+	t.Setenv(policyPQCPinnedPubKeyFileEnv, pqcPinFile)
+	t.Setenv(policyPQCPinnedPubKeySHA256Env, hex.EncodeToString(pqcDigest[:]))
+	if _, err := NewPolicyStore(cfg2); err != nil {
+		t.Fatalf("matching external pins rejected: %v", err)
+	}
+
+	// Mismatched Ed25519 pin must fail closed.
+	otherPub, _, _ := ed25519.GenerateKey(rand.Reader)
+	if err := os.WriteFile(edPinFile, otherPub, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewPolicyStore(cfg2); err == nil {
+		t.Fatal("mismatched external Ed25519 public-key pin was accepted")
+	}
+	if err := os.WriteFile(edPinFile, store2.TrustedPublicKey(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mismatched PQC SHA-256 pin must fail closed.
+	t.Setenv(policyPQCPinnedPubKeySHA256Env, strings.Repeat("0", 64))
+	if _, err := NewPolicyStore(cfg2); err == nil {
+		t.Fatal("mismatched external PQC public-key pin was accepted")
+	}
+	t.Setenv(policyPQCPinnedPubKeySHA256Env, "")
+	t.Setenv(policyPinnedPubKeyFileEnv, "")
+	t.Setenv(policyPQCPinnedPubKeyFileEnv, "")
+
+	// 5. Missing SigningKeyFile while PublicKeyFile already exists must fail closed.
+	if err := os.Remove(cfg2.SigningKeyFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewPolicyStore(cfg2); err == nil {
+		t.Fatal("NewPolicyStore regenerated signing key despite pre-existing public key anchor")
+	}
+
+	// 6. Upper generation sanity check rejects astronomical forged generations.
+	cfg3 := pqcTestPolicyConfig(t)
+	store3, err := NewPolicyStore(cfg3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store3.Persist("node-a", "observe", "observe", nil); err != nil {
+		t.Fatal(err)
+	}
+	extremeEnvelope := PolicyEnvelope{
+		Version: policyDocumentVersion, Generation: maxPolicyGeneration + 1,
+		NodeName: "node-a", Enforcement: "observe", XDRMode: "observe", UpdatedAt: time.Now().UTC(),
+	}
+	payload, err := canonicalPolicy(extremeEnvelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := store3.signPolicyDocument(extremeEnvelope, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store3.writeDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store3.Load(); err == nil {
+		t.Fatal("policy Load accepted generation above sanity ceiling")
 	}
 }

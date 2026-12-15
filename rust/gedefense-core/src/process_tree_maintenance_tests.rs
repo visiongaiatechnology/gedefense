@@ -7,11 +7,12 @@ use crate::process_tree::panel_maintenance::{
     panel_path_allowed, PANEL_MAINTENANCE_SYSTEMD_UNITS, PANEL_TRUSTED_ROOTS,
 };
 use crate::process_tree::{
-    is_maintenance_unit, maintenance_chain_verified, maintenance_chain_verified_in,
-    maintenance_proc_verified, maintenance_script_path_allowed, panel_maintenance_proc_verified,
-    panel_maintenance_signal_exempt, MaintenanceProc, MAINTENANCE_INTERPRETER_COMMS,
-    MAINTENANCE_SCRIPT_ROOTS, MAINTENANCE_SYSTEMD_UNITS, MAINTENANCE_TRUSTED_ROOTS,
-    MAX_MAINTENANCE_ANCESTRY,
+    cgroup_unit_from_proc_cgroup, is_maintenance_unit, maintenance_chain_verified,
+    maintenance_chain_verified_in, maintenance_kill_exemption_reason, maintenance_proc_verified,
+    maintenance_script_path_allowed, panel_maintenance_proc_verified,
+    panel_maintenance_signal_exempt, system_slice_service_unit, MaintenanceProc,
+    MAINTENANCE_INTERPRETER_COMMS, MAINTENANCE_SCRIPT_ROOTS, MAINTENANCE_SYSTEMD_UNITS,
+    MAINTENANCE_TRUSTED_ROOTS, MAX_MAINTENANCE_ANCESTRY,
 };
 use crate::ransom::{MAINTENANCE_RENAME_COMMS, TRUSTED_COMMS};
 use gedefense_common::{RANSOM_SIGNAL_ENTROPY_BURST, RANSOM_SIGNAL_RENAME_STORM};
@@ -386,4 +387,60 @@ fn panel_maintenance_is_rename_storm_only() {
         RANSOM_SIGNAL_RENAME_STORM,
         false
     ));
+}
+
+#[test]
+fn maintenance_kill_exemption_is_rename_storm_only() {
+    // FIND-014: verified maintenance/systemd/panel chains may block tree kill
+    // only on XDR.RANSOM_RENAME_STORM; entropy-burst and memfd-exec stay armed.
+    assert!(maintenance_kill_exemption_reason("XDR.RANSOM_RENAME_STORM", true, false, false).is_some());
+    assert!(maintenance_kill_exemption_reason("XDR.RANSOM_RENAME_STORM", false, true, false).is_some());
+    assert!(maintenance_kill_exemption_reason("XDR.RANSOM_RENAME_STORM", false, false, true).is_some());
+    for armed_rule in ["XDR.RANSOM_ENTROPY_BURST", "XDR.MEMFD_EXEC", "XDR.TEMP_EXEC"] {
+        assert_eq!(
+            maintenance_kill_exemption_reason(armed_rule, true, true, true),
+            None,
+            "FIND-014: {armed_rule} must never be exempted by maintenance chains"
+        );
+    }
+}
+
+#[test]
+fn cgroup_unit_accepts_only_valid_system_slice_service_paths() {
+    // FIND-018(e): only `/system.slice/<unit>.service` (optionally followed by
+    // `.scope` children) on unified cgroup v2 (`0::...`) is accepted.
+    assert_eq!(
+        system_slice_service_unit("/system.slice/apt-daily.service"),
+        Some("apt-daily.service")
+    );
+    assert_eq!(
+        system_slice_service_unit("/system.slice/apt-daily-upgrade.service/init.scope"),
+        Some("apt-daily-upgrade.service")
+    );
+    assert_eq!(
+        cgroup_unit_from_proc_cgroup("0::/system.slice/btpanel.service"),
+        "btpanel.service"
+    );
+    for rejected in [
+        "/user.slice/user-1000.slice/user@1000.service/app.slice/apt-daily.service",
+        "/user.slice/user-1000.slice/apt-daily.service",
+        "/system.slice/evil.service/apt-daily.service",
+        "/system.slice/docker-123.scope/apt-daily.service",
+        "/system.slice/../apt-daily.service",
+        "/foo/system.slice/apt-daily.service",
+        "/system.slice/.service",
+        "/system.slice/apt-daily.service/",
+        "/system.slice/apt-daily.service/extra",
+        "",
+    ] {
+        assert_eq!(
+            system_slice_service_unit(rejected),
+            None,
+            "FIND-018(e): rejected path accepted: {rejected:?}"
+        );
+    }
+    assert_eq!(
+        cgroup_unit_from_proc_cgroup("1:name=systemd:/system.slice/apt-daily.service"),
+        ""
+    );
 }

@@ -1,3 +1,5 @@
+#![cfg(test)]
+
 //! M2.2 (6.2.0): ransomware-sensor wire/status tests.
 //!
 //! The kernel side is compiled and ABI-checked, but the kprobes are not loaded
@@ -96,12 +98,21 @@ fn trusted_comm_list_respects_the_task_name_abi() {
         );
         assert!(seen.insert(*name), "duplicate trusted comm: {name}");
     }
-    // The compiler/build/backup FP guard must be present in the full-trust tier.
-    for required in [
-        "pacman", "dnf", "rpm", "zypper", "go", "tar", "cargo", "rustc",
-        "ld", "make", "gcc", "g++", "cmake", "ninja", "git",
-    ] {
+    // FIND-002: only narrow non-scriptable package/initramfs/mail binaries may
+    // sit in the full-trust fallback tier; general-purpose interpreters, shells,
+    // archivers, and build toolchains must never be in TRUSTED_COMMS.
+    for required in ["dpkg-deb", "pacman", "dnf", "rpm", "zypper", "mkinitcpio", "dracut"] {
         assert!(TRUSTED_COMMS.contains(&required), "missing exemption {required}");
+    }
+    for forbidden in [
+        "python3", "python", "node", "npm", "git", "tar", "gzip", "bzip2", "xz", "zstd",
+        "unzip", "zip", "rsync", "go", "cargo", "rustc", "gcc", "g++", "clang", "clang++",
+        "ld", "make", "cmake", "ninja", "makepkg", "sh", "bash", "dash", "install",
+    ] {
+        assert!(
+            !TRUSTED_COMMS.contains(&forbidden),
+            "FIND-002: {forbidden} must not sit in TRUSTED_COMMS"
+        );
     }
     // v6.3.2 AP 1: standard maintenance programs are rename-storm exempt only;
     // they must be in the dedicated maintenance tier, never in the full-trust

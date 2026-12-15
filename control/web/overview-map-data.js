@@ -44,6 +44,66 @@ function normalizeCountries(value) {
   })).filter(item => item.country && item.total > 0);
 }
 
+function normalizeCountryStat(item) {
+  if (!record(item)) return null;
+  const countryCode = text(item.country_code, 2).toUpperCase();
+  const country = text(item.country, 100) || countryCode;
+  if (!countryCode && !country) return null;
+  return {
+    countryCode,
+    country,
+    events: count(item.events),
+    sources: count(item.sources),
+    blocked: count(item.blocked)
+  };
+}
+
+function normalizeAttackTelemetry(value) {
+  if (!record(value)) return null;
+  const rawCounters = record(value.counters) ? value.counters : {};
+  const counters = {
+    totalEvents: count(rawCounters.total_events),
+    blockedEvents: count(rawCounters.blocked_events),
+    watchlistEvents: count(rawCounters.watchlist_events),
+    blockedRatePct: count(rawCounters.blocked_rate_pct),
+    distinctTypes: count(rawCounters.distinct_types),
+    distinctCountries: count(rawCounters.distinct_countries),
+    criticalEvents: count(rawCounters.critical_events),
+    highEvents: count(rawCounters.high_events),
+    ransomwareEvents: count(rawCounters.ransomware_events),
+    webEvents: count(rawCounters.web_events),
+    networkEvents: count(rawCounters.network_events),
+    hostEvents: count(rawCounters.host_events),
+    packetHits: count(rawCounters.packet_hits),
+    topCountryOverall: normalizeCountryStat(rawCounters.top_country_overall)
+  };
+  const topAttackTypes = Array.isArray(value.top_attack_types)
+    ? value.top_attack_types.slice(0, 16).filter(record).map(item => ({
+        id: text(item.id, 64),
+        domain: ['web', 'network', 'host'].includes(item.domain) ? item.domain : 'host',
+        severity: text(item.severity, 16) || 'medium',
+        events: count(item.events),
+        sources: count(item.sources),
+        blocked: count(item.blocked),
+        observeOnly: count(item.observe_only),
+        hits: count(item.hits),
+        sharePct: count(item.share_pct),
+        localOnly: count(item.local_only),
+        latestAt: text(item.latest_at, 48),
+        sampleRules: strings(item.sample_rules),
+        topCountry: normalizeCountryStat(item.top_country),
+        countries: Array.isArray(item.countries) ? item.countries.slice(0, 3).map(normalizeCountryStat).filter(Boolean) : []
+      })).filter(item => item.id && item.events > 0)
+    : [];
+  return {
+    windowHours: count(value.window_hours),
+    windowMode: text(value.window_mode, 16) || '24h',
+    counters,
+    topAttackTypes,
+    generatedAt: text(value.generated_at, 48)
+  };
+}
+
 export function normalizePayload(payload) {
   if (!record(payload) || !Array.isArray(payload.sources) || !Array.isArray(payload.recent)) {
     throw new TypeError('Invalid overview telemetry response');
@@ -84,6 +144,7 @@ export function normalizePayload(payload) {
   }
   return {
     sources, recent, origin, totals, countries24h: normalizeCountries(payload.countries_24h),
+    attackTelemetry: normalizeAttackTelemetry(payload.attack_telemetry),
     generated: text(payload.generated, 48),
     geo: { loaded: record(payload.geo) && payload.geo.loaded === true, entries: count(payload.geo?.entries) }
   };

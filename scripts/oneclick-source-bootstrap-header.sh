@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# VGT GeDefense 6.4.2 source-self-contained one-click bootstrap installer
+# VGT GeDefense 6.4.3 source-self-contained one-click bootstrap installer
 set -Eeuo pipefail
 umask 0077
 
-readonly PRODUCT_VERSION="6.4.2"
+readonly PRODUCT_VERSION="6.4.3"
 readonly PAYLOAD_SHA256="__SOURCE_PAYLOAD_SHA256__"
 readonly GO_VERSION="1.27.4"
 readonly GO_LINUX_AMD64_SHA256="7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
@@ -36,14 +36,14 @@ trap cleanup EXIT
 
 usage(){
   cat <<'USAGE'
-VGT GeDefense 6.4.2 One-Click Installer
+VGT GeDefense 6.4.3 One-Click Installer
 
 Usage:
-  ./GeDefense-6.4.2-OneClick.run              Install or upgrade GeDefense
-  ./GeDefense-6.4.2-OneClick.run --self-test  Verify this installer and inspect host readiness without modifying the host
-  ./GeDefense-6.4.2-OneClick.run --verify     Alias for --self-test
-  ./GeDefense-6.4.2-OneClick.run --allow-downgrade  Explicit recovery downgrade (still blocked below the release floor)
-  ./GeDefense-6.4.2-OneClick.run --help       Show this help
+  ./GeDefense-6.4.3-OneClick.run              Install or upgrade GeDefense
+  ./GeDefense-6.4.3-OneClick.run --self-test  Verify this installer and inspect host readiness without modifying the host
+  ./GeDefense-6.4.3-OneClick.run --verify     Alias for --self-test
+  ./GeDefense-6.4.3-OneClick.run --allow-downgrade  Explicit recovery downgrade (still blocked below the release floor)
+  ./GeDefense-6.4.3-OneClick.run --help       Show this help
 
 The installer verifies the embedded signed release index with the pinned
 Ed25519 release public key and enforces semantic version monotonicity before any
@@ -147,20 +147,13 @@ persist_release_floor(){
     log "Release-Floor wird nur bei der Installation persistiert ($FLOOR_FILE)."
     return 0
   fi
-  # FIND-003: never re-create or reset the state directory here. The
-  # transactional full-stack installer established the 0710 gedefense:gedefense
-  # contract so the unprivileged control plane can traverse it; a root:root 0755
-  # reset at the end of the bootstrap silently revoked that contract. Assert the
-  # expected state instead of chmod/chown-ing it back.
+  # FIND-010: always assert the sticky root:gedefense 1770 contract; never accept 0710.
   [[ -d $STATE_DIR && ! -L $STATE_DIR ]] || fail "Runtime-State-Verzeichnis fehlt: $STATE_DIR"
   local state_perms
   state_perms=$(stat -c '%U:%G:%a' "$STATE_DIR")
-  # Accept both the installer-owned 0710 gedefense:gedefense contract and the
-  # packaged systemd-tmpfiles contract 1770 root:gedefense (root-owned sticky
-  # boundary; tmpfiles is the provisioning authority across reboots).
   case $state_perms in
-    'gedefense:gedefense:710'|'root:gedefense:1770') ;;
-    *) fail "Runtime-State-Rechte unerwartet ($state_perms); erwartet gedefense:gedefense:710 oder root:gedefense:1770." ;;
+    'root:gedefense:1770') ;;
+    *) fail "Runtime-State-Rechte unerwartet ($state_perms); erwartet root:gedefense:1770." ;;
   esac
   python3 - "$FLOOR_FILE" "$NEXT_FLOOR" <<'PY'
 import json, os, pathlib, sys, tempfile, time
@@ -377,6 +370,7 @@ make_inner_payload(){
   # POINT 2: helper staging/ledger/profile contract for the inner installer.
   install -m 0644 "$SOURCE_ROOT/packaging/tmpfiles/vgt-gedefense.conf" "$payload/tmpfiles/vgt-gedefense.conf"
   install -m 0644 "$SOURCE_ROOT/packaging/templates/parser-profiles.conf" "$payload/templates/parser-profiles.conf"
+  install -m 0644 "$SOURCE_ROOT/release/pqc-root-keys.json" "$payload/templates/pqc-root-keys.json"
   install -m 0644 "$SOURCE_ROOT/gedefense.toml" "$payload/templates/gedefense.toml"
   install -m 0644 "$SOURCE_ROOT/malware-hashes.sha256" "$payload/templates/malware-hashes.sha256"
   if [[ -f "$SOURCE_ROOT/geoip.csv" ]]; then
@@ -415,13 +409,22 @@ build_inner_installer(){
   VGT_RELEASE_INDEX_B64="$RELEASE_INDEX_B64" \
   VGT_RELEASE_VERIFIER_B64="$RELEASE_VERIFIER_B64" \
   VGT_RELEASE_TRUST_MODE="$RELEASE_TRUST_MODE" \
+  VGT_RELEASE_PQC_ROOT_KEYS_B64=$(base64 -w0 "$SOURCE_ROOT/release/pqc-root-keys.json") \
+  VGT_RELEASE_PQC_HYBRID="0" \
   python3 - "$header" <<'PY'
 import os
 import sys
 path = sys.argv[1]
 with open(path, "r", encoding="utf-8") as handle:
     text = handle.read()
-for key in ("RELEASE_PUBKEY_HEX", "RELEASE_INDEX_B64", "RELEASE_VERIFIER_B64", "RELEASE_TRUST_MODE"):
+for key in (
+    "RELEASE_PUBKEY_HEX",
+    "RELEASE_INDEX_B64",
+    "RELEASE_VERIFIER_B64",
+    "RELEASE_TRUST_MODE",
+    "RELEASE_PQC_ROOT_KEYS_B64",
+    "RELEASE_PQC_HYBRID",
+):
     text = text.replace("__" + key + "__", os.environ.get("VGT_" + key, ""))
 with open(path, "w", encoding="utf-8", newline="\n") as handle:
     handle.write(text)

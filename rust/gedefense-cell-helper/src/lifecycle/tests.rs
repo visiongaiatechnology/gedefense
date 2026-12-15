@@ -22,7 +22,7 @@
         let mut f = std::fs::File::from(unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(libc::dup(export.fd())) });
         std::io::Write::write_all(&mut f, data).unwrap();
         let cgroup_id = cg_id(&cgroup_path).unwrap();
-        let handle = CellHandle { pid: -1, uuid: uuid.clone(), generation: 1, cgroup_id,
+        let handle = CellHandle { pid: -1, pid_start_ticks: 0, pidfd: -1, uuid: uuid.clone(), generation: 1, cgroup_id,
             cgroup_path: cgroup_path.clone(), root_dir: td.child("cells").join(&uuid),
             export_fd: export.fd(), export_path: export.path().to_path_buf(),
             started_at: now.wall_s, expires_at: now.wall_s + 60, gate_fd: -1, sync_fd: -1 };
@@ -156,4 +156,34 @@
             "0::/other",
             "/vgt-cells/parser-abc"
         ));
+    }
+
+    #[test]
+    fn burn_ledger_refuses_symlinks_on_open_append_and_rotation() {
+        let td = TempDir::new("lc-ledger-symlink").unwrap();
+        let target = td.write("victim.txt", b"untouched\n").unwrap();
+        let link = td.child("burn-link.jsonl");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(BurnLedger::open(link.clone()).err(), Some(ErrorCode::Internal));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched\n");
+
+        // Replace an already-opened ledger path with a symlink before append().
+        let swap_path = td.child("swap.jsonl");
+        let mut ledger = BurnLedger::open(swap_path.clone()).unwrap();
+        std::os::unix::fs::symlink(&target, &swap_path).unwrap();
+        let entry = BurnLedgerEntry {
+            ts: 5, uuid: uuid(9), generation: 1, cgroup_id: 7, profile: "p".into(),
+            reason: "ttl-expired".into(), export_size: 0, export_sha256: String::new(),
+            evidence_id: "ev".into(), kind: "burn".into(),
+        };
+        assert_eq!(ledger.append(&entry).err(), Some(ErrorCode::Internal));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched\n");
+
+        // Refuse rotation when `.1` target is a symlink.
+        let rot_path = td.child("rot.jsonl");
+        let mut rot_ledger = BurnLedger::open(rot_path.clone()).unwrap();
+        std::fs::write(&rot_path, "x".repeat(LEDGER_MAX_BYTES as usize - 10)).unwrap();
+        std::os::unix::fs::symlink(&target, td.child("rot.jsonl.1")).unwrap();
+        assert_eq!(rot_ledger.append(&entry).err(), Some(ErrorCode::Internal));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched\n");
     }

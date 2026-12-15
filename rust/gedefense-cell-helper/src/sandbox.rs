@@ -350,14 +350,57 @@ fn kill_reap(pid: libc::pid_t) -> bool {
         std::thread::sleep(Duration::from_millis(10));
     }
 }
-fn terminate(pid: libc::pid_t) -> bool {
-    unsafe {
-        let pidfd = libc::syscall(libc::SYS_pidfd_open, pid as libc::c_long, 0 as libc::c_long) as RawFd;
-        let sent = pidfd >= 0 && libc::syscall(libc::SYS_pidfd_send_signal, pidfd as libc::c_long, libc::SIGKILL as libc::c_long, std::ptr::null::<libc::siginfo_t>(), 0 as libc::c_long) == 0;
-        if pidfd >= 0 { libc::close(pidfd); }
-        if !sent { libc::kill(pid, libc::SIGKILL); }
+pub(crate) fn parse_proc_stat_start_ticks(stat: &str) -> Option<u64> {
+    let close = stat.rfind(')')?;
+    stat.get(close + 2..)?.split_whitespace().nth(19)?.parse::<u64>().ok()
+}
+pub(crate) fn proc_start_ticks(pid: libc::pid_t) -> Result<u64, ErrorCode> {
+    if pid <= 0 { return Err(ErrorCode::Internal); }
+    let text = std::fs::read_to_string(format!("/proc/{pid}/stat")).map_err(|_| ErrorCode::Internal)?;
+    parse_proc_stat_start_ticks(&text).ok_or(ErrorCode::Internal)
+}
+pub(crate) fn verify_pid_identity(pid: libc::pid_t, expected_start: u64) -> bool {
+    pid > 0 && expected_start > 0 && proc_start_ticks(pid).ok() == Some(expected_start)
+}
+fn open_verified_pidfd(pid: libc::pid_t, expected_start: u64) -> Option<RawFd> {
+    if !verify_pid_identity(pid, expected_start) { return None; }
+    let pidfd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::c_long, 0 as libc::c_long) as RawFd };
+    if pidfd < 0 { return None; }
+    if !verify_pid_identity(pid, expected_start) {
+        unsafe { libc::close(pidfd) };
+        return None;
     }
-    kill_reap(pid)
+    Some(pidfd)
+}
+pub(crate) fn signal_verified_pidfd(pid: libc::pid_t, expected_start: u64, signal: libc::c_int) -> bool {
+    let Some(pidfd) = open_verified_pidfd(pid, expected_start) else { return false; };
+    let sent = unsafe {
+        libc::syscall(libc::SYS_pidfd_send_signal, pidfd as libc::c_long, signal as libc::c_long, std::ptr::null::<libc::siginfo_t>(), 0 as libc::c_long) == 0
+    };
+    unsafe { libc::close(pidfd) };
+    sent
+}
+pub(super) fn terminate_handle(handle: &mut CellHandle) -> bool {
+    if handle.pid <= 0 {
+        if handle.pidfd >= 0 { unsafe { libc::close(handle.pidfd) }; handle.pidfd = -1; }
+        handle.pid_start_ticks = 0;
+        return true;
+    }
+    if handle.pidfd >= 0 {
+        unsafe {
+            libc::syscall(libc::SYS_pidfd_send_signal, handle.pidfd as libc::c_long, libc::SIGKILL as libc::c_long, std::ptr::null::<libc::siginfo_t>(), 0 as libc::c_long);
+            libc::close(handle.pidfd);
+        }
+        handle.pidfd = -1;
+    } else if handle.pid_start_ticks > 0 {
+        let _ = signal_verified_pidfd(handle.pid, handle.pid_start_ticks, libc::SIGKILL);
+    }
+    let dead = kill_reap(handle.pid);
+    if dead {
+        handle.pid = -1;
+        handle.pid_start_ticks = 0;
+    }
+    dead
 }
 fn cleanup_root(root_dir: &Path) {
     if !clean_abs(root_dir) { return; }
@@ -391,8 +434,10 @@ pub fn spawn(spec: &CellSpec) -> Result<CellHandle, ErrorCode> {
     if child < 0 { return Err(ErrorCode::SandboxUnavailable); }
     drop(pipe_w);
     drop(gate_r);
+    let pid_start_ticks = proc_start_ticks(child).unwrap_or(0);
+    let pidfd = if pid_start_ticks > 0 { open_verified_pidfd(child, pid_start_ticks).unwrap_or(-1) } else { -1 };
     Ok(CellHandle {
-        pid: child, uuid: spec.uuid.clone(), generation: spec.generation, cgroup_id: 0, cgroup_path: PathBuf::new(),
+        pid: child, pid_start_ticks, pidfd, uuid: spec.uuid.clone(), generation: spec.generation, cgroup_id: 0, cgroup_path: PathBuf::new(),
         root_dir: spec.root_dir.clone(), export_fd: spec.export_fd, export_path: spec.export_path.clone(),
         started_at: 0, expires_at: 0, gate_fd: gate_w.into_raw_fd(), sync_fd: pipe_r.into_raw_fd(),
     })
@@ -400,10 +445,13 @@ pub fn spawn(spec: &CellSpec) -> Result<CellHandle, ErrorCode> {
 
 /// Kill + reap one cell (idempotent) and drop its private tmpfs directory.
 pub fn kill(handle: &mut CellHandle) -> Result<(), ErrorCode> {
-    if handle.pid <= 0 { return Err(ErrorCode::UnknownCell); }
+    if handle.pid <= 0 {
+        if handle.pidfd >= 0 { unsafe { libc::close(handle.pidfd) }; handle.pidfd = -1; }
+        return Err(ErrorCode::UnknownCell);
+    }
     if handle.gate_fd >= 0 { unsafe { libc::close(handle.gate_fd) }; handle.gate_fd = -1; }
     if handle.sync_fd >= 0 { unsafe { libc::close(handle.sync_fd) }; handle.sync_fd = -1; }
-    let dead = terminate(handle.pid);
+    let dead = terminate_handle(handle);
     cleanup_root(&handle.root_dir);
     if dead { Ok(()) } else { Err(ErrorCode::BurnFailed) }
 }

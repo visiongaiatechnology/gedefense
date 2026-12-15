@@ -373,16 +373,9 @@ pub(crate) fn handle_connection(
     auth_key: &[u8],
     replay: &mut ReplayGuard,
 ) {
-    match peer_uid(&stream) {
-        Ok(uid) if uid == control_uid => {}
-        Ok(uid) => {
-            eprintln!("rejected IPC peer uid={uid}");
-            return;
-        }
-        Err(error) => {
-            eprintln!("IPC peer credential check failed: {error}");
-            return;
-        }
+    if let Err(error) = verify_core_ipc_peer(&stream, control_uid) {
+        eprintln!("IPC peer verification failed: {error}");
+        return;
     }
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let cloned = match stream.try_clone() {

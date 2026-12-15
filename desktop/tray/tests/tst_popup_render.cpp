@@ -95,7 +95,7 @@ StatusPayload basePayload(StatusState state, const QString& reason)
     payload.statusReason = reason;
     payload.generatedAt = timestamp(2026, 10, 16, 14, 57, 3);
     payload.productVersion = QStringLiteral("5.1.0-beta.2");
-    payload.nodeName = QStringLiteral("visiongaia.de");
+    payload.nodeName = QStringLiteral("prod-node.example.com");
     payload.releasePhase = QStringLiteral("enforce");
     payload.enforcement = QStringLiteral("enforce");
     payload.kernelPolicy = QStringLiteral("verified-enforce");
@@ -350,14 +350,14 @@ void TestStatusPopupRender::rendersLongGermanCompounds()
         "Netzwerkverbindungsprotokollierungskonfiguration wurde für die "
         "Sicherheitsrichtlinienübergangsphase ausgesetzt.");
     payload.nodeName = QStringLiteral(
-        "produktionsdatenbankreplikationsserver.unternehmensnetzwerk.visiongaia.de");
+        "produktionsdatenbankreplikationsserver.unternehmensnetzwerk.prod-node.example.com");
     payload.sensor = QStringLiteral(
         "fanotify-exec+ebpf-exec+cgroup-egress+procfs-fallback+netfilter-queue+audit-fallback");
     payload.activeAlert.summary = QStringLiteral(
         "Verschlüsselungsverhandlungsschwachstellenausnutzungsversuch");
     payload.activeAlert.severity = QStringLiteral("kritisch");
     payload.activeAlert.target = QStringLiteral(
-        "aussenstellenanbindungsschnittstellenkonzentrator.visiongaia.de");
+        "aussenstellenanbindungsschnittstellenkonzentrator.prod-node.example.com");
     payload.lastAnomalySummary = QStringLiteral(
         "Netzwerksegmentierungsrichtlinienverletzungsdurchsatzanomalie");
     popup.applyPayload(payload);

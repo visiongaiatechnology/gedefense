@@ -16,15 +16,20 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import json
+import os
 import re
+import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
 PLACEHOLDER_RE = re.compile(r"__RELEASE_[A-Z_]+__")
 INDEX_RE = re.compile(r'^readonly RELEASE_INDEX_B64="([A-Za-z0-9+/=]*)"$', re.MULTILINE)
 VERIFIER_RE = re.compile(r'^readonly RELEASE_VERIFIER_B64="([A-Za-z0-9+/=]*)"$', re.MULTILINE)
+PQC_ROOT_KEYS_RE = re.compile(r'^readonly RELEASE_PQC_ROOT_KEYS_B64="([A-Za-z0-9+/=]*)"$', re.MULTILINE)
 PAYLOAD_SHA_RE = re.compile(r'^readonly (?:PAYLOAD_SHA256|SOURCE_PAYLOAD_SHA256)="([0-9a-f]{64})"$', re.MULTILINE)
 MARKER = "\n__VGT_PAYLOAD_BELOW__\n"
 SOURCE_MARKER = "\n__VGT_SOURCE_PAYLOAD_BELOW__\n"
@@ -81,6 +86,43 @@ def main() -> int:
         verifier_path.write_bytes(verifier_source)
         index_path = Path(temporary) / "release-index.signed.json"
         index_path.write_bytes(index_bytes)
+        env = os.environ.copy()
+        pqc_keys_match = PQC_ROOT_KEYS_RE.search(header_text)
+        if pqc_keys_match:
+            pqc_keys_path = Path(temporary) / "pqc-root-keys.json"
+            pqc_keys_path.write_bytes(base64.b64decode(pqc_keys_match.group(1)))
+            env.setdefault("GEDEFENSE_PQC_ROOT_KEYS", str(pqc_keys_path))
+            reg_check = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import importlib.util, sys; "
+                    "spec = importlib.util.spec_from_file_location('vgt_release_security', sys.argv[1]); "
+                    "mod = importlib.util.module_from_spec(spec); sys.modules[spec.name] = mod; "
+                    "spec.loader.exec_module(mod); "
+                    "mod.validate_pqc_root_keys_document(mod.read_limited(sys.argv[2]))",
+                    str(verifier_path),
+                    str(pqc_keys_path),
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            if reg_check.returncode != 0:
+                raise SystemExit(f"embedded PQC root-keys validation failed: {reg_check.stderr.strip()}")
+        index_doc = json.loads(index_bytes.decode("utf-8"))
+        if "pqc" in index_doc and not env.get("GEDEFENSE_PQC_SIGN_TOOL"):
+            # Extract the signed payload's vgt-release-sign binary if bundled so
+            # hybrid PQC verification of the embedded index runs offline.
+            with tarfile.open(fileobj=__import__("io").BytesIO(payload), mode="r:gz") as tf:
+                for member in tf.getmembers():
+                    if member.name in ("./bin/vgt-release-sign", "bin/vgt-release-sign") and member.isfile():
+                        tool_path = Path(temporary) / "vgt-release-sign"
+                        with tf.extractfile(member) as src:
+                            tool_path.write_bytes(src.read())
+                        os.chmod(tool_path, stat.S_IRWXU)
+                        env["GEDEFENSE_PQC_SIGN_TOOL"] = str(tool_path)
+                        break
         result = subprocess.run(
             [
                 sys.executable,
@@ -96,6 +138,7 @@ def main() -> int:
             check=False,
             capture_output=True,
             text=True,
+            env=env,
         )
         if result.returncode != 0:
             raise SystemExit(f"embedded verifier rejected the embedded index: {result.stderr.strip()}")

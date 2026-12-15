@@ -2,7 +2,10 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -208,6 +211,29 @@ func (s *L7CorrelationStore) releasePeerSlotLocked(remote string) {
 	s.freeSlots = append(s.freeSlots, slot)
 }
 
+// l7IncidentFingerprint collapses high-frequency WAF events into one forensic
+// incident per remote/host/rule signature inside the XDR dedupe window. Before
+// this, the key contained the per-request ID, so a GoTestWAF attack burst wrote
+// hundreds of distinct incidents and filled the 64 MiB incident log, which
+// quarantined XDR and paused the release gate. The request-level event and the
+// L7 correlation store still observe every request; only the sealed forensic
+// record is deduplicated.
+func l7IncidentFingerprint(req l7NormalizedRequest, response L7InspectionResponse) string {
+	ids := make([]string, 0, len(response.Findings))
+	for _, finding := range response.Findings {
+		ids = append(ids, finding.RuleID)
+	}
+	sort.Strings(ids)
+	unique := ids[:0]
+	for _, id := range ids {
+		if len(unique) == 0 || unique[len(unique)-1] != id {
+			unique = append(unique, id)
+		}
+	}
+	digest := sha256.Sum256([]byte(req.RemoteIP + "\x00" + req.Host + "\x00" + strings.Join(unique, ",")))
+	return "l7:" + hex.EncodeToString(digest[:])
+}
+
 func (e *XDREngine) RecordL7Inspection(req l7NormalizedRequest, response L7InspectionResponse) {
 	if e == nil || len(response.Findings) == 0 {
 		return
@@ -216,7 +242,7 @@ func (e *XDREngine) RecordL7Inspection(req l7NormalizedRequest, response L7Inspe
 	if e.l7Recent != nil {
 		e.l7Recent.Observe(now, req, response)
 	}
-	fingerprint := "l7:" + req.RequestID
+	fingerprint := l7IncidentFingerprint(req, response)
 	if !e.claimFingerprint(fingerprint) {
 		return
 	}

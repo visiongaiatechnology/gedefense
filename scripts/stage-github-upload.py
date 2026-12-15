@@ -291,8 +291,12 @@ def main(include_release_assets: bool = False) -> int:
 
         version = (root / "VERSION").read_text(encoding="utf-8").strip()
         security.parse_version(version)
+        if not security.repository_is_clean(root):
+            raise StageError("working tree has uncommitted or untracked changes (git status --porcelain --untracked-files=all must be empty)")
+        head_tree = temporary / ".head-tree"
+        security._extract_git_head(root, head_tree)
         tracked = set(security.git_tracked_files(root))
-        selected = collect_sources(root)
+        selected = collect_sources(head_tree)
         untracked = sorted(str(relative) for relative in selected if str(relative) not in tracked)
         if untracked:
             raise StageError(f"staging source is not committed to HEAD: {untracked[:5]}")

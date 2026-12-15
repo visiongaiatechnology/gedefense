@@ -340,6 +340,13 @@ func (e *XDREngine) assessPersistenceEvent(event CorePersistenceEvent, status Co
 		}
 		targetUID, targetComm, ok := persistenceProcessIdentity(target)
 		if !ok {
+			if event.Kind == PersistenceKindPtraceAccess && e.persistenceBenignRootProcRead(event, "", mode) {
+				return persistenceAssessment{
+					InfoOnly: true, EventKind: "xdr.persistence_proc_read_noaudit", Severity: "info", Score: 0,
+					Summary: fmt.Sprintf("%s; non-attach NOAUDIT procfs metadata read against exited target pid=%d (mode=%q)",
+						summaryPrefix, target, mode),
+				}
+			}
 			return persistenceAssessment{
 				RuleID: PersistenceRuleMemory, EventKind: "xdr.memory_scrape_probe", EventType: "MEMORY_SCRAPE_PROBE",
 				Category: "memory", Severity: "warning", Score: 70, Confidence: 65, CausalEdge: EdgeMemoryScraped,
@@ -377,6 +384,7 @@ func (e *XDREngine) assessPersistenceEvent(event CorePersistenceEvent, status Co
 }
 
 const (
+	linuxPtraceModeRead    uint64 = 0x01
 	linuxPtraceModeAttach  uint64 = 0x02
 	linuxPtraceModeNoAudit uint64 = 0x04
 )
@@ -386,12 +394,19 @@ var persistenceManagedSystemPrefixes = []string{
 	"/usr/lib/", "/lib/", "/usr/libexec/", "/opt/vgt/gedefense/",
 }
 
-// persistenceBenignRootProcRead filters non-attach PTRACE_MODE_NOAUDIT procfs
-// reads (e.g., landscape-sysinfo/ps inspecting /proc/<pid>/stat or maps)
-// strictly when initiated by root from an immutable system executable against
-// non-GeDefense targets. Attach/mem reads (0x02), non-NOAUDIT reads (e.g.
-// environ=0x09), unprivileged callers, writable-dir binaries, and GeDefense
-// daemons always stay escalated.
+var persistenceNoAuditRootCgroups = map[string]bool{
+	"/init.scope":                            true, // PID 1 systemd (may stat unit targets incl. gedefense-access)
+	"/system.slice/systemd-journald.service": true, // journald reads /proc/<pid>/* metadata when logging any daemon
+	"/system.slice/monit.service":            false,
+	"/system.slice/btpanel.service":          false,
+}
+
+// persistenceBenignRootProcRead filters non-attach procfs metadata reads
+// (e.g., monit/journald/ps inspecting /proc/<pid>/stat, cgroup or maps)
+// strictly when initiated by root from an immutable system executable or a
+// kernel-verified system monitoring cgroup. Attach/mem reads (0x02),
+// unprivileged callers, writable-dir binaries, and direct GeDefense-process
+// inspection by third-party daemons remain escalated.
 func (e *XDREngine) persistenceBenignRootProcRead(event CorePersistenceEvent, targetComm, modeRaw string) bool {
 	if event.UID != 0 {
 		return false
@@ -400,21 +415,33 @@ func (e *XDREngine) persistenceBenignRootProcRead(event CorePersistenceEvent, ta
 	if err != nil {
 		return false
 	}
-	if modeVal&linuxPtraceModeAttach != 0 || modeVal&linuxPtraceModeNoAudit == 0 {
+	if modeVal&linuxPtraceModeAttach != 0 {
 		return false
 	}
 	lowerTarget := strings.ToLower(strings.TrimSpace(targetComm))
-	if strings.HasPrefix(lowerTarget, "gedefense-") || persistenceCommIn(targetComm, persistenceOwnComms) {
+	isOwnTarget := strings.HasPrefix(lowerTarget, "gedefense-") || persistenceCommIn(targetComm, persistenceOwnComms)
+
+	if exe := e.resolveProcessPath(event.PID); exe != "" && exe != "unknown" {
+		if isOwnTarget || modeVal&linuxPtraceModeNoAudit == 0 || bpfGuardPathUnderAny(exe, bpfGuardTempPathPrefixes) {
+			return false
+		}
+		cleanExe := filepath.Clean(exe)
+		for _, prefix := range persistenceManagedSystemPrefixes {
+			if strings.HasPrefix(cleanExe, prefix) {
+				return true
+			}
+		}
 		return false
 	}
-	exe := e.resolveProcessPath(event.PID)
-	if exe == "" || exe == "unknown" || bpfGuardPathUnderAny(exe, bpfGuardTempPathPrefixes) {
+	// gedefense-control runs without CAP_SYS_PTRACE, so /proc/<pid>/exe on root
+	// system daemons resolves to "unknown". Check immutable cgroup v2 ownership
+	// for verified monitoring/logging units performing non-attach procfs reads.
+	if modeVal&(linuxPtraceModeNoAudit|linuxPtraceModeRead) == 0 {
 		return false
 	}
-	cleanExe := filepath.Clean(exe)
-	for _, prefix := range persistenceManagedSystemPrefixes {
-		if strings.HasPrefix(cleanExe, prefix) {
-			return true
+	if cg := readMaintenanceCgroupPath(event.PID); cg != "" {
+		if allowOwnTarget, trustedUnit := persistenceNoAuditRootCgroups[cg]; trustedUnit {
+			return !isOwnTarget || allowOwnTarget
 		}
 	}
 	return false

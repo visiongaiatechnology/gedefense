@@ -267,15 +267,23 @@ impl PersistenceCore {
 impl PersistenceCore {
     pub(super) fn populate_executables(&mut self) {
         self.clear_exec_maps();
-        let executables: [(&str, u8); 14] = [
+        let executables: [(&str, u8); 16] = [
             ("/usr/sbin/sshd", gedefense_common::PERSIST_EXEC_CLASS_SSHD),
             ("/usr/bin/sshd", gedefense_common::PERSIST_EXEC_CLASS_SSHD),
+            (
+                "/opt/openssh-pqc/sbin/sshd",
+                gedefense_common::PERSIST_EXEC_CLASS_SSHD,
+            ),
             (
                 "/usr/sbin/sshd-session",
                 gedefense_common::PERSIST_EXEC_CLASS_SSHD_SESSION,
             ),
             (
                 "/usr/lib/openssh/sshd-session",
+                gedefense_common::PERSIST_EXEC_CLASS_SSHD_SESSION,
+            ),
+            (
+                "/opt/openssh-pqc/libexec/sshd-session",
                 gedefense_common::PERSIST_EXEC_CLASS_SSHD_SESSION,
             ),
             ("/usr/sbin/sudo", gedefense_common::PERSIST_EXEC_CLASS_SUDO),

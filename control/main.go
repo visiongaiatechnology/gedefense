@@ -18,7 +18,7 @@ import (
 	"github.com/visiongaiatechnology/gedefense/control/internal/updater"
 )
 
-const version = "6.4.2"
+const version = "6.4.3"
 
 func detectInterface(requested string) (string, error) {
 	if requested != "" && requested != "auto" {

@@ -46,14 +46,14 @@ pub fn start(handle: &mut CellHandle) -> Result<(), ErrorCode> {
     let release_error = if released != 1 { std::io::Error::last_os_error() } else { std::io::Error::from_raw_os_error(0) };
     unsafe { libc::close(gate_fd) };
     if released != 1 {
-        let _ = terminate(handle.pid);
+        let _ = terminate_handle(handle);
         cleanup_root(&handle.root_dir);
         return Err(match release_error.raw_os_error() { Some(libc::EPIPE) => ErrorCode::SandboxUnavailable, _ => ErrorCode::Internal });
     }
     let sync = sync_wait(sync_fd);
     unsafe { libc::close(sync_fd) };
     if let Err(error) = sync {
-        let _ = terminate(handle.pid);
+        let _ = terminate_handle(handle);
         cleanup_root(&handle.root_dir);
         return Err(error);
     }

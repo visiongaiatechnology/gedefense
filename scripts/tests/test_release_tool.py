@@ -14,12 +14,16 @@ from __future__ import annotations
 import base64
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import vgt_release_security as security  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "scripts" / "release-tool.py"
@@ -154,6 +158,89 @@ class ReleaseToolDeriveTests(unittest.TestCase):
         result = run_cli(["derive-release-key", "--emit-pin"], env_extra={"VGT_RELEASE_MASTER_PASSPHRASE": PASSPHRASE})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.decode("utf-8"), f"RELEASE_SIGNING_PUBLIC_KEY={ED25519_PUBLIC}\n")
+
+
+class ReleaseToolProvenanceAndPqcGateTests(unittest.TestCase):
+    def _init_clean_repo(self, directory: Path) -> Path:
+        repo = directory / "repo"
+        (repo / "control").mkdir(parents=True)
+        (repo / "gateway").mkdir(parents=True)
+        (repo / "rust").mkdir(parents=True)
+        (repo / "VERSION").write_text("6.4.3\n", encoding="utf-8")
+        (repo / "TOOLCHAINS.lock").write_text(
+            "Go release validation = 1.27.4\nNode.js syntax validation = 22.16.0\n"
+            "Rust stable = 1.97.1\nRust eBPF nightly = nightly-2026-07-16\nbpf-linker = 0.10.3\n",
+            encoding="utf-8",
+        )
+        (repo / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
+        (repo / "control" / "go.mod").write_text("module example/control\n\ngo 1.27\n", encoding="utf-8")
+        (repo / "gateway" / "go.mod").write_text("module example/gateway\n\ngo 1.27\n", encoding="utf-8")
+        (repo / "rust" / "Cargo.lock").write_text("", encoding="utf-8")
+        for args in (
+            ["git", "-C", str(repo), "init", "-q"],
+            ["git", "-C", str(repo), "config", "user.email", "release-test@example.invalid"],
+            ["git", "-C", str(repo), "config", "user.name", "Release Test"],
+            ["git", "-C", str(repo), "add", "-A"],
+            ["git", "-C", str(repo), "commit", "-q", "-m", "clean baseline"],
+        ):
+            subprocess.run(args, check=True, capture_output=True)
+        return repo
+
+    def test_untracked_go_file_fails_provenance_and_signing_gates(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            temp = Path(temporary)
+            repo = self._init_clean_repo(temp)
+            keys = temp / "keys"
+            self.assertEqual(run_cli(["keygen", "--out", str(keys)]).returncode, 0)
+            artifacts = temp / "artifacts"
+            artifacts.mkdir()
+            for name in ("gedefense-control", "gedefense-core", "gedefense-ebpf", "sbom.spdx.json", "build-provenance.json"):
+                (artifacts / name).write_text(f"fixture:{name}\n", encoding="utf-8")
+
+            # Clean tree succeeds
+            self.assertEqual(run_cli(["gate-tree", "--repo", str(repo), "--require-clean"]).returncode, 0)
+            manifest_out = temp / "manifest.json"
+            index_out = temp / "index.json"
+            sign_env = {"RELEASE_SIGNING_PRIVATE_KEY": str(keys / "release-private.key"), "SOURCE_DATE_EPOCH": "1785110400"}
+            res = run_cli(["sign-go-manifest", "--repo", str(repo), "--artifact-dir", str(artifacts), "--out", str(manifest_out)], env_extra=sign_env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            res = run_cli(["sign-index", "--repo", str(repo), "--artifacts-dir", str(artifacts), "--out", str(index_out)], env_extra=sign_env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            # Closed legacy verify window rejects Ed25519-only manifest & index
+            res_closed_m = run_cli(
+                ["verify-manifest", "--manifest", str(manifest_out), "--pubkey", str(keys / "release-public.key"), "--expected-version", "6.4.3", "--artifact-dir", str(artifacts)],
+                env_extra={"GEDEFENSE_PQC_LEGACY_VERIFY": "0"},
+            )
+            self.assertNotEqual(res_closed_m.returncode, 0)
+            res_closed_i = run_cli(
+                ["verify-index", "--index", str(index_out), "--pubkey", str(keys / "release-public.key"), "--expected-version", "6.4.3"],
+                env_extra={"GEDEFENSE_PQC_LEGACY_VERIFY": "0"},
+            )
+            self.assertNotEqual(res_closed_i.returncode, 0)
+
+            # Inject untracked Go file -> clean-tree & signing gates must fail closed (FIND-007)
+            (repo / "control" / "untracked_rogue.go").write_text("package main\nfunc rogue() {}\n", encoding="utf-8")
+            self.assertNotEqual(run_cli(["gate-tree", "--repo", str(repo), "--require-clean"]).returncode, 0)
+            self.assertNotEqual(run_cli(["sign-go-manifest", "--repo", str(repo), "--artifact-dir", str(artifacts), "--out", str(temp / "m2.json")], env_extra=sign_env).returncode, 0)
+            self.assertNotEqual(run_cli(["sign-index", "--repo", str(repo), "--artifacts-dir", str(artifacts), "--out", str(temp / "i2.json")], env_extra=sign_env).returncode, 0)
+            self.assertNotEqual(run_cli(["pack-source", "--repo", str(repo), "--out-dir", str(temp / "src-out")]).returncode, 0)
+
+            # A signed index with tree_clean=false must also be rejected by verify-index
+            key = security.load_release_private_key(keys / "release-private.key")
+            dirty_index = security.build_release_index(
+                version="6.4.3",
+                channel="stable",
+                commit=security.git_commit(repo),
+                tree_clean=False,
+                epoch=1785110400,
+                key=key,
+                artifacts=[{"name": "gedefense-control", "sha256": security.sha256_file(artifacts / "gedefense-control"), "size": (artifacts / "gedefense-control").stat().st_size, "role": "binary"}],
+            )
+            dirty_path = temp / "dirty-index.json"
+            dirty_path.write_bytes(security.sign_release_index(dirty_index, key))
+            res_dirty_verify = run_cli(["verify-index", "--index", str(dirty_path), "--pubkey", str(keys / "release-public.key"), "--expected-version", "6.4.3"])
+            self.assertNotEqual(res_dirty_verify.returncode, 0)
 
 
 if __name__ == "__main__":

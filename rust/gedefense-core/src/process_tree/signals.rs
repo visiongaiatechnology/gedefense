@@ -8,7 +8,10 @@ use std::{
 
 use crate::{process_control::valid_rule_token, BoxError};
 
-use super::tree::{collect_tree_live, proc_start_ticks, read_process_table, ProcEntry};
+use super::tree::{
+    collect_descendants_live, collect_tree_live, is_verified_trusted_entry, proc_start_ticks,
+    read_process_table, ProcEntry,
+};
 
 fn resolve_exe(pid: i32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{pid}/exe")).ok()
@@ -110,6 +113,84 @@ where
     })
 }
 
+/// Freeze scope chosen for a kernel ransomware event (FIND-003).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RansomFreezeScope {
+    Exempt,
+    Group,
+    DescendantsOnly,
+}
+
+/// Pure mixed-PGID freeze classifier (FIND-003): a single trusted or protected
+/// sibling in `pgid` must NEVER exempt an untrusted triggering `tgid` or an
+/// untrusted member. Mixed PGIDs isolate `tgid` and its PPID descendants so
+/// innocent siblings keep running while the rogue subtree is frozen.
+pub(crate) fn classify_ransom_freeze_scope<FT, FP>(
+    tgid: i32,
+    pgid: i32,
+    table: &[ProcEntry],
+    pooled_worker: bool,
+    mut is_trusted: FT,
+    mut is_protected: FP,
+) -> RansomFreezeScope
+where
+    FT: FnMut(&ProcEntry) -> bool,
+    FP: FnMut(&ProcEntry) -> bool,
+{
+    if pgid <= 1 {
+        return RansomFreezeScope::Exempt;
+    }
+    let trigger = table
+        .iter()
+        .find(|entry| entry.pid == tgid && entry.pgrp == pgid);
+    if let Some(entry) = trigger {
+        if is_protected(entry) {
+            return RansomFreezeScope::Exempt;
+        }
+        if is_trusted(entry)
+            && table
+                .iter()
+                .filter(|member| member.pgrp == pgid)
+                .all(|member| is_trusted(member) || is_protected(member))
+        {
+            return RansomFreezeScope::Exempt;
+        }
+    }
+    if pooled_worker
+        || table.iter().any(|member| {
+            member.pgrp == pgid
+                && member.pid != tgid
+                && (is_trusted(member) || is_protected(member))
+        })
+    {
+        RansomFreezeScope::DescendantsOnly
+    } else {
+        RansomFreezeScope::Group
+    }
+}
+
+/// Live `/proc` freeze-scope classifier for `ransom::watcher`.
+pub(crate) fn resolve_ransom_freeze_scope(
+    tgid: i32,
+    pgid: i32,
+    trusted: &[&str],
+    pooled_worker: bool,
+) -> Result<RansomFreezeScope, BoxError> {
+    if pgid <= 1 {
+        return Ok(RansomFreezeScope::Exempt);
+    }
+    let table = read_process_table()?;
+    let own_pid = std::process::id() as i32;
+    Ok(classify_ransom_freeze_scope(
+        tgid,
+        pgid,
+        &table,
+        pooled_worker,
+        |entry| is_verified_trusted_entry(entry, trusted),
+        |entry| protected_proc_entry(entry, resolve_exe(entry.pid).as_deref(), own_pid),
+    ))
+}
+
 /// Reads the bounded `/proc` snapshot and checks whether any member of `pgid`
 /// is protected.
 pub(crate) fn process_group_has_protected_target(pgid: i32) -> Result<bool, BoxError> {
@@ -137,7 +218,7 @@ pub(crate) fn stop_process_descendants(root_pid: i32, rule: &str) -> Result<(), 
         return Err("invalid rule token".into());
     }
     let table = read_process_table()?;
-    let members = collect_tree_live(root_pid, &table)?;
+    let members = collect_descendants_live(root_pid, &table)?;
     let own_pid = std::process::id() as i32;
     let mut stopped = 0u32;
     for member in &members {
@@ -196,6 +277,31 @@ fn pidfd_sigkill_verified(pid: i32, expected_start: u64) -> Result<(), BoxError>
     pidfd_sig_verified(pid, expected_start, libc::SIGKILL)
 }
 
+/// Pure kill-gate exemption check (FIND-014): verified maintenance chains,
+/// systemd infrastructure services, and panel maintenance chains are exempt
+/// ONLY for `XDR.RANSOM_RENAME_STORM`. Entropy-burst and memfd-exec rules stay
+/// fully armed and kill-eligible.
+pub(crate) fn maintenance_kill_exemption_reason(
+    rule: &str,
+    maintenance_verified: bool,
+    systemd_verified: bool,
+    panel_verified: bool,
+) -> Option<&'static str> {
+    if rule != "XDR.RANSOM_RENAME_STORM" {
+        return None;
+    }
+    if maintenance_verified {
+        return Some("kill tree root is protected: verified system maintenance chain");
+    }
+    if systemd_verified {
+        return Some("kill tree root is protected: verified systemd infrastructure service");
+    }
+    if panel_verified {
+        return Some("kill tree root is protected: verified panel maintenance chain");
+    }
+    None
+}
+
 /// M2.3: bounded, identity-checked process-tree/group `SIGKILL`. The root must
 /// satisfy the pre-existing objective-evidence contract for `SIGKILL`; members
 /// are protected by the compiled allowlist and by the double start-time check.
@@ -214,28 +320,18 @@ pub(crate) fn signal_process_tree(
     if proc_start_ticks(root_pid)? != expected_start {
         return Err("PID identity mismatch before tree collection".into());
     }
-    // v6.3.2 AP 1 (defense in depth): the core never tree-kills a verified root
-    // system-maintenance chain. The Go control plane already releases such a
-    // freeze instead of escalating; this hard boundary keeps the invariant even
-    // if a caller side-steps that gate. The message carries the pre-existing
-    // "protected" contract so the control plane releases the freeze.
-    if crate::process_tree::maintenance_chain_verified(root_pid).unwrap_or(false) {
-        return Err("kill tree root is protected: verified system maintenance chain".into());
-    }
-    // P0 (2026-12-08): the kernel's rename-storm sensor can fire for packaged
-    // systemd infrastructure daemons while `/proc/<pid>/exe` is unreadable
-    // without CAP_SYS_PTRACE. Their `/proc/<pid>/cgroup` path is kernel-owned and
-    // cannot be forged by an unprivileged process, so a verified system-slice
-    // service is protected from *rename-storm* escalation only. Entropy and
-    // memfd-exec rules keep their full response path.
-    if rule == "XDR.RANSOM_RENAME_STORM" && crate::process_tree::protected_systemd_service(root_pid)
-    {
-        return Err("kill tree root is protected: verified systemd infrastructure service".into());
-    }
-    if rule == "XDR.RANSOM_RENAME_STORM"
-        && crate::process_tree::panel_maintenance_verified(root_pid).unwrap_or(false)
-    {
-        return Err("kill tree root is protected: verified panel maintenance chain".into());
+    // FIND-014 / P0: only `XDR.RANSOM_RENAME_STORM` may exempt a verified
+    // maintenance chain, systemd infrastructure service, or panel maintenance
+    // chain. Entropy-burst and memfd-exec rules remain fully armed.
+    if let Some(reason) = maintenance_kill_exemption_reason(
+        rule,
+        rule == "XDR.RANSOM_RENAME_STORM"
+            && crate::process_tree::maintenance_chain_verified(root_pid).unwrap_or(false),
+        rule == "XDR.RANSOM_RENAME_STORM" && crate::process_tree::protected_systemd_service(root_pid),
+        rule == "XDR.RANSOM_RENAME_STORM"
+            && crate::process_tree::panel_maintenance_verified(root_pid).unwrap_or(false),
+    ) {
+        return Err(reason.into());
     }
     if !crate::process_control::objective_kill_evidence_for_root(root_pid, rule) {
         return Err("kill rejected: objective evidence missing".into());

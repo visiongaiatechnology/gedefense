@@ -322,10 +322,10 @@ if family_lines != ['RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 capture_unit = read('packaging/systemd/gedefense-capture-helper.service')
 for directive in (
-    'User=gedefense',
-    'Group=gedefense',
+    'User=gedefense-capture',
+    'Group=gedefense-capture',
     'RuntimeDirectory=vgt-gedefense-capture',
-    'RuntimeDirectoryMode=0700',
+    'RuntimeDirectoryMode=0750',
     'NoNewPrivileges=true',
     'ProtectSystem=strict',
     'ProtectHome=true',
@@ -333,10 +333,17 @@ for directive in (
     'IPAddressDeny=any',
     'ReadOnlyPaths=/opt/vgt/gedefense/current',
     'ReadWritePaths=/run/vgt-gedefense-capture',
+    'InaccessiblePaths=/etc/vgt/gedefense /var/lib/vgt/gedefense /var/lib/vgt/gedefense-access /run/vgt-gedefense',
     '--capture-helper',
     '--capture-helper-socket=/run/vgt-gedefense-capture/capture.sock',
 ):
     need('systemd-capture-helper-unit', capture_unit, directive)
+forbid('systemd-capture-helper-unit', capture_unit, r'(?m)^(?:User|Group)=gedefense\s*$', 'capture-helper running under control-plane gedefense account (FIND-001)')
+need('systemd-control-unit', control_unit, 'gedefense-capture')
+sysusers = read('packaging/sysusers/vgt-gedefense.conf')
+need('sysusers', sysusers, 'g gedefense-capture - -')
+need('sysusers', sysusers, 'u gedefense-capture - ')
+forbid('sysusers', sysusers, r'(?m)^m\s+gedefense-capture\s+gedefense\b', 'gedefense-capture joining control group gedefense')
 capture_cap_lines = sorted(
     line.strip() for line in capture_unit.splitlines()
     if line.strip().startswith(('CapabilityBoundingSet=', 'AmbientCapabilities='))
@@ -355,7 +362,9 @@ if capture_family_lines != ['RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_PACKE
 forbid('systemd-capture-helper-unit', capture_unit, r'(?:ReadWritePaths|ReadOnlyPaths)=[^\n]*(?:/etc/vgt/gedefense|/var/lib/vgt/gedefense|/run/vgt-gedefense(?:\s|$))', 'access to control secrets, state, or core/cell-helper sockets')
 capture_helper_src = read('control/capture_helper_linux.go')
 need('capture-helper-source', capture_helper_src, 'SO_PEERCRED')
-need('capture-helper-source', capture_helper_src, '0o600')
+need('capture-helper-source', capture_helper_src, '0o660')
+core_ipc_src = read('rust/gedefense-core/src/ipc/server.rs')
+need('core-ipc-peer', core_ipc_src, 'verify_core_ipc_peer')
 # FIND-009 regression pin: exposure.js must render advisories through renderRows, never undefined renderAdvisoryRows.
 exposure_js = read('control/web/v61/exposure.js')
 need('v61-exposure-js', exposure_js, "renderRows('exposureAdvisoryRows'")

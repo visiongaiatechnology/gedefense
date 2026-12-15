@@ -1,9 +1,16 @@
 package main
 
 import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"sort"
 	"time"
 )
 
@@ -280,4 +287,145 @@ func (s *SettingsStore) ApplySafeV6DefaultsOnEnforce() (RuntimeSettings, bool, e
 		return cloneRuntimeSettings(s.current), false, err
 	}
 	return cloneRuntimeSettings(s.current), activated, nil
+}
+
+const (
+	temporaryAllowlistStateSchema  = "vgt-gedefense-temporary-allowlist-v1"
+	temporaryAllowlistStatePurpose = "temporary-allowlist"
+)
+
+type persistedTemporaryAllowlistEntry struct {
+	Target     string    `json:"target"`
+	AddedAt    time.Time `json:"added_at"`
+	ExpiresAt  time.Time `json:"expires_at"`
+	Reason     string    `json:"reason,omitempty"`
+	Provenance string    `json:"provenance,omitempty"`
+	Generation uint64    `json:"generation"`
+}
+
+type persistedTemporaryAllowlistEnvelope struct {
+	Schema  string                             `json:"schema"`
+	Entries []persistedTemporaryAllowlistEntry `json:"entries"`
+	MAC     string                             `json:"mac"`
+}
+
+func (s *SettingsStore) temporaryAllowlistPath() string {
+	return s.path + ".temporary-allowlist.json"
+}
+
+func canonicalTemporaryAllowlistEntries(entries []persistedTemporaryAllowlistEntry) []persistedTemporaryAllowlistEntry {
+	out := make([]persistedTemporaryAllowlistEntry, 0, len(entries))
+	for _, entry := range entries {
+		copy := entry
+		copy.AddedAt = copy.AddedAt.UTC()
+		copy.ExpiresAt = copy.ExpiresAt.UTC()
+		out = append(out, copy)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Target < out[j].Target
+	})
+	return out
+}
+
+func (s *SettingsStore) macTemporaryAllowlist(entries []persistedTemporaryAllowlistEntry) ([]byte, error) {
+	canonical := canonicalTemporaryAllowlistEntries(entries)
+	data, err := json.Marshal(canonical)
+	if err != nil {
+		return nil, err
+	}
+	mac := hmac.New(sha256.New, s.key)
+	mac.Write([]byte(temporaryAllowlistStateSchema))
+	mac.Write([]byte{0})
+	mac.Write(data)
+	return mac.Sum(nil), nil
+}
+
+// LoadTemporaryAllowlist reads and authenticates persisted temporary allowlist entries.
+func (s *SettingsStore) LoadTemporaryAllowlist() ([]persistedTemporaryAllowlistEntry, error) {
+	if s == nil {
+		return nil, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	path := s.temporaryAllowlistPath()
+	data, err := readBoundedPrivateFile(path, 1<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if s.crypto != nil {
+		plain, _, decryptErr := s.crypto.Decrypt(path, temporaryAllowlistStatePurpose, data, nil)
+		if decryptErr != nil {
+			return nil, fmt.Errorf("temporary allowlist decrypt: %w", decryptErr)
+		}
+		data = plain
+	}
+	var env persistedTemporaryAllowlistEnvelope
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&env); err != nil {
+		return nil, fmt.Errorf("temporary allowlist decode: %w", err)
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return nil, errors.New("temporary allowlist state contains trailing data")
+	}
+	if env.Schema != temporaryAllowlistStateSchema {
+		return nil, errors.New("temporary allowlist schema mismatch")
+	}
+	expectedMAC, err := s.macTemporaryAllowlist(env.Entries)
+	if err != nil {
+		return nil, err
+	}
+	providedMAC, err := hex.DecodeString(env.MAC)
+	if err != nil || !hmac.Equal(expectedMAC, providedMAC) {
+		return nil, errors.New("temporary allowlist authentication failed")
+	}
+	out := make([]persistedTemporaryAllowlistEntry, 0, len(env.Entries))
+	for _, entry := range env.Entries {
+		target, targetErr := temporaryAllowlistTarget(entry.Target)
+		if targetErr != nil || entry.ExpiresAt.IsZero() || entry.Generation == 0 {
+			return nil, errors.New("temporary allowlist entry is invalid")
+		}
+		entry.Target = target
+		entry.AddedAt = entry.AddedAt.UTC()
+		entry.ExpiresAt = entry.ExpiresAt.UTC()
+		out = append(out, entry)
+	}
+	return out, nil
+}
+
+// SaveTemporaryAllowlist atomically persists authenticated temporary allowlist entries.
+func (s *SettingsStore) SaveTemporaryAllowlist(entries []persistedTemporaryAllowlistEntry) error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	canonical := canonicalTemporaryAllowlistEntries(entries)
+	mac, err := s.macTemporaryAllowlist(canonical)
+	if err != nil {
+		return err
+	}
+	env := persistedTemporaryAllowlistEnvelope{
+		Schema:  temporaryAllowlistStateSchema,
+		Entries: canonical,
+		MAC:     hex.EncodeToString(mac),
+	}
+	data, err := json.MarshalIndent(env, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	path := s.temporaryAllowlistPath()
+	if s.crypto != nil {
+		data, err = s.crypto.Encrypt(path, temporaryAllowlistStatePurpose, 0, data)
+		if err != nil {
+			return err
+		}
+		data = append(data, '\n')
+	}
+	return atomicWriteFile(path, data, 0o600)
 }

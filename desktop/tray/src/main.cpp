@@ -96,7 +96,7 @@ int main(int argc, char* argv[])
     QCoreApplication::setApplicationName(QStringLiteral("gedefense-tray"));
     QCoreApplication::setApplicationVersion(QStringLiteral(GEDEFENSE_TRAY_VERSION));
     QCoreApplication::setOrganizationName(QStringLiteral("VisionGaia Technology"));
-    QCoreApplication::setOrganizationDomain(QStringLiteral("visiongaia.de"));
+    QCoreApplication::setOrganizationDomain(QStringLiteral("prod-node.example.com"));
     QApplication::setApplicationDisplayName(QStringLiteral("GeDefense"));
     application.setQuitOnLastWindowClosed(false);
     application.setStyleSheet(gedefense::theme::styleSheet());

@@ -323,3 +323,82 @@ func TestUpdateUploadStagingPathsNeverOpt(t *testing.T) {
 		}
 	}
 }
+
+func TestUpdateStatusUsesSidecarCacheWithoutRehashing(t *testing.T) {
+	fixture := newUpdateTestFixture(t)
+	body, contentType := fixture.multipartBody(t, "cached-bundle.tar.gz", fixture.archive)
+	uploadReq := fixture.newUpdateRequest(http.MethodPost, "/api/v1/updates/upload", body, contentType, true)
+	uploadRec := httptest.NewRecorder()
+	fixture.server.updatesUpload(uploadRec, uploadReq)
+	if uploadRec.Code != http.StatusCreated {
+		t.Fatalf("upload: status=%d body=%q", uploadRec.Code, uploadRec.Body.String())
+	}
+
+	// Reset the hash counter after staging: repeated GET /api/v1/updates/status
+	// for an unchanged staged bundle must hit the (dev, ino, size, mtime) sidecar
+	// without re-hashing the bundle archive.
+	updateArchiveHashCalls.Store(0)
+	for i := 0; i < 10; i++ {
+		req := fixture.newUpdateRequest(http.MethodGet, "/api/v1/updates/status", nil, "", false)
+		rec := httptest.NewRecorder()
+		fixture.server.updatesStatus(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status call %d: code=%d body=%q", i, rec.Code, rec.Body.String())
+		}
+		payload := decodeUpdateResponse(t, rec)
+		jobs, _ := payload["jobs"].([]any)
+		if len(jobs) != 1 {
+			t.Fatalf("status call %d jobs=%+v", i, payload)
+		}
+		firstJob, _ := jobs[0].(map[string]any)
+		if firstJob["status"] != "staged" || firstJob["sha256"] != updateSHA256Hex(fixture.archive) {
+			t.Fatalf("unexpected cached job projection: %+v", firstJob)
+		}
+	}
+	if calls := updateArchiveHashCalls.Load(); calls != 0 {
+		t.Fatalf("GET /api/v1/updates/status re-hashed unchanged bundle %d times, want 0", calls)
+	}
+
+	// If the bundle file on disk changes (size/mtime), the fingerprint invalidates
+	// the sidecar cache, hashes once under cooldown/singleflight, and flags mismatch.
+	bundlePath := filepath.Join(fixture.policy.StagedDir, "cached-bundle.tar.gz")
+	if err := os.WriteFile(bundlePath, append(append([]byte(nil), fixture.archive...), 0x00), 0o600); err != nil {
+		t.Fatalf("tamper bundle: %v", err)
+	}
+	updateArchiveHashCalls.Store(0)
+	for i := 0; i < 5; i++ {
+		req := fixture.newUpdateRequest(http.MethodGet, "/api/v1/updates/status", nil, "", false)
+		rec := httptest.NewRecorder()
+		fixture.server.updatesStatus(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("tampered status call %d: code=%d", i, rec.Code)
+		}
+		payload := decodeUpdateResponse(t, rec)
+		jobs, _ := payload["jobs"].([]any)
+		firstJob, _ := jobs[0].(map[string]any)
+		if firstJob["status"] != "metadata-mismatch" {
+			t.Fatalf("expected metadata-mismatch after bundle mutation, got %+v", firstJob)
+		}
+	}
+	if calls := updateArchiveHashCalls.Load(); calls != 1 {
+		t.Fatalf("cooldown/singleflight expected 1 hash on repeated GET after file change, got %d", calls)
+	}
+}
+
+func TestUpdateStatusRequiresOperatorRole(t *testing.T) {
+	fixture := newUpdateTestFixture(t)
+	observerReq := fixture.newUpdateRequest(http.MethodGet, "/api/v1/updates/status", nil, "", false)
+	observerReq = withRole(observerReq, RoleObserver)
+	observerRec := httptest.NewRecorder()
+	fixture.server.updatesStatus(observerRec, observerReq)
+	if observerRec.Code != http.StatusForbidden {
+		t.Fatalf("observer role permitted on updates/status: status=%d body=%q", observerRec.Code, observerRec.Body.String())
+	}
+
+	// Also verify through the full mux + s.auth route registration.
+	server, _ := rbacTestServer(t, true, false)
+	muxRec := rbacRequest(t, server.http.Handler.ServeHTTP, http.MethodGet, "/api/v1/updates/status", rbacObserverSecret, nil, nil)
+	if muxRec.Code != http.StatusForbidden {
+		t.Fatalf("mux observer on /api/v1/updates/status: status=%d body=%q", muxRec.Code, muxRec.Body.String())
+	}
+}

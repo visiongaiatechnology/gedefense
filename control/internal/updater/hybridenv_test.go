@@ -258,3 +258,26 @@ func TestHybridJSONWrapperSchema(t *testing.T) {
 		t.Fatal("hybrid JSON wrapper with a foreign schema accepted")
 	}
 }
+
+func TestShippedPQCRootKeysRegistryValid(t *testing.T) {
+	shipped, err := filepath.Abs(filepath.Join("..", "..", "..", "release", "pqc-root-keys.json"))
+	if err != nil {
+		t.Fatalf("resolve shipped registry path: %v", err)
+	}
+	keys, err := LoadHybridRootKeysFile(shipped)
+	if err != nil {
+		t.Fatalf("load shipped pqc-root-keys.json: %v", err)
+	}
+	if len(keys) == 0 || !keys[0].Usable() || keys[0].KeyID == "" {
+		t.Fatalf("shipped registry has no usable active key: %+v", keys)
+	}
+	t.Setenv(HybridRootKeysEnv, shipped)
+	t.Setenv(LegacyVerifyEnv, "0")
+	cfg, err := ConfigFromEnvironment(Config{RootDir: t.TempDir(), PinnedReleasePublicKey: make([]byte, 32), Now: testFixedTime})
+	if err != nil {
+		t.Fatalf("ConfigFromEnvironment with shipped registry: %v", err)
+	}
+	if !cfg.RequireHybrid || len(cfg.HybridKeys) == 0 || cfg.HybridVerifier == nil {
+		t.Fatalf("expected strict RequireHybrid config with shipped registry: %+v", cfg)
+	}
+}

@@ -175,6 +175,10 @@ pub struct CellSpec {
 pub struct CellHandle {
     /// Host-visible PID of the cell (PID 1 in its new PID namespace).
     pub pid: i32,
+    /// `/proc/<pid>/stat` start time (field 22) captured at spawn to prevent PID-reuse kills.
+    pub pid_start_ticks: u64,
+    /// Kernel pidfd pinned to this spawned cell instance (`-1` when unavailable/closed).
+    pub pidfd: RawFd,
     pub uuid: String,
     pub generation: u64,
     pub cgroup_id: u64,

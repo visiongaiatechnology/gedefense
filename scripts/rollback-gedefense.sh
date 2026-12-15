@@ -5,7 +5,8 @@ set -Eeuo pipefail
 readonly BASE="/opt/vgt/gedefense"
 readonly CURRENT="${BASE}/current"
 readonly PREVIOUS="${BASE}/previous"
-readonly PKGLIST_SNAPSHOT="/var/tmp/pre-gedefense-pkglist.txt"
+readonly SNAPSHOT_DIR="${GEDEFENSE_SNAPSHOT_DIR:-/var/lib/vgt/gedefense-snapshots}"
+readonly PKGLIST_SNAPSHOT="${SNAPSHOT_DIR}/pre-gedefense-pkglist.txt"
 
 log(){ printf '[gedefense-rollback] %s\n' "$*"; }
 warn(){ printf '[gedefense-rollback] WARN: %s\n' "$*" >&2; }
@@ -20,8 +21,28 @@ stop_gedefense_units(){
 
 snapshot_packages(){
   if command -v pacman >/dev/null 2>&1; then
-    pacman -Q > "$PKGLIST_SNAPSHOT"
-    chmod 0644 "$PKGLIST_SNAPSHOT"
+    if [[ -z ${GEDEFENSE_SNAPSHOT_DIR:-} && ${EUID:-0} -ne 0 ]]; then
+      warn "Package snapshot requires root."
+      exit 1
+    fi
+    umask 0077
+    [[ ! -L $SNAPSHOT_DIR ]] || { warn "Refusing symlink snapshot directory: $SNAPSHOT_DIR"; exit 1; }
+    if [[ ${EUID:-0} -eq 0 ]]; then
+      install -d -o root -g root -m 0755 /var/lib/vgt
+      install -d -o root -g root -m 0700 "$SNAPSHOT_DIR"
+      [[ $(stat -c '%u:%g:%a' -- "$SNAPSHOT_DIR") == '0:0:700' ]] || {
+        warn "Snapshot directory $SNAPSHOT_DIR has unsafe ownership/mode."
+        exit 1
+      }
+    else
+      install -d -m 0700 "$SNAPSHOT_DIR"
+    fi
+    [[ ! -L $PKGLIST_SNAPSHOT ]] || { warn "Refusing symlink snapshot target: $PKGLIST_SNAPSHOT"; exit 1; }
+    local tmp_snapshot
+    tmp_snapshot=$(mktemp -- "${SNAPSHOT_DIR}/pre-gedefense-pkglist.XXXXXXXXXX")
+    pacman -Q > "$tmp_snapshot"
+    chmod 0600 -- "$tmp_snapshot"
+    mv -T -- "$tmp_snapshot" "$PKGLIST_SNAPSHOT"
     log "Saved pacman package snapshot to $PKGLIST_SNAPSHOT"
   else
     log "pacman not present; skipping Arch package snapshot."

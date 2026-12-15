@@ -263,9 +263,10 @@ func (l *EvidenceLedger) effectiveMaxBytesLocked() int64 {
 // what lets successive passes verify each record exactly once, in order, and still claim
 // complete coverage without ever re-reading the history.
 type evidenceWatermark struct {
-	Version  int    `json:"version"`
-	Sequence uint64 `json:"sequence"`
-	HeadHash string `json:"head_hash"`
+	Version     int    `json:"version"`
+	LedgerEpoch uint64 `json:"ledger_epoch,omitempty"`
+	Sequence    uint64 `json:"sequence"`
+	HeadHash    string `json:"head_hash"`
 }
 
 // evidenceIncrementalChunkRecords bounds one background pass.

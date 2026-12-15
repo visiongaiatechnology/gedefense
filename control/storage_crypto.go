@@ -162,13 +162,21 @@ func (c *StorageCipher) Decrypt(path, purpose string, data []byte, expectedSeque
 	return plaintext, false, nil
 }
 
+// isPlaintextMigrationRefusedPurpose reports storage purposes that must never
+// accept unencrypted plaintext on runtime migration paths when a StorageCipher
+// is configured (FIND-015 / FIND-017).
+func isPlaintextMigrationRefusedPurpose(purpose string) bool {
+	return purpose == "policy-signing-key" ||
+		purpose == "incident-record" ||
+		strings.HasSuffix(purpose, "-signing-key")
+}
+
 // DecryptForMigration is the explicit legacy/migration reader.
 //
 // It accepts an unencrypted document (returning legacy=true) so a store written before a storage
 // key was configured can be migrated, and it is intentionally NOT a fallback of Decrypt: every
-// call site names the migration it performs. It must only be used by code that either
-// re-encrypts the document immediately or whose payload carries its own authentication
-// (signature/HMAC), never by verification paths that would then trust unauthenticated bytes.
+// call site names the migration it performs. Private signing keys and runtime incident records
+// are refused fail-closed when a storage cipher is configured.
 func (c *StorageCipher) DecryptForMigration(path, purpose string, data []byte, expectedSequence *uint64) ([]byte, bool, error) {
 	if c == nil {
 		return nil, false, errors.New("storage cipher unavailable")
@@ -181,6 +189,9 @@ func (c *StorageCipher) DecryptForMigration(path, purpose string, data []byte, e
 		Schema string `json:"schema"`
 	}
 	if err := json.Unmarshal(trimmed, &probe); err != nil || !isEncryptedStorageSchema(probe.Schema) {
+		if isPlaintextMigrationRefusedPurpose(purpose) {
+			return nil, false, fmt.Errorf("%w: %s", errStoragePlaintext, path)
+		}
 		// Explicit migration mode: hand the plaintext to the caller, which decides whether it
 		// is a valid legacy document and re-encrypts it.
 		return append([]byte(nil), data...), true, nil

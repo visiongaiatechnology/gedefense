@@ -8,10 +8,10 @@ StartLimitBurst=4
 [Service]
 Type=notify
 NotifyAccess=main
-User=gedefense
-Group=gedefense
+User=gedefense-capture
+Group=gedefense-capture
 RuntimeDirectory=vgt-gedefense-capture
-RuntimeDirectoryMode=0700
+RuntimeDirectoryMode=0750
 RuntimeDirectoryPreserve=yes
 # FIND-008 (VGT-AUDIT-20261118-GD61-R2): isolates the two network capabilities
 # needed by Module C (AF_PACKET via CAP_NET_RAW) and Module B's CN_PROC fallback
@@ -48,6 +48,7 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 ReadOnlyPaths=/opt/vgt/gedefense/current
 ReadWritePaths=/run/vgt-gedefense-capture
+InaccessiblePaths=/etc/vgt/gedefense /var/lib/vgt/gedefense /var/lib/vgt/gedefense-access /run/vgt-gedefense
 UMask=0077
 
 [Install]

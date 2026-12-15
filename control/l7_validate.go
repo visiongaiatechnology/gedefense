@@ -134,6 +134,45 @@ func validDNSHostname(host string) bool {
 	return true
 }
 
+func l7HostHasPort(normalizedHost string) bool {
+	_, _, err := net.SplitHostPort(normalizedHost)
+	return err == nil
+}
+
+// canonicalAllowedHost resolves a request Host against the snapshot's explicit
+// allowed_hosts list. When no allowlist is configured it returns ("", false) so
+// callers never trust an arbitrary attacker-supplied Host as a rate-limit key.
+func (s *l7RuntimeSnapshot) canonicalAllowedHost(rawHost string) (string, bool) {
+	if s == nil || len(s.allowedHosts) == 0 {
+		return "", false
+	}
+	normalized, err := normalizeL7Host(rawHost)
+	if err != nil {
+		return "", false
+	}
+	if _, ok := s.allowedHosts[normalized]; ok {
+		return normalized, true
+	}
+	if hostname, _, err := net.SplitHostPort(normalized); err == nil {
+		if strings.Contains(hostname, ":") {
+			hostname = "[" + hostname + "]"
+		}
+		if _, ok := s.allowedHostNames[hostname]; ok {
+			return hostname, true
+		}
+	}
+	return "", false
+}
+
+// hostAllowed enforces the optional allowed_hosts allowlist at the L7 edge.
+// When allowed_hosts is empty, any structurally valid Host is permitted.
+func (s *l7RuntimeSnapshot) hostAllowed(normalizedHost string) (string, bool) {
+	if s == nil || len(s.allowedHosts) == 0 {
+		return "", true
+	}
+	return s.canonicalAllowedHost(normalizedHost)
+}
+
 func maxInt(a, b int) int {
 	if a > b {
 		return a

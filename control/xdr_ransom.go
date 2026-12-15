@@ -378,8 +378,9 @@ func (e *XDREngine) ransomMaintenanceExempt(event CoreRansomEvent) (string, bool
 			}
 		}
 	}
-	// P0 (2026-12-08): only the rename-storm rule may exempt a verified systemd
-	// infrastructure service. Entropy/memfd execution stays fully vigilant.
+	// FIND-014 / P0: only the rename-storm rule may exempt verified systemd,
+	// panel, or system maintenance chains. Entropy-burst and memfd-exec
+	// ransomware signals remain armed even on verified maintenance chains.
 	if event.Reason == RansomReasonRenameStorm {
 		if reason, ok := coreSystemdServiceProbe(event.TGID); ok {
 			return reason, true
@@ -390,6 +391,9 @@ func (e *XDREngine) ransomMaintenanceExempt(event CoreRansomEvent) (string, bool
 		if reason, ok := panelMaintenanceProbe(event.TGID); ok {
 			return reason, true
 		}
+		if reason, ok := ransomMaintenanceProbe(event.TGID); ok {
+			return reason, true
+		}
 	}
-	return ransomMaintenanceProbe(event.TGID)
+	return "", false
 }

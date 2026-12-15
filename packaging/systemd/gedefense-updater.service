@@ -19,6 +19,8 @@ ConditionPathExists=/opt/vgt/gedefense/current
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/gedefense/gedefense-updater --apply
+Environment=GEDEFENSE_PQC_ROOT_KEYS=/etc/vgt/gedefense/pqc-root-keys.json
+Environment=GEDEFENSE_PQC_LEGACY_VERIFY=0
 User=root
 Group=root
 UMask=0077

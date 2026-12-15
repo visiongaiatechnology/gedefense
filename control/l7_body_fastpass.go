@@ -15,8 +15,12 @@ package main
 // nothing is silently skipped and no timeout is manufactured.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net"
 	"net/url"
 	"strings"
@@ -45,8 +49,13 @@ var l7MalwareMarkers = [][]byte{
 // l7LargeBodyFastPath answers a clearly malicious large raw body without the
 // recursive decode pipeline. It returns handled=false when it cannot prove a
 // block (the caller then runs the normal bounded inspection).
+//
+// For valid multipart/form-data requests, WAF text pattern rules inspect only
+// non-file fields, filenames, and out-of-part framing bytes (preamble/epilogue),
+// never raw binary file uploads (part.FileName() != ""). Uploaded files continue
+// through malware-marker scanning and the normal l7UploadDetector + Airlock path.
 func (e *L7Engine) l7LargeBodyFastPath(req L7InspectionRequest, body []byte, snapshot *l7RuntimeSnapshot) (L7InspectionResponse, bool) {
-	if len(body) < l7FastPassMinBodyBytes || snapshot == nil {
+	if len(body) < l7FastPassMinBodyBytes || snapshot == nil || len(body) > snapshot.cfg.MaxBodyBytes {
 		return L7InspectionResponse{}, false
 	}
 	if !e.releaseGateAllowsBlock() || snapshot.cfg.Mode != "block" {
@@ -75,7 +84,7 @@ func (e *L7Engine) l7LargeBodyFastPath(req L7InspectionRequest, body []byte, sna
 		return L7InspectionResponse{}, false
 	}
 
-	findings := l7RawBodyFindings(body)
+	findings := l7FastPathBodyFindings(req.Headers, body, snapshot.cfg)
 	if len(findings) == 0 {
 		return L7InspectionResponse{}, false
 	}
@@ -161,6 +170,12 @@ func l7RawBodyFindings(body []byte) []L7Finding {
 		maxWindowsPerMarker = 4
 		maxTotalWindows     = 64
 	)
+	findings := make([]L7Finding, 0, 8)
+	seen := make(map[string]struct{}, 8)
+	if len(body) >= 4 && bytes.Contains(body, []byte{0xac, 0xed, 0x00, 0x05}) {
+		seen["L7.DESERIALIZE.JAVA"] = struct{}{}
+		findings = append(findings, newL7Finding("L7.DESERIALIZE.JAVA", "deserialization", "high", 95, 95, "body.fastpass", "java-serialized-object", "Java serialized-object marker detected"))
+	}
 	// Work exclusively on the case-folded copy: strings.ToLower may change the
 	// byte length for non-ASCII input (U+0130 etc.), so indices from `lower` must
 	// never be used to slice `body` (FIND-009 remote panic).
@@ -192,32 +207,31 @@ func l7RawBodyFindings(body []byte) []L7Finding {
 			start = index + len(marker)
 		}
 	}
-	if len(windows) == 0 {
-		return nil
-	}
-	detector, err := l7SharedFastPassDetector()
-	if err != nil {
-		return nil
-	}
-	findings := make([]L7Finding, 0, 8)
-	seen := make(map[string]struct{}, 8)
-	for _, window := range windows {
-		chunk := strings.ToValidUTF8(lower[window[0]:window[1]], " ")
-		for _, rule := range detector.rules {
-			if _, exists := seen[rule.id]; exists {
-				continue
+	if len(windows) > 0 {
+		detector, err := l7SharedFastPassDetector()
+		if err == nil {
+			for _, window := range windows {
+				chunk := strings.ToValidUTF8(lower[window[0]:window[1]], " ")
+				for _, rule := range detector.rules {
+					if _, exists := seen[rule.id]; exists {
+						continue
+					}
+					if !l7PrefilterMatches(rule.id, chunk) {
+						continue
+					}
+					if !l7SQLRuleGuarded(rule.category, chunk) {
+						continue
+					}
+					if !rule.re.MatchString(chunk) {
+						continue
+					}
+					seen[rule.id] = struct{}{}
+					findings = append(findings, newL7Finding(rule.id, rule.category, rule.severity, rule.score, rule.confidence, "body.fastpass", chunk, rule.summary))
+				}
+				if len(findings) >= 8 {
+					break
+				}
 			}
-			if !l7SQLRuleGuarded(rule.category, chunk) {
-				continue
-			}
-			if !rule.re.MatchString(chunk) {
-				continue
-			}
-			seen[rule.id] = struct{}{}
-			findings = append(findings, newL7Finding(rule.id, rule.category, rule.severity, rule.score, rule.confidence, "body.fastpass", chunk, rule.summary))
-		}
-		if len(findings) >= 8 {
-			break
 		}
 	}
 	for _, marker := range l7MalwareMarkers {
@@ -232,6 +246,134 @@ func l7RawBodyFindings(body []byte) []L7Finding {
 	return findings
 }
 
+func l7FastPathBodyFindings(headers []L7Header, body []byte, cfg L7Config) []L7Finding {
+	ctValue, ctCount := l7HeaderValuesByName(headers, "content-type")
+	if ctCount != 1 {
+		return l7RawBodyFindings(body)
+	}
+	mediaType, params, err := mime.ParseMediaType(ctValue)
+	if err != nil || !strings.EqualFold(mediaType, "multipart/form-data") {
+		return l7RawBodyFindings(body)
+	}
+	return l7MultipartFastPathFindings(body, params["boundary"], cfg)
+}
+
+func l7HeaderValuesByName(headers []L7Header, name string) (string, int) {
+	var first string
+	count := 0
+	for _, h := range headers {
+		if strings.EqualFold(strings.TrimSpace(h.Name), name) {
+			if count == 0 {
+				first = h.Value
+			}
+			count++
+		}
+	}
+	return first, count
+}
+
+// l7MultipartFastPathFindings prevents binary file uploads (e.g. compressed PDFs)
+// from matching text WAF regexes in the raw fast pass while preserving fast-pass
+// protection for large non-file form fields, preamble/epilogue smuggling, broken
+// multipart framing, and uploaded malware markers.
+func l7MultipartFastPathFindings(body []byte, boundary string, cfg L7Config) []L7Finding {
+	if boundary == "" || len(boundary) > 200 {
+		return l7RawBodyFindings(body)
+	}
+	firstBoundary := []byte("--" + boundary)
+	firstIdx := bytes.Index(body, firstBoundary)
+	if firstIdx < 0 {
+		return l7RawBodyFindings(body)
+	}
+
+	var nonFileBuf bytes.Buffer
+	if firstIdx > 0 {
+		preambleLen := firstIdx
+		if preambleLen > cfg.MaxBodyBytes {
+			preambleLen = cfg.MaxBodyBytes
+		}
+		nonFileBuf.Write(body[:preambleLen])
+		nonFileBuf.WriteByte('\n')
+	}
+
+	maxParts := cfg.MaxMultipartParts
+	if maxParts <= 0 {
+		maxParts = 64
+	}
+	maxTextBytes := cfg.MaxBodyBytes
+	if maxTextBytes <= 0 {
+		maxTextBytes = 2 << 20
+	}
+
+	reader := multipart.NewReader(bytes.NewReader(body), boundary)
+	findings := make([]L7Finding, 0, 4)
+	malwareSeen := false
+	reachedEOF := false
+	for parts := 0; parts < maxParts; parts++ {
+		part, nextErr := reader.NextPart()
+		if nextErr == io.EOF {
+			reachedEOF = true
+			break
+		}
+		if nextErr != nil {
+			// Malformed framing mid-stream cannot rely on clean part separation.
+			return l7RawBodyFindings(body)
+		}
+		formName := part.FormName()
+		filename := part.FileName()
+		if formName != "" && nonFileBuf.Len() < maxTextBytes {
+			nonFileBuf.WriteString(formName)
+			nonFileBuf.WriteByte('\n')
+		}
+		if filename != "" {
+			if nonFileBuf.Len() < maxTextBytes {
+				nonFileBuf.WriteString(filename)
+				nonFileBuf.WriteByte('\n')
+			}
+			if !malwareSeen && l7StreamHasMalwareMarker(part, cfg.MaxUploadBytes) {
+				malwareSeen = true
+				findings = append(findings, newL7Finding("L7.MALWARE.EICAR", "malware", "critical", 110, 99, "body.fastpass", "malware-marker", "Well-known antivirus test/malware marker detected in the request body"))
+			}
+			_ = part.Close()
+			continue
+		}
+		remaining := maxTextBytes - nonFileBuf.Len()
+		if remaining > 0 {
+			_, _ = io.Copy(&nonFileBuf, io.LimitReader(part, int64(remaining)))
+			nonFileBuf.WriteByte('\n')
+		}
+		_ = part.Close()
+	}
+	if !reachedEOF {
+		if extra, extraErr := reader.NextPart(); extraErr == nil {
+			_ = extra.Close()
+			return l7RawBodyFindings(body)
+		} else if extraErr != io.EOF {
+			return l7RawBodyFindings(body)
+		}
+	}
+
+	closeMarker := []byte("--" + boundary + "--")
+	if closeIdx := bytes.LastIndex(body, closeMarker); closeIdx >= 0 {
+		epilogueStart := closeIdx + len(closeMarker)
+		if epilogueStart < len(body) {
+			epilogue := bytes.TrimSpace(body[epilogueStart:])
+			if len(epilogue) > 64 && nonFileBuf.Len() < maxTextBytes {
+				take := len(epilogue)
+				if take > maxTextBytes-nonFileBuf.Len() {
+					take = maxTextBytes - nonFileBuf.Len()
+				}
+				nonFileBuf.Write(epilogue[:take])
+			}
+		}
+	}
+
+	if nonFileBuf.Len() >= l7FastPassMinBodyBytes {
+		findings = append(findings, l7RawBodyFindings(nonFileBuf.Bytes())...)
+	}
+	return findings
+}
+
 // validL7RequestID accepts an upstream-supplied request id only in the documented
 // shape; otherwise a fresh one is generated.
 func validL7RequestID(raw string) (string, bool) {
@@ -242,19 +384,100 @@ func validL7RequestID(raw string) (string, bool) {
 	return text, true
 }
 
+func l7StreamHasMalwareMarker(r io.Reader, maxUploadBytes int) bool {
+	if maxUploadBytes <= 0 {
+		maxUploadBytes = 2 << 20
+	}
+	const chunkSize = 64 << 10
+	const overlap = 128
+	buf := make([]byte, overlap+chunkSize)
+	carry := 0
+	limited := io.LimitReader(r, int64(maxUploadBytes)+1)
+	for {
+		n, err := limited.Read(buf[carry:])
+		if n > 0 {
+			window := buf[:carry+n]
+			if len(l7BodyMarkerFindings(window)) > 0 {
+				return true
+			}
+			if len(window) > overlap {
+				copy(buf[:overlap], window[len(window)-overlap:])
+				carry = overlap
+			} else {
+				copy(buf[:len(window)], window)
+				carry = len(window)
+			}
+		}
+		if err != nil {
+			return false
+		}
+	}
+}
+
 // l7BodyMarkerFindings scans an already-decoded body for well-known malware
-// markers. It is linear and independent of the content type.
+// markers without copying large bodies to lowercase strings. It is linear and
+// independent of the content type.
 func l7BodyMarkerFindings(body []byte) []L7Finding {
 	findings := make([]L7Finding, 0, len(l7MalwareMarkers))
-	text := strings.ToLower(string(body))
 	for _, marker := range l7MalwareMarkers {
-		if !strings.Contains(text, strings.ToLower(string(marker))) {
+		if !bytesContainsASCIIFold(body, marker) {
 			continue
 		}
 		findings = append(findings, newL7Finding("L7.MALWARE.EICAR", "malware", "critical", 110, 99,
 			"body", "malware-marker", "Well-known antivirus test/malware marker detected in the request body"))
 	}
 	return findings
+}
+
+func bytesContainsASCIIFold(haystack, needle []byte) bool {
+	if len(needle) == 0 {
+		return true
+	}
+	if len(haystack) < len(needle) {
+		return false
+	}
+	n0Lower := asciiLowerByte(needle[0])
+	n0Upper := n0Lower
+	if n0Lower >= 'a' && n0Lower <= 'z' {
+		n0Upper = n0Lower - ('a' - 'A')
+	}
+	limit := len(haystack) - len(needle)
+	for i := 0; i <= limit; {
+		search := haystack[i : limit+1]
+		idx := bytes.IndexByte(search, n0Lower)
+		if n0Upper != n0Lower {
+			bound := search
+			if idx >= 0 {
+				bound = search[:idx]
+			}
+			if idxUpper := bytes.IndexByte(bound, n0Upper); idxUpper >= 0 {
+				idx = idxUpper
+			}
+		}
+		if idx < 0 {
+			return false
+		}
+		i += idx
+		matched := true
+		for j := 1; j < len(needle); j++ {
+			if asciiLowerByte(haystack[i+j]) != asciiLowerByte(needle[j]) {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+		i++
+	}
+	return false
+}
+
+func asciiLowerByte(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
 }
 
 // l7OnlyRateLimitFindings reports whether every block-authorising finding is a

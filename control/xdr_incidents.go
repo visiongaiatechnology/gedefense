@@ -42,6 +42,40 @@ func (e *XDREngine) restoreIncidentHistory() error {
 	return nil
 }
 
+// ensureIncidentLogHeadroom prevents a high-frequency incident burst from
+// reaching the point where Append marks the log quarantined. Rotation is the
+// supported retention path; doing it just before the hard limit keeps the
+// forensic chain intact and avoids a transient XDR degradation that would pause
+// the release gate (and, before the L7 fail-closed fix, WAF blocking).
+func (e *XDREngine) ensureIncidentLogHeadroom() {
+	if e == nil || e.logger == nil {
+		return
+	}
+	size, budget := e.logger.StoredBytes()
+	if budget <= 0 || size <= 0 || size*100 < budget*evidenceRotationThresholdPercent {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	result, err := e.logger.Rotate(ctx, "incident-log headroom reached during append; sealing the segment before the hard limit")
+	if err != nil {
+		if !errors.Is(err, errIncidentArchiveEmpty) {
+			e.markDegradedCause("incident_log", "incident log rotation failed during append: "+err.Error())
+		}
+		return
+	}
+	if e.state != nil {
+		e.state.AddEvent(Event{Severity: "high", Kind: "xdr.incident_log_rotated", Source: "xdr",
+			Message: fmt.Sprintf("Incident ledger sealed into %s under append pressure and started a fresh chain", result.ArchiveID)})
+		if ledger := e.state.EvidenceLedger(); ledger != nil {
+			_ = e.state.RecordEvidence(EvidenceRecord{Severity: "high", Kind: "xdr.incident_log_rotated", Source: "xdr",
+				Message: "Incident ledger sealed at its headroom budget during append; a fresh chain continues",
+				Target:  "archive:" + result.ArchiveID + " manifest_sha256:" + result.ManifestSHA256})
+		}
+	}
+	e.clearDegradedCause("incident_log")
+}
+
 func (e *XDREngine) appendIncident(incident XDRIncident) {
 	// The incident log is the forensic record of what the sensors emitted. It must carry
 	// the same normalised severity as the state and the case store, otherwise the same
@@ -59,6 +93,11 @@ func (e *XDREngine) appendIncident(incident XDRIncident) {
 	// V6.3.0 AP-7: offer the sealed finding to the persistent review queue.
 	// Storage failures degrade the queue; they never fail the XDR path.
 	e.enqueueReviewFinding(incident)
+	// Seal a nearly full incident segment before an append bursts through the
+	// hard limit. The periodic verifier already rotates at 90 %, but a WAF attack
+	// burst can add hundreds of records between two verification ticks; checking
+	// here turns a budget exhaustion into a transparent rotation.
+	e.ensureIncidentLogHeadroom()
 	if e.logger != nil {
 		if hash, err := e.logger.Append(incident); err == nil {
 			incident.RecordHash = hash

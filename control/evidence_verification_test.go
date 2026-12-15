@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -381,5 +382,87 @@ func TestAForgedWatermarkCannotSkipVerification(t *testing.T) {
 	}
 	if err := reloaded.Healthy(); err == nil {
 		t.Fatal("a forged watermark left the ledger healthy after a failed walk")
+	}
+}
+
+func TestEvidenceWatermarkEpochMismatchPreventsSkippingNewEpochVerification(t *testing.T) {
+	t.Parallel()
+	const testTailLimit = 2
+	ledger, path := evidenceFixture(t)
+	appendEvidenceRecords(t, ledger, 10)
+	if err := ledger.VerifyIncremental(); err != nil {
+		t.Fatalf("epoch 0 verify incremental: %v", err)
+	}
+	staleWatermark, err := os.ReadFile(path + ".verified")
+	if err != nil {
+		t.Fatalf("read epoch 0 watermark: %v", err)
+	}
+
+	if _, err := ledger.Rotate(context.Background(), "epoch transition test"); err != nil {
+		t.Fatalf("rotate: %v", err)
+	}
+	appendEvidenceRecords(t, ledger, 5)
+	// Damage record 1 of epoch 1 (outside tailLimit=2) and plant the authenticated
+	// epoch-0 watermark whose Sequence=10 exceeds epoch-1 Sequence=5.
+	lines := evidenceLines(t, path)
+	writeEvidenceLines(t, path, damageRecord(t, lines, 0))
+	if err := os.WriteFile(path+".verified", staleWatermark, 0o600); err != nil {
+		t.Fatalf("plant stale watermark: %v", err)
+	}
+
+	reloaded, err := reloadEvidenceWithTailLimit(t, path, 16<<20, testTailLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reloaded.VerifyIncremental(); err == nil {
+		t.Fatal("stale-epoch watermark allowed VerifyIncremental to skip damaged epoch-1 record")
+	}
+	if err := reloaded.Healthy(); err == nil {
+		t.Fatal("damaged epoch-1 ledger remained healthy")
+	}
+}
+
+func TestEvidenceZeroCheckpointRotationRecoveryDeletesStaleWatermark(t *testing.T) {
+	t.Parallel()
+	ledger, path := evidenceFixture(t)
+	appendEvidenceRecords(t, ledger, 4)
+	if err := ledger.VerifyIncremental(); err != nil {
+		t.Fatalf("verify incremental: %v", err)
+	}
+	staleWatermark, err := os.ReadFile(path + ".verified")
+	if err != nil {
+		t.Fatalf("read watermark: %v", err)
+	}
+
+	// Simulate crash right after writing the fresh zero checkpoint (epoch 1) and
+	// before deleting the old watermark / rotation marker.
+	ledger.mu.Lock()
+	archiveID, manifestSHA, err := ledger.sealLocked(context.Background(), "zero-checkpoint crash test")
+	if err == nil {
+		err = ledger.writeRotationMarkerLocked(archiveID, manifestSHA)
+	}
+	ledger.mu.Unlock()
+	if err != nil {
+		t.Fatalf("prepare interrupted rotation: %v", err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatalf("truncate live ledger: %v", err)
+	}
+	if err := writeEvidenceCheckpoint(path+".head", 0, "", 1, ledger.crypto); err != nil {
+		t.Fatalf("write zero checkpoint: %v", err)
+	}
+	if err := os.WriteFile(path+".verified", staleWatermark, 0o600); err != nil {
+		t.Fatalf("restore stale watermark: %v", err)
+	}
+
+	recovered, err := reloadEvidence(t, path, 4<<20)
+	if err != nil {
+		t.Fatalf("reload after zero-checkpoint recovery: %v", err)
+	}
+	if err := recovered.Healthy(); err != nil {
+		t.Fatalf("recovered ledger unhealthy: %v", err)
+	}
+	if _, err := os.Stat(path + ".verified"); !os.IsNotExist(err) {
+		t.Fatalf("stale watermark survived zero-checkpoint rotation recovery: err=%v", err)
 	}
 }

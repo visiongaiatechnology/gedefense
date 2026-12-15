@@ -329,6 +329,74 @@
             </div>
           </div>
 
+          <section class="glass-panel overview-intel-panel" id="overviewAttackIntelPanel" aria-labelledby="overviewIntelTitle">
+            <header class="overview-intel-header">
+              <div class="overview-threat-title">
+                <span class="overview-threat-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="M12 8v4"></path><path d="M12 16h.01"></path></svg>
+                </span>
+                <div>
+                  <p class="eyebrow m-0" data-i18n="overview.intel.kicker">LIVE THREAT INTEL // ANGRIFFSKLASSEN</p>
+                  <h3 id="overviewIntelTitle" data-i18n="overview.intel.title">AKTUELLE ANGRIFFSLAGE &amp; TOP-ANGRIFFSARTEN</h3>
+                  <p class="text-muted" data-i18n="overview.intel.subtitle">Klassifiziert laufende Angriffe über Web/L7, Netzwerk/Kinetic, Ransomware und Kernel/XDR inklusive Top-Land je Angriffsart.</p>
+                </div>
+              </div>
+              <div class="overview-intel-controls">
+                <span class="overview-threat-note" id="overviewIntelWindowBadge" data-i18n="overview.intel.window24h">24h · Live-Korrelation</span>
+                <div class="overview-stream-filters" role="group" data-i18n-aria="overview.intel.filterAria" aria-label="Angriffsbereich filtern">
+                  <button type="button" class="overview-filter-pill" data-intel-domain="all" aria-pressed="true" data-i18n="overview.intel.filterAll">Alle</button>
+                  <button type="button" class="overview-filter-pill" data-intel-domain="web" aria-pressed="false" data-i18n="overview.intel.filterWeb">Web / L7</button>
+                  <button type="button" class="overview-filter-pill" data-intel-domain="network" aria-pressed="false" data-i18n="overview.intel.filterNetwork">Netzwerk</button>
+                  <button type="button" class="overview-filter-pill" data-intel-domain="host" aria-pressed="false" data-i18n="overview.intel.filterHost">Host / XDR</button>
+                </div>
+              </div>
+            </header>
+
+            <div class="overview-intel-counters" role="list" data-i18n-aria="overview.intel.countersAria" aria-label="Live Angriffs-Zähler">
+              <div class="overview-intel-counter" role="listitem">
+                <span data-i18n="overview.intel.kpiTotal">Angriffe erkannt</span>
+                <strong id="overviewIntelTotal">0</strong>
+                <small id="overviewIntelTotalSub">—</small>
+              </div>
+              <div class="overview-intel-counter is-good" role="listitem">
+                <span data-i18n="overview.intel.kpiBlocked">Direkt abgewehrt</span>
+                <strong id="overviewIntelBlocked">0</strong>
+                <small id="overviewIntelBlockedSub">—</small>
+              </div>
+              <div class="overview-intel-counter" role="listitem">
+                <span data-i18n="overview.intel.kpiWeb">Web / L7</span>
+                <strong id="overviewIntelWeb">0</strong>
+                <small data-i18n="overview.intel.webSub">SQLi · XSS · RCE · Scan</small>
+              </div>
+              <div class="overview-intel-counter" role="listitem">
+                <span data-i18n="overview.intel.kpiNetwork">Netzwerk / Kinetic</span>
+                <strong id="overviewIntelNetwork">0</strong>
+                <small data-i18n="overview.intel.networkSub">Flood · Portscan · TLS</small>
+              </div>
+              <div class="overview-intel-counter" id="overviewIntelHostCard" role="listitem">
+                <span data-i18n="overview.intel.kpiHost">Host / Ransomware</span>
+                <strong id="overviewIntelHost">0</strong>
+                <small id="overviewIntelHostSub">—</small>
+              </div>
+              <div class="overview-intel-counter" role="listitem">
+                <span data-i18n="overview.intel.kpiTopCountry">Top-Herkunftsland</span>
+                <strong id="overviewIntelTopCountry" class="overview-intel-top-country-val">—</strong>
+                <small id="overviewIntelTopCountrySub">—</small>
+              </div>
+            </div>
+
+            <div class="overview-intel-board">
+              <div class="overview-intel-board-head">
+                <span data-i18n="overview.intel.colType">TOP-ANGRIFFSARTEN</span>
+                <span data-i18n="overview.intel.colVolume">VORFÄLLE &amp; ANTEIL</span>
+                <span data-i18n="overview.intel.colDefense">ABWEHRSTATUS</span>
+                <span data-i18n="overview.intel.colTopCountry">TOP-LAND PRO ANGRIFFSART</span>
+              </div>
+              <div id="overviewIntelList" class="overview-intel-list" role="list"></div>
+              <p id="overviewIntelEmpty" class="overview-intel-empty" data-i18n="overview.intel.empty" hidden>Aktuell keine klassifizierten Angriffe im Beobachtungsfenster.</p>
+            </div>
+          </section>
+
           <!-- ===================================================================
                OVERVIEW THREAT MAP (GLASS 2100)
                The large, animated map of the overview page. It shows every detection path at once -

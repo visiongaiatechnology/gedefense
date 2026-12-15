@@ -169,7 +169,14 @@ pub(super) fn lookup_identity(user: &str) -> Result<(u32, u32), BoxError> {
     Ok(unsafe { ((*entry).pw_uid, (*entry).pw_gid) })
 }
 
-pub(super) fn peer_uid(stream: &UnixStream) -> Result<u32, BoxError> {
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PeerCredentials {
+    pub(crate) uid: u32,
+    pub(crate) gid: u32,
+    pub(crate) pid: i32,
+}
+
+pub(super) fn peer_credentials(stream: &UnixStream) -> Result<PeerCredentials, BoxError> {
     let mut cred = std::mem::MaybeUninit::<libc::ucred>::zeroed();
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: the output buffer matches ucred and returned size is verified.
@@ -189,7 +196,126 @@ pub(super) fn peer_uid(stream: &UnixStream) -> Result<u32, BoxError> {
         return Err("unexpected SO_PEERCRED response size".into());
     }
     // SAFETY: getsockopt succeeded and returned the exact ucred size.
-    Ok(unsafe { cred.assume_init().uid })
+    let cred = unsafe { cred.assume_init() };
+    Ok(PeerCredentials {
+        uid: cred.uid,
+        gid: cred.gid,
+        pid: cred.pid,
+    })
+}
+
+pub(super) fn peer_uid(stream: &UnixStream) -> Result<u32, BoxError> {
+    Ok(peer_credentials(stream)?.uid)
+}
+
+fn cgroup_service_unit(cgroup_text: &str) -> Option<&str> {
+    for line in cgroup_text.lines() {
+        let member = if let Some(rest) = line.strip_prefix("0::") {
+            rest.trim()
+        } else if let Some((_, rest)) = line.split_once(":name=systemd:") {
+            rest.trim()
+        } else {
+            continue;
+        };
+        if let Some(last) = member.rsplit('/').next() {
+            if last.ends_with(".service") {
+                return Some(last);
+            }
+        }
+    }
+    None
+}
+
+pub(crate) fn verify_core_ipc_peer_facts(
+    cred: PeerCredentials,
+    control_uid: u32,
+    exe: Option<&str>,
+    cmdline: &[u8],
+    peer_cgroup: &str,
+    core_in_systemd: bool,
+) -> Result<(), BoxError> {
+    if cred.uid != control_uid {
+        return Err(format!("rejected IPC peer uid={}", cred.uid).into());
+    }
+    if cred.pid <= 0 {
+        return Err(format!("rejected IPC peer pid={}", cred.pid).into());
+    }
+    if let Some(exe_path) = exe {
+        if exe_path.is_empty() || exe_path.ends_with(" (deleted)") {
+            return Err("rejected IPC peer without a live executable".into());
+        }
+        let exe_name = std::path::Path::new(exe_path)
+            .file_name()
+            .and_then(|name| name.to_str());
+        if exe_name != Some("gedefense-control") {
+            return Err("rejected IPC peer executable outside gedefense-control".into());
+        }
+    }
+    let mut args = cmdline.split(|byte| *byte == 0).filter(|arg| !arg.is_empty());
+    let Some(first) = args.next() else {
+        return Err("rejected IPC peer with empty cmdline".into());
+    };
+    let argv0 = String::from_utf8_lossy(first);
+    let argv0_name = std::path::Path::new(argv0.as_ref())
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned);
+    if exe.is_none() && argv0_name.as_deref() != Some("gedefense-control") {
+        return Err("rejected IPC peer argv0 outside gedefense-control".into());
+    }
+    if std::iter::once(first).chain(args).any(|arg| {
+        arg == b"--capture-helper" || arg.starts_with(b"--capture-helper=")
+    }) {
+        return Err("rejected IPC peer running capture-helper mode".into());
+    }
+    let unit = cgroup_service_unit(peer_cgroup);
+    if unit == Some("gedefense-capture-helper.service") {
+        return Err("rejected IPC peer from capture-helper systemd unit".into());
+    }
+    // When /proc/<pid>/exe is unreadable due to cross-UID ptrace restrictions
+    // (core drops CAP_SYS_PTRACE while control runs under UID gedefense),
+    // require the kernel-enforced gedefense-control.service cgroup unit.
+    if (core_in_systemd || exe.is_none()) && unit != Some("gedefense-control.service") {
+        return Err("rejected IPC peer outside gedefense-control.service".into());
+    }
+    if !core_in_systemd && matches!(unit, Some(u) if u != "gedefense-control.service") {
+        return Err("rejected IPC peer from unexpected systemd service".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_core_ipc_peer(
+    stream: &UnixStream,
+    control_uid: u32,
+) -> Result<PeerCredentials, BoxError> {
+    let cred = peer_credentials(stream)?;
+    if cred.uid != control_uid {
+        return Err(format!("rejected IPC peer uid={}", cred.uid).into());
+    }
+    if cred.pid <= 0 {
+        return Err(format!("rejected IPC peer pid={}", cred.pid).into());
+    }
+    let exe = match fs::read_link(format!("/proc/{}/exe", cred.pid)) {
+        Ok(path) => Some(path.to_string_lossy().into_owned()),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => None,
+        Err(error) => return Err(format!("IPC peer exe lookup failed: {error}").into()),
+    };
+    let cmdline = fs::read(format!("/proc/{}/cmdline", cred.pid))
+        .map_err(|error| format!("IPC peer cmdline lookup failed: {error}"))?;
+    let peer_cgroup = fs::read_to_string(format!("/proc/{}/cgroup", cred.pid))
+        .map_err(|error| format!("IPC peer cgroup lookup failed: {error}"))?;
+    let core_in_systemd = fs::read_to_string("/proc/self/cgroup")
+        .map(|text| cgroup_service_unit(&text) == Some("gedefense-core.service"))
+        .unwrap_or(false);
+    verify_core_ipc_peer_facts(
+        cred,
+        control_uid,
+        exe.as_deref(),
+        &cmdline,
+        &peer_cgroup,
+        core_in_systemd,
+    )?;
+    Ok(cred)
 }
 
 #[cfg(test)]
@@ -212,5 +338,135 @@ mod rename_storm_evidence_tests {
             true,
             true
         ));
+    }
+}
+
+#[cfg(test)]
+mod core_ipc_peer_tests {
+    use super::{verify_core_ipc_peer_facts, PeerCredentials};
+
+    #[test]
+    fn allows_verified_gedefense_control_peer() {
+        let cred = PeerCredentials {
+            uid: 998,
+            gid: 998,
+            pid: 4242,
+        };
+        assert!(verify_core_ipc_peer_facts(
+            cred,
+            998,
+            Some("/opt/vgt/gedefense/releases/6.4.3/bin/gedefense-control"),
+            b"/opt/vgt/gedefense/current/bin/gedefense-control\0--config=/etc/vgt/gedefense/gedefense.toml\0",
+            "0::/system.slice/gedefense-control.service\n",
+            true,
+        )
+        .is_ok());
+
+        // Cross-UID non-ptraceable peer: /proc/<pid>/exe returned PermissionDenied,
+        // so verified UID + argv0 + kernel-enforced gedefense-control.service cgroup must suffice.
+        assert!(verify_core_ipc_peer_facts(
+            cred,
+            998,
+            None,
+            b"/opt/vgt/gedefense/current/bin/gedefense-control\0--config=/etc/vgt/gedefense/gedefense.toml\0",
+            "0::/system.slice/gedefense-control.service\n",
+            true,
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn rejects_wrong_uid_capture_helper_and_wrong_unit() {
+        let base = PeerCredentials {
+            uid: 998,
+            gid: 998,
+            pid: 4242,
+        };
+        // Wrong UID (e.g. dedicated gedefense-capture user).
+        assert!(verify_core_ipc_peer_facts(
+            PeerCredentials { uid: 997, ..base },
+            998,
+            Some("/opt/vgt/gedefense/current/bin/gedefense-control"),
+            b"/opt/vgt/gedefense/current/bin/gedefense-control\0",
+            "0::/system.slice/gedefense-control.service\n",
+            true,
+        )
+        .is_err());
+
+        // Capture-helper argv even if UID matched.
+        assert!(verify_core_ipc_peer_facts(
+            base,
+            998,
+            Some("/opt/vgt/gedefense/current/bin/gedefense-control"),
+            b"/opt/vgt/gedefense/current/bin/gedefense-control\0--capture-helper\0",
+            "0::/system.slice/gedefense-control.service\n",
+            true,
+        )
+        .is_err());
+
+        // Capture-helper unit even if exe/cmdline spoofed.
+        assert!(verify_core_ipc_peer_facts(
+            base,
+            998,
+            Some("/opt/vgt/gedefense/current/bin/gedefense-control"),
+            b"/opt/vgt/gedefense/current/bin/gedefense-control\0",
+            "0::/system.slice/gedefense-capture-helper.service\n",
+            true,
+        )
+        .is_err());
+
+        // Unrelated process / shell running under control UID.
+        assert!(verify_core_ipc_peer_facts(
+            base,
+            998,
+            Some("/usr/bin/bash"),
+            b"/bin/bash\0",
+            "0::/system.slice/gedefense-control.service\n",
+            true,
+        )
+        .is_err());
+
+        // Deleted executable.
+        assert!(verify_core_ipc_peer_facts(
+            base,
+            998,
+            Some("/opt/vgt/gedefense/current/bin/gedefense-control (deleted)"),
+            b"/opt/vgt/gedefense/current/bin/gedefense-control\0",
+            "0::/system.slice/gedefense-control.service\n",
+            true,
+        )
+        .is_err());
+
+        // Outside systemd control service when core is systemd-managed.
+        assert!(verify_core_ipc_peer_facts(
+            base,
+            998,
+            Some("/opt/vgt/gedefense/current/bin/gedefense-control"),
+            b"/opt/vgt/gedefense/current/bin/gedefense-control\0",
+            "0::/user.slice/user-998.slice/session-1.scope\n",
+            true,
+        )
+        .is_err());
+
+        // Unreadable exe (PermissionDenied) must fail closed outside gedefense-control.service
+        // even when core itself is not systemd-managed, or when argv0 is not gedefense-control.
+        assert!(verify_core_ipc_peer_facts(
+            base,
+            998,
+            None,
+            b"/opt/vgt/gedefense/current/bin/gedefense-control\0",
+            "0::/user.slice/user-998.slice/session-1.scope\n",
+            false,
+        )
+        .is_err());
+        assert!(verify_core_ipc_peer_facts(
+            base,
+            998,
+            None,
+            b"/bin/bash\0",
+            "0::/system.slice/gedefense-control.service\n",
+            true,
+        )
+        .is_err());
     }
 }

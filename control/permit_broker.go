@@ -16,6 +16,7 @@ package main
 // without a store for the built-in TOLERATED profiles.
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"errors"
 	"os"
@@ -128,14 +129,14 @@ func loadPermitBrokerPublicKey(path string) []byte {
 		return nil
 	}
 	info, err := os.Lstat(path)
-	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Size() > 128 {
+	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || info.Size() > 128 {
 		return nil
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil
 	}
-	for len(raw) > 0 && (raw[len(raw)-1] == '\n' || raw[len(raw)-1] == '\r') {
+	for len(raw) > ed25519.PublicKeySize && (raw[len(raw)-1] == '\n' || raw[len(raw)-1] == '\r') {
 		raw = raw[:len(raw)-1]
 	}
 	if len(raw) != ed25519.PublicKeySize {
@@ -166,13 +167,15 @@ func loadPermitBrokerSigningKey(path string, cipher *StorageCipher) []byte {
 		return nil
 	}
 	if cipher != nil {
-		decrypted, _, decryptErr := cipher.DecryptForMigration(path, "policy-signing-key", raw, nil)
+		// Strict read: refuse plaintext private keys on runtime paths when a
+		// storage master key is configured (FIND-015).
+		decrypted, _, decryptErr := cipher.Decrypt(path, "policy-signing-key", raw, nil)
 		if decryptErr != nil {
 			return nil
 		}
 		raw = decrypted
 	}
-	for len(raw) > 0 && (raw[len(raw)-1] == '\n' || raw[len(raw)-1] == '\r') {
+	for len(raw) > ed25519.PublicKeySize && (raw[len(raw)-1] == '\n' || raw[len(raw)-1] == '\r') {
 		raw = raw[:len(raw)-1]
 	}
 	switch len(raw) {
@@ -212,6 +215,11 @@ func (e *XDREngine) permitBrokerBinding() permitBrokerBinding {
 	}
 	if len(binding.VerifyKey) == 0 {
 		binding.VerifyKey = loadPermitBrokerPublicKey(e.cfg.Policy.PublicKeyFile)
+	}
+	if pinnedPub, hasPin, pinErr := resolvePinnedPolicyEd25519PublicKey(e.cfg.Policy); pinErr != nil || (hasPin && !bytes.Equal(binding.VerifyKey, pinnedPub)) {
+		binding.VerifyKey = nil
+		binding.SignKey = nil
+		return binding
 	}
 	binding.SignKey = loadPermitBrokerSigningKey(e.cfg.Policy.SigningKeyFile, binding.Cipher)
 	// V6.4.0 AP 5: derive the V2 permit signer from the policy key material. An

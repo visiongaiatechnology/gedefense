@@ -141,32 +141,35 @@ fn process_ring_item(raw: &[u8], queue: &Mutex<RansomQueue>) {
         );
         return;
     }
-    // FP guard: never freeze or queue for tree-kill a group that contains a
-    // verified trusted package/build/service executable (backed by /proc/<pid>/exe)
-    // or a protected core/init/systemd task (LIN-H04).
-    let exempt = match process_tree::process_group_has_verified_trusted_exe(pgid, TRUSTED_COMMS) {
-        Ok(true) => Ok(true),
-        Ok(false) => process_tree::process_group_has_protected_target(pgid),
-        Err(error) => Err(error),
-    };
-    match exempt {
-        Ok(true) => {
+    // FIND-003: never let a single trusted or protected sibling in a mixed PGID
+    // exempt an untrusted triggering TGID. Only exempt when the triggering TGID
+    // itself is protected or the entire PGID is verified trusted/protected;
+    // mixed PGIDs and pooled workers freeze only the triggering TGID + subtree.
+    match process_tree::resolve_ransom_freeze_scope(
+        event.tgid as i32,
+        pgid,
+        TRUSTED_COMMS,
+        pooled_worker,
+    ) {
+        Ok(process_tree::RansomFreezeScope::Exempt) => {
             let mut guard = lock_queue(queue);
             guard.stops_skipped = guard.stops_skipped.saturating_add(1);
             guard.last_event_ts = event.ts_ns;
             eprintln!(
-                "GeDefense ransomware freeze skipped exempt/protected group tgid={} pgid={pgid}",
+                "GeDefense ransomware freeze skipped exempt/protected target tgid={} pgid={pgid}",
                 event.tgid
             );
             return;
         }
-        Ok(false) => {
-            // A pooled worker (e.g. compromised php-fpm child sharing the master PGID)
-            // is frozen by PID/descendants alone so healthy pool siblings keep serving.
-            let stop_result = if pooled_worker {
-                process_tree::stop_process_descendants(event.tgid as i32, rule)
-            } else {
-                process_tree::stop_process_group(pgid, rule)
+        Ok(scope) => {
+            let stop_result = match scope {
+                process_tree::RansomFreezeScope::DescendantsOnly => {
+                    process_tree::stop_process_descendants(event.tgid as i32, rule)
+                }
+                process_tree::RansomFreezeScope::Group => {
+                    process_tree::stop_process_group(pgid, rule)
+                }
+                process_tree::RansomFreezeScope::Exempt => unreachable!(),
             };
             let mut guard = lock_queue(queue);
             match stop_result {

@@ -101,8 +101,9 @@ type OverviewThreatMapResponse struct {
 	// the dashboard's "top countries" bar states. It is computed here so the window and the bucket
 	// rules live in one place instead of being repeated in the browser on every refresh.
 	Countries24h []OverviewThreatMapCountry `json:"countries_24h"`
-	Recent       []OverviewThreatMapEvent   `json:"recent"`
-	Origin       KineticOrigin              `json:"origin"`
+	Recent          []OverviewThreatMapEvent   `json:"recent"`
+	AttackTelemetry *OverviewAttackTelemetry   `json:"attack_telemetry,omitempty"`
+	Origin          KineticOrigin              `json:"origin"`
 	OriginNote   string                     `json:"origin_note"`
 	Geo          any                        `json:"geo,omitempty"`
 	Totals       map[string]int             `json:"totals"`
@@ -208,8 +209,10 @@ func (s *APIServer) overviewThreatMap(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 1. Packet-level offenders, with their block state.
+	var kineticSources []KineticSourceSnapshot
 	if s.kinetic != nil {
-		for _, src := range s.kinetic.SourceSnapshot(limit) {
+		kineticSources = s.kinetic.SourceSnapshot(limit)
+		for _, src := range kineticSources {
 			severity := ""
 			switch {
 			case src.Blocked:
@@ -248,7 +251,11 @@ func (s *APIServer) overviewThreatMap(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2b. Module B (Worker Integrity), Module C (TLS/ALPN Sensor), Module E (Edge Proxy) and StyX Beacons.
-	s.collectExtendedThreatMapSources(limit, &order, add)
+	var extSources []OverviewThreatMapSource
+	s.collectExtendedThreatMapSources(limit, &order, func(source OverviewThreatMapSource) {
+		extSources = append(extSources, source)
+		add(source)
+	})
 
 	sources := make([]OverviewThreatMapSource, 0, len(order))
 	for _, ip := range order {
@@ -303,6 +310,25 @@ func (s *APIServer) overviewThreatMap(w http.ResponseWriter, r *http.Request) {
 	}
 	recent = s.appendExtendedThreatMapEvents(recent, events)
 
+	now := time.Now().UTC()
+	lookupAttackCountry := func(ip string) (string, string) {
+		if s.geo == nil || ip == "" {
+			return "", ""
+		}
+		if g, ok := s.geo.Lookup(net.ParseIP(ip)); ok {
+			return g.CountryCode, g.Country
+		}
+		return "", ""
+	}
+	attackTelemetry := buildOverviewAttackTelemetry(
+		kineticSources,
+		snap.Incidents,
+		extSources,
+		recent,
+		lookupAttackCountry,
+		now,
+	)
+
 	origin := s.resolveKineticOrigin()
 	totals := map[string]int{
 		"sources":     len(sources),
@@ -322,8 +348,9 @@ func (s *APIServer) overviewThreatMap(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, OverviewThreatMapResponse{
 		Sources: sources, Countries: countries, Countries24h: countries24h, Recent: recent,
-		Origin: origin, OriginNote: describeOrigin(origin),
-		Geo: s.geoStatusOrNil(), Totals: totals, Generated: time.Now().UTC(),
+		AttackTelemetry: attackTelemetry,
+		Origin:          origin, OriginNote: describeOrigin(origin),
+		Geo: s.geoStatusOrNil(), Totals: totals, Generated: now,
 	})
 }
 
@@ -404,7 +431,7 @@ func (s *APIServer) collectExtendedThreatMapSources(limit int, order *[]string, 
 				if len(*order) >= limit {
 					break
 				}
-				if entry.Verdict == "" || entry.Verdict == "normal" {
+				if entry.Verdict == "" || entry.Verdict == "normal" || entry.Verdict == "ok" {
 					continue
 				}
 				host := normalizeHostIP(entry.Sample.Peer)

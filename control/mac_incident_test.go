@@ -316,3 +316,50 @@ func TestIncidentLogConcurrentVerifyAppend(t *testing.T) {
 		t.Fatalf("final verify: %v", err)
 	}
 }
+
+func TestIncidentLogReadRecentVerifiesChainAndRefusesPlaintextMigration(t *testing.T) {
+	t.Parallel()
+	// 1. ReadRecent must verify MAC + PrevHash chain on disk and reject tampering.
+	logPath, keyPath := incidentTestPaths(t)
+	logger, err := NewIncidentLogger(logPath, keyPath)
+	if err != nil {
+		t.Fatalf("new logger: %v", err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := logger.Append(testIncident(i)); err != nil {
+			t.Fatalf("append %d: %v", i, err)
+		}
+	}
+	records := readIncidentRecords(t, logPath)
+	// Tamper payload without changing line size (keep byte length identical so size check passes
+	// and HMAC verification itself catches the tampering).
+	records[1].Incident.Severity = "info" // "high" -> "info" (4 bytes -> 4 bytes)
+	rewriteIncidentRecords(t, logPath, records)
+	if _, err := logger.ReadRecent(3); err == nil {
+		t.Fatal("ReadRecent returned incidents despite tampered HMAC/payload on disk")
+	}
+
+	// 2. Runtime path with StorageCipher configured must refuse plaintext incident records
+	// instead of silently migrating them.
+	dir := t.TempDir()
+	plainLogPath := filepath.Join(dir, "incidents.jsonl")
+	plainKeyPath := filepath.Join(dir, "xdr.key")
+	plainLogger, err := NewIncidentLogger(plainLogPath, plainKeyPath)
+	if err != nil {
+		t.Fatalf("plain logger: %v", err)
+	}
+	if _, err := plainLogger.Append(testIncident(10)); err != nil {
+		t.Fatalf("plain append: %v", err)
+	}
+	storageKeyPath := testSecret(t, dir, "storage.key")
+	encryptedLogger, err := NewIncidentLoggerWithStorage(plainLogPath, plainKeyPath, storageKeyPath, "incident-node")
+	if err != nil {
+		t.Fatalf("encrypted logger init: %v", err)
+	}
+	if encryptedLogger.Healthy() == nil {
+		t.Fatal("runtime IncidentLogger accepted/migrated plaintext incident log when StorageCipher was configured")
+	}
+	if _, err := encryptedLogger.ReadRecent(10); err == nil {
+		t.Fatal("ReadRecent served plaintext records when StorageCipher was configured")
+	}
+}

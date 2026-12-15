@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,11 +13,28 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
 const policyDocumentVersion = 1
+
+// maxPolicyGeneration bounds policy generation numbers to reject forged
+// astronomical values and prevent uint64 wraparound in Persist/floor updates.
+const maxPolicyGeneration uint64 = 1_000_000_000
+
+const (
+	policyPinnedPubKeyEnv          = "GEDEFENSE_POLICY_PINNED_PUBKEY"
+	policyPinnedPubKeyFileEnv      = "GEDEFENSE_POLICY_PINNED_PUBKEY_FILE"
+	policyPQCPinnedPubKeyFileEnv   = "GEDEFENSE_POLICY_PQC_PINNED_PUBKEY_FILE"
+	policyPQCPinnedPubKeySHA256Env = "GEDEFENSE_POLICY_PQC_PINNED_PUBKEY_SHA256"
+	policyRequireRootPinEnv        = "GEDEFENSE_POLICY_REQUIRE_ROOT_PIN"
+	defaultEtcPolicyPubKeyPin      = "/etc/vgt/gedefense/policy.ed25519.pub"
+	defaultEtcPolicyPQCPubKeyPin   = "/etc/vgt/gedefense/policy.ed25519.pub.mldsa87"
+	productionPolicyStatePrefix    = "/var/lib/vgt/gedefense"
+)
 
 // bootstrapPolicyGenerationFloor is the non-zero floor every node starts with. A
 // generation-0 document is the in-memory "no state yet" value and is never accepted from
@@ -121,7 +139,7 @@ func NewPolicyStore(cfg PolicyConfig, nodeNames ...string) (*PolicyStore, error)
 	if err != nil {
 		return nil, fmt.Errorf("policy encryption: %w", err)
 	}
-	pub, priv, err := loadOrCreatePolicyKey(cfg.SigningKeyFile, cfg.PublicKeyFile, storage)
+	pub, priv, err := loadOrCreatePolicyKey(cfg, storage)
 	if err != nil {
 		return nil, err
 	}
@@ -142,15 +160,116 @@ func NewPolicyStore(cfg PolicyConfig, nodeNames ...string) (*PolicyStore, error)
 	}, nil
 }
 
-func loadOrCreatePolicyKey(privatePath, publicPath string, storage *StorageCipher) (ed25519.PublicKey, ed25519.PrivateKey, error) {
+func isProductionPolicyPath(path string) bool {
+	cleaned := filepath.Clean(strings.TrimSpace(path))
+	return cleaned == productionPolicyStatePrefix || strings.HasPrefix(cleaned, productionPolicyStatePrefix+string(filepath.Separator))
+}
+
+func isRootPolicyPinPath(path string) bool {
+	cleaned := filepath.Clean(strings.TrimSpace(path))
+	return cleaned == "/etc/vgt/gedefense" || strings.HasPrefix(cleaned, "/etc/vgt/gedefense/")
+}
+
+func readPinnedPublicKeyFile(path string, expectedLen int, requireRoot bool) ([]byte, error) {
+	cleaned := filepath.Clean(strings.TrimSpace(path))
+	if !filepath.IsAbs(cleaned) {
+		return nil, errors.New("pinned public key path must be absolute")
+	}
+	dirInfo, err := os.Lstat(filepath.Dir(cleaned))
+	if err != nil {
+		return nil, err
+	}
+	if !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 || dirInfo.Mode().Perm()&0o022 != 0 {
+		return nil, errors.New("pinned public key directory must be a non-symlink directory not writable by group or others")
+	}
+	if dirStat, ok := dirInfo.Sys().(*syscall.Stat_t); ok && requireRoot && dirStat.Uid != 0 {
+		return nil, errors.New("pinned public key directory must be owned by root")
+	}
+	info, err := os.Lstat(cleaned)
+	if err != nil {
+		return nil, err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 {
+		return nil, errors.New("pinned public key must be a regular non-symlink file not writable by group or others")
+	}
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		if requireRoot && stat.Uid != 0 {
+			return nil, errors.New("pinned public key must be owned by root")
+		}
+		if stat.Uid != 0 && stat.Uid != uint32(os.Geteuid()) {
+			return nil, errors.New("pinned public key must be owned by root or the service user")
+		}
+	}
+	if info.Size() <= 0 || info.Size() > int64(expectedLen+16) {
+		return nil, errors.New("pinned public key file has unexpected size")
+	}
+	raw, err := os.ReadFile(cleaned)
+	if err != nil {
+		return nil, err
+	}
+	for len(raw) > expectedLen && (raw[len(raw)-1] == '\n' || raw[len(raw)-1] == '\r') {
+		raw = raw[:len(raw)-1]
+	}
+	if len(raw) != expectedLen {
+		return nil, fmt.Errorf("pinned public key has invalid length %d, want %d", len(raw), expectedLen)
+	}
+	return raw, nil
+}
+
+func resolvePinnedPolicyEd25519PublicKey(cfg PolicyConfig) (ed25519.PublicKey, bool, error) {
+	if rawHex := strings.TrimSpace(os.Getenv(policyPinnedPubKeyEnv)); rawHex != "" {
+		decoded, err := hex.DecodeString(rawHex)
+		if err != nil || len(decoded) != ed25519.PublicKeySize {
+			return nil, true, errors.New("invalid GEDEFENSE_POLICY_PINNED_PUBKEY")
+		}
+		return ed25519.PublicKey(decoded), true, nil
+	}
+	requireRoot := strings.TrimSpace(os.Getenv(policyRequireRootPinEnv)) == "1"
+	if pinFile := strings.TrimSpace(os.Getenv(policyPinnedPubKeyFileEnv)); pinFile != "" {
+		pinned, err := readPinnedPublicKeyFile(pinFile, ed25519.PublicKeySize, requireRoot || isRootPolicyPinPath(pinFile))
+		if err != nil {
+			return nil, true, fmt.Errorf("policy Ed25519 pin: %w", err)
+		}
+		return ed25519.PublicKey(pinned), true, nil
+	}
+	if isRootPolicyPinPath(cfg.PublicKeyFile) {
+		if _, err := os.Lstat(cfg.PublicKeyFile); err == nil {
+			pinned, pinErr := readPinnedPublicKeyFile(cfg.PublicKeyFile, ed25519.PublicKeySize, true)
+			if pinErr != nil {
+				return nil, true, fmt.Errorf("policy Ed25519 root public key: %w", pinErr)
+			}
+			return ed25519.PublicKey(pinned), true, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, true, err
+		}
+	}
+	if isProductionPolicyPath(cfg.SigningKeyFile) || isProductionPolicyPath(cfg.PublicKeyFile) {
+		if _, err := os.Lstat(defaultEtcPolicyPubKeyPin); err == nil {
+			pinned, pinErr := readPinnedPublicKeyFile(defaultEtcPolicyPubKeyPin, ed25519.PublicKeySize, true)
+			if pinErr != nil {
+				return nil, true, fmt.Errorf("policy Ed25519 root pin: %w", pinErr)
+			}
+			return ed25519.PublicKey(pinned), true, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, true, err
+		}
+	}
+	return nil, false, nil
+}
+
+func loadOrCreatePolicyKey(cfg PolicyConfig, storage *StorageCipher) (ed25519.PublicKey, ed25519.PrivateKey, error) {
+	privatePath := cfg.SigningKeyFile
+	publicPath := cfg.PublicKeyFile
+	pinnedPub, hasPin, pinErr := resolvePinnedPolicyEd25519PublicKey(cfg)
+	if pinErr != nil {
+		return nil, nil, pinErr
+	}
 	privRaw, err := readBoundedPrivateFile(privatePath, 16<<10)
 	if err == nil {
-		legacy := false
 		if storage != nil {
-			// Explicit migration read: the policy document is Ed25519-signed against the pinned
-			// public key, so migrating the key file of a pre-encryption installation does not
-			// make the policy trust decision depend on unauthenticated bytes.
-			privRaw, legacy, err = storage.DecryptForMigration(privatePath, "policy-signing-key", privRaw, nil)
+			// Strict read: refuse unencrypted plaintext private keys when a storage
+			// master key is configured (FIND-015).
+			privRaw, _, err = storage.Decrypt(privatePath, "policy-signing-key", privRaw, nil)
 			if err != nil {
 				return nil, nil, fmt.Errorf("policy private key decrypt: %w", err)
 			}
@@ -159,23 +278,26 @@ func loadOrCreatePolicyKey(privatePath, publicPath string, storage *StorageCiphe
 			return nil, nil, errors.New("policy private key has invalid length")
 		}
 		priv := ed25519.PrivateKey(append([]byte(nil), privRaw...))
+		clear(privRaw)
 		pub := append(ed25519.PublicKey(nil), priv.Public().(ed25519.PublicKey)...)
+		if hasPin && !pub.Equal(pinnedPub) {
+			return nil, nil, errors.New("policy Ed25519 public key does not match pinned external anchor")
+		}
 		if err := verifyOrWritePublicKey(publicPath, pub); err != nil {
 			return nil, nil, err
-		}
-		if legacy && storage != nil {
-			encoded, encErr := storage.Encrypt(privatePath, "policy-signing-key", 0, priv)
-			if encErr != nil {
-				return nil, nil, encErr
-			}
-			if err := atomicWriteFile(privatePath, append(encoded, '\n'), 0o600); err != nil {
-				return nil, nil, err
-			}
 		}
 		return pub, priv, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return nil, nil, err
+	}
+	if hasPin {
+		return nil, nil, errors.New("policy signing key is missing while an external public key pin is configured")
+	}
+	if _, pubErr := os.Lstat(publicPath); pubErr == nil {
+		return nil, nil, errors.New("policy signing key is missing while a public key anchor already exists")
+	} else if !errors.Is(pubErr, os.ErrNotExist) {
+		return nil, nil, pubErr
 	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -199,10 +321,17 @@ func loadOrCreatePolicyKey(privatePath, publicPath string, storage *StorageCiphe
 }
 
 func verifyOrWritePublicKey(path string, expected ed25519.PublicKey) error {
-	b, err := os.ReadFile(path)
+	info, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return atomicWriteFile(path, expected, 0o644)
 	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 {
+		return errors.New("policy public key must be a regular non-symlink file not writable by group or others")
+	}
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -370,6 +499,10 @@ func (p *PolicyStore) Load() (envelope PolicyEnvelope, err error) {
 		fail(fmt.Sprintf("policy generation %d is below the pinned minimum %d", doc.Envelope.Generation, p.floor))
 		return PolicyEnvelope{}, fmt.Errorf("policy rollback detected: generation %d is below the pinned minimum %d", doc.Envelope.Generation, p.floor)
 	}
+	if doc.Envelope.Generation > maxPolicyGeneration {
+		fail(fmt.Sprintf("policy generation %d exceeds the sanity ceiling %d", doc.Envelope.Generation, maxPolicyGeneration))
+		return PolicyEnvelope{}, fmt.Errorf("policy generation %d exceeds maximum bound %d", doc.Envelope.Generation, maxPolicyGeneration)
+	}
 	p.generation = doc.Envelope.Generation
 	p.raiseFloorLocked(doc.Envelope.Generation)
 	if raiseErr := p.persistFloorLocked(p.floor); raiseErr != nil {
@@ -402,7 +535,7 @@ func (p *PolicyStore) LastLoadRecovered() bool {
 // current state file from it. The caller holds p.mu.
 func (p *PolicyStore) recoverFromLastKnownGoodLocked() (PolicyEnvelope, bool) {
 	doc, ok := p.loadLastKnownGoodLocked()
-	if !ok || doc.Envelope.Generation < p.floor {
+	if !ok || doc.Envelope.Generation < p.floor || doc.Envelope.Generation > maxPolicyGeneration {
 		return PolicyEnvelope{}, false
 	}
 	p.recovered = true
@@ -498,6 +631,9 @@ func (p *PolicyStore) readPersistedFloor() (uint64, bool, error) {
 	}
 	if document.Schema != policyFloorSchema {
 		return 0, true, errors.New("unsupported policy generation floor schema")
+	}
+	if document.MinimumGeneration > maxPolicyGeneration {
+		return 0, true, errors.New("policy generation floor exceeds maximum bound")
 	}
 	return document.MinimumGeneration, true, nil
 }
@@ -608,6 +744,9 @@ func (p *PolicyStore) Persist(nodeName, enforcement, xdrMode string, blocks []Bl
 		// A persisted document is the authority on the generation; it may never be older
 		// than the pinned floor, even if an in-memory state was restored from a backup.
 		nextGeneration = p.floor + 1
+	}
+	if nextGeneration > maxPolicyGeneration {
+		return fmt.Errorf("policy generation %d exceeds maximum bound %d", nextGeneration, maxPolicyGeneration)
 	}
 	envelope := PolicyEnvelope{
 		Version: policyDocumentVersion, Generation: nextGeneration, NodeName: nodeName,

@@ -85,6 +85,11 @@ var l7DetectorRuleMetadata = map[string]l7RuleView{
 		Summary:  "Well-known antivirus test/malware marker detected in the request body",
 		Score:    110, Confidence: 99, Enabled: true,
 	},
+	"L7.UPLOAD.SIZE_BUDGET": {
+		Category: "file-upload",
+		Summary:  "Uploaded file exceeds the inline inspection budget",
+		Score:    95, Confidence: 99, Enabled: true,
+	},
 }
 
 func l7RuleOverrideIDAllowed(id string) bool {
@@ -138,10 +143,11 @@ type L7FabricSettings struct {
 	AllowedPeerGIDs        []uint32 `json:"allowed_peer_gids"`
 	SocketGroup            string   `json:"socket_group"`
 
-	InlineEnabled          bool   `json:"inline_enabled"`
-	InlineSocket           string `json:"inline_socket"`
-	InlineUpstream         string `json:"inline_upstream"`
-	InlineMaxResponseBytes int    `json:"inline_max_response_bytes"`
+	InlineEnabled          bool     `json:"inline_enabled"`
+	InlineSocket           string   `json:"inline_socket"`
+	InlineUpstream         string   `json:"inline_upstream"`
+	InlineMaxResponseBytes int      `json:"inline_max_response_bytes"`
+	AllowedHosts           []string `json:"allowed_hosts,omitempty"`
 
 	TLSEnabled                 bool     `json:"tls_enabled"`
 	TLSAllowedDomains          []string `json:"tls_allowed_domains"`
@@ -195,6 +201,7 @@ func cloneL7FabricSettings(in L7FabricSettings) L7FabricSettings {
 	out.AllowedPeerUIDs = append([]uint32(nil), in.AllowedPeerUIDs...)
 	out.AllowedPeerGIDs = append([]uint32(nil), in.AllowedPeerGIDs...)
 	out.TLSAllowedDomains = append([]string(nil), in.TLSAllowedDomains...)
+	out.AllowedHosts = append([]string(nil), in.AllowedHosts...)
 	out.Rules = append([]L7RuleOverride(nil), in.Rules...)
 	out.EnforceRules = append([]string(nil), in.EnforceRules...)
 	return out
@@ -351,6 +358,24 @@ func validateL7FabricSettings(settings *L7FabricSettings) error {
 	if settings.InlineMaxResponseBytes < 0 || settings.InlineMaxResponseBytes > 16<<20 {
 		return fmt.Errorf("l7 inline response bound is outside safe limits")
 	}
+	if len(settings.AllowedHosts) > 512 {
+		return fmt.Errorf("l7 allowed host list exceeds 512 entries")
+	}
+	seenAllowedHosts := make(map[string]struct{}, len(settings.AllowedHosts))
+	normalizedAllowedHosts := make([]string, 0, len(settings.AllowedHosts))
+	for _, raw := range settings.AllowedHosts {
+		host, err := normalizeL7Host(raw)
+		if err != nil {
+			return fmt.Errorf("l7 allowed host %q is invalid: %w", raw, err)
+		}
+		if _, exists := seenAllowedHosts[host]; exists {
+			continue
+		}
+		seenAllowedHosts[host] = struct{}{}
+		normalizedAllowedHosts = append(normalizedAllowedHosts, host)
+	}
+	sort.Strings(normalizedAllowedHosts)
+	settings.AllowedHosts = normalizedAllowedHosts
 	if len(settings.SensitivePaths) > 512 {
 		return fmt.Errorf("l7 sensitive path list exceeds 512 entries")
 	}
@@ -536,6 +561,9 @@ type l7RuntimeSnapshot struct {
 	sensitiveExact map[string]struct{}
 	sensitiveRoots []string
 
+	allowedHosts     map[string]struct{}
+	allowedHostNames map[string]struct{}
+
 	unknownFingerprint      string
 	unknownFingerprintScore int
 
@@ -560,6 +588,8 @@ func buildL7RuntimeSnapshot(settings L7FabricSettings, revision uint64) *l7Runti
 	snapshot := &l7RuntimeSnapshot{
 		cfg: cfg, revision: revision, active: effective,
 		sensitiveExact:          make(map[string]struct{}, len(effective.SensitivePaths)),
+		allowedHosts:            make(map[string]struct{}, len(effective.AllowedHosts)),
+		allowedHostNames:        make(map[string]struct{}, len(effective.AllowedHosts)),
 		unknownFingerprint:      effective.TLSUnknownFingerprint,
 		unknownFingerprintScore: effective.TLSUnknownFingerprintScore,
 		ruleExact:               make(map[string]L7RuleOverride, len(effective.Rules)),
@@ -568,6 +598,12 @@ func buildL7RuntimeSnapshot(settings L7FabricSettings, revision uint64) *l7Runti
 	}
 	for _, path := range effective.SensitivePaths {
 		snapshot.sensitiveExact[path] = struct{}{}
+	}
+	for _, host := range effective.AllowedHosts {
+		snapshot.allowedHosts[host] = struct{}{}
+		if !l7HostHasPort(host) {
+			snapshot.allowedHostNames[host] = struct{}{}
+		}
 	}
 	for _, path := range effective.SensitivePaths {
 		if path == "/" {
