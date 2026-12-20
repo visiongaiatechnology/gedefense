@@ -12,11 +12,18 @@ pub(super) unsafe fn wait_gate(read_fd: RawFd) -> bool {
     let deadline = Instant::now() + Duration::from_millis(SYNC_TIMEOUT_MS);
     let mut byte = [0u8; 1];
     loop {
-        let ms = deadline.saturating_duration_since(Instant::now()).as_millis().min(i32::MAX as u128) as i32;
+        let ms = deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .min(i32::MAX as u128) as i32;
         if ms == 0 {
             return false;
         }
-        let mut pfd = libc::pollfd { fd: read_fd, events: libc::POLLIN, revents: 0 };
+        let mut pfd = libc::pollfd {
+            fd: read_fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
         let pr = libc::poll(&mut pfd, 1, ms);
         if pr < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
             continue;
@@ -43,12 +50,19 @@ pub fn start(handle: &mut CellHandle) -> Result<(), ErrorCode> {
     handle.gate_fd = -1;
     handle.sync_fd = -1;
     let released = unsafe { libc::write(gate_fd, b"G".as_ptr().cast(), 1) };
-    let release_error = if released != 1 { std::io::Error::last_os_error() } else { std::io::Error::from_raw_os_error(0) };
+    let release_error = if released != 1 {
+        std::io::Error::last_os_error()
+    } else {
+        std::io::Error::from_raw_os_error(0)
+    };
     unsafe { libc::close(gate_fd) };
     if released != 1 {
         let _ = terminate_handle(handle);
         cleanup_root(&handle.root_dir);
-        return Err(match release_error.raw_os_error() { Some(libc::EPIPE) => ErrorCode::SandboxUnavailable, _ => ErrorCode::Internal });
+        return Err(match release_error.raw_os_error() {
+            Some(libc::EPIPE) => ErrorCode::SandboxUnavailable,
+            _ => ErrorCode::Internal,
+        });
     }
     let sync = sync_wait(sync_fd);
     unsafe { libc::close(sync_fd) };
@@ -59,4 +73,3 @@ pub fn start(handle: &mut CellHandle) -> Result<(), ErrorCode> {
     }
     Ok(())
 }
-

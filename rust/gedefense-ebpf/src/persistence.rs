@@ -41,6 +41,8 @@
 //! unbounded loops; only bounded `bpf_probe_read_kernel` reads and hash-map
 //! lookups.
 
+use crate::exec_inode::current_comm;
+use crate::sec_crit::{sec_crit_emit, SEC_CRIT_KIND_PERSIST_CRIT};
 use aya_ebpf::{
     helpers::{bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns},
     macros::{lsm, map, tracepoint},
@@ -54,8 +56,6 @@ use gedefense_common::{
     PERSIST_KIND_LIBRARY_MMAP, PERSIST_OFFSETS_TABLE_LEN, PERSIST_PATH_MAP_ENTRIES,
     SEC_CRIT_ACTION_OBSERVE, SEC_CRIT_SOURCE_PERSISTENCE,
 };
-use crate::exec_inode::current_comm;
-use crate::sec_crit::{sec_crit_emit, SEC_CRIT_KIND_PERSIST_CRIT};
 
 use events::{increment_counter, normalize_comm};
 use hooks::{
@@ -105,8 +105,7 @@ pub(crate) static PERSIST_GUARD_DEVICE_EVENTS: PerCpuArray<u64> =
 pub(crate) static PERSIST_GUARD_SECRET_EVENTS: PerCpuArray<u64> =
     PerCpuArray::with_max_entries(1, 0);
 #[map]
-pub(crate) static PERSIST_GUARD_MMAP_EVENTS: PerCpuArray<u64> =
-    PerCpuArray::with_max_entries(1, 0);
+pub(crate) static PERSIST_GUARD_MMAP_EVENTS: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
 
 /// Wire-layout guard shared with the core decoder.
 const _: () = assert!(core::mem::size_of::<PersistenceEvent>() == PERSIST_EVENT_WIRE_BYTES);

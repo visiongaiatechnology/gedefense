@@ -24,8 +24,7 @@ pub(crate) fn try_module_load(ctx: &TracePointContext) -> Option<()> {
         return None;
     }
     increment_counter(&KERNEL_HOOK_MODULE_LOADS);
-    let taints =
-        read_payload_u32(ctx, KERNEL_HOOK_OFFSET_MODULE_LOAD_TAINTS).unwrap_or(0);
+    let taints = read_payload_u32(ctx, KERNEL_HOOK_OFFSET_MODULE_LOAD_TAINTS).unwrap_or(0);
     let mut detail = [0u8; KERNEL_HOOK_DETAIL_BYTES];
     let detail_len = read_module_name(ctx, &mut detail);
     // A tainted load (unsigned/out-of-tree/forced module) is the more precise

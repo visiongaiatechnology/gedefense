@@ -393,10 +393,20 @@ fn panel_maintenance_is_rename_storm_only() {
 fn maintenance_kill_exemption_is_rename_storm_only() {
     // FIND-014: verified maintenance/systemd/panel chains may block tree kill
     // only on XDR.RANSOM_RENAME_STORM; entropy-burst and memfd-exec stay armed.
-    assert!(maintenance_kill_exemption_reason("XDR.RANSOM_RENAME_STORM", true, false, false).is_some());
-    assert!(maintenance_kill_exemption_reason("XDR.RANSOM_RENAME_STORM", false, true, false).is_some());
-    assert!(maintenance_kill_exemption_reason("XDR.RANSOM_RENAME_STORM", false, false, true).is_some());
-    for armed_rule in ["XDR.RANSOM_ENTROPY_BURST", "XDR.MEMFD_EXEC", "XDR.TEMP_EXEC"] {
+    assert!(
+        maintenance_kill_exemption_reason("XDR.RANSOM_RENAME_STORM", true, false, false).is_some()
+    );
+    assert!(
+        maintenance_kill_exemption_reason("XDR.RANSOM_RENAME_STORM", false, true, false).is_some()
+    );
+    assert!(
+        maintenance_kill_exemption_reason("XDR.RANSOM_RENAME_STORM", false, false, true).is_some()
+    );
+    for armed_rule in [
+        "XDR.RANSOM_ENTROPY_BURST",
+        "XDR.MEMFD_EXEC",
+        "XDR.TEMP_EXEC",
+    ] {
         assert_eq!(
             maintenance_kill_exemption_reason(armed_rule, true, true, true),
             None,

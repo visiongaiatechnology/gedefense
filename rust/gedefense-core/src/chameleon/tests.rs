@@ -157,7 +157,10 @@ fn manifest_rejects_unknown_duplicate_and_missing_keys() {
     let error = parse_manifest(manifest_without("bpf_pin_root").as_bytes())
         .unwrap_err()
         .to_string();
-    assert!(error.contains("missing required key bpf_pin_root"), "{error}");
+    assert!(
+        error.contains("missing required key bpf_pin_root"),
+        "{error}"
+    );
     let error = parse_manifest(manifest_with("unexpected_key=value").as_bytes())
         .unwrap_err()
         .to_string();
@@ -288,7 +291,10 @@ fn derivation_is_unique_over_a_few_thousand_names() {
     for (public, neutral) in &plan {
         assert_eq!(public.len(), neutral.len(), "length mismatch for {public}");
         assert!(neutral_identifier_shape_is_valid(neutral), "{neutral}");
-        assert!(unique.insert(neutral.clone()), "duplicate neutral {neutral}");
+        assert!(
+            unique.insert(neutral.clone()),
+            "duplicate neutral {neutral}"
+        );
     }
     assert!(
         !plan
@@ -352,7 +358,10 @@ fn active_profile_resolves_through_its_plan_and_keeps_unmanaged_names() {
     let temp = TempDir::new("active-name");
     let mut profile = ChameleonProfile::default();
     profile.enabled = true;
-    profile.manifest = Some(test_manifest(&temp.path.join("state"), &temp.path.join("etc")));
+    profile.manifest = Some(test_manifest(
+        &temp.path.join("state"),
+        &temp.path.join("etc"),
+    ));
     let salt = profile.manifest.as_ref().unwrap().salt;
     let neutral = derive_neutral_identifier(&salt, b"map:", "FLOW_EVENTS", 0, "FLOW_EVENTS".len());
     {

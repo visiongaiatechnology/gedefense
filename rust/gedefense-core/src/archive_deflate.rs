@@ -31,12 +31,13 @@ const DIST_BASE: [u16; 30] = [
     2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
 ];
 const DIST_EXTRA: [u8; 30] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
-    13, 13,
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13,
+    13,
 ];
 /// RFC 1951 §3.2.7 code-length alphabet transmission order.
-const CODE_LENGTH_ORDER: [usize; 19] =
-    [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+const CODE_LENGTH_ORDER: [usize; 19] = [
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+];
 
 /// Decoder failure; every variant is a bounded rejection, never a repair.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,7 +57,10 @@ pub(crate) struct Inflated {
 }
 
 /// Decompresses one raw DEFLATE stream from `reader` with a hard output bound.
-pub(crate) fn inflate<R: Read>(reader: &mut R, max_output: usize) -> Result<Inflated, DeflateError> {
+pub(crate) fn inflate<R: Read>(
+    reader: &mut R,
+    max_output: usize,
+) -> Result<Inflated, DeflateError> {
     let mut bits = BitReader::new(reader);
     let mut output = Vec::new();
     loop {
@@ -65,7 +69,13 @@ pub(crate) fn inflate<R: Read>(reader: &mut R, max_output: usize) -> Result<Infl
             0 => inflate_stored(&mut bits, &mut output, max_output)?,
             1 => {
                 let tables = fixed_tables();
-                inflate_codes(&mut bits, &mut output, max_output, &tables.literals, &tables.distances)?
+                inflate_codes(
+                    &mut bits,
+                    &mut output,
+                    max_output,
+                    &tables.literals,
+                    &tables.distances,
+                )?
             }
             2 => {
                 let tables = dynamic_tables(&mut bits)?;
@@ -373,7 +383,11 @@ impl<R: Read> BitReader<R> {
         if self.bit_count < count {
             return Err(DeflateError::Invalid("truncated deflate stream"));
         }
-        let mask = if count == 32 { u32::MAX } else { (1u32 << count) - 1 };
+        let mask = if count == 32 {
+            u32::MAX
+        } else {
+            (1u32 << count) - 1
+        };
         let value = (self.bits as u32) & mask;
         self.bits >>= count;
         self.bit_count -= count;
@@ -393,7 +407,9 @@ impl<R: Read> BitReader<R> {
     fn consumed(&self) -> u64 {
         let buffered = (self.filled - self.position) as u64;
         let read_ahead = u64::from(self.bit_count / 8);
-        self.total_read.saturating_sub(buffered).saturating_sub(read_ahead)
+        self.total_read
+            .saturating_sub(buffered)
+            .saturating_sub(read_ahead)
     }
 }
 #[cfg(test)]
@@ -473,11 +489,11 @@ mod tests {
     fn malformed_streams_are_rejected() {
         for bad in [
             &hex("")[..],
-            &hex("01")[..],                     // truncated stored header
-            &hex("03")[..],                     // reserved block type
-            &hex("011000100000")[..],           // stored LEN/NLEN mismatch
-            &hex("cb48cdc9")[..],               // truncated huffman block
-            &hex("ffffffffffffffffffff")[..],   // garbage codes
+            &hex("01")[..],                   // truncated stored header
+            &hex("03")[..],                   // reserved block type
+            &hex("011000100000")[..],         // stored LEN/NLEN mismatch
+            &hex("cb48cdc9")[..],             // truncated huffman block
+            &hex("ffffffffffffffffffff")[..], // garbage codes
         ] {
             assert!(inflate_bytes(bad, 1024).is_err(), "accepted {bad:02x?}");
         }

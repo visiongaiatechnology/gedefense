@@ -82,6 +82,7 @@
 //! since the previous emission of the same aggregate (the window is reset after
 //! every emit), exactly like the egress `tx_bytes`/`packets`.
 
+use crate::sec_crit::{telemetry_budget_allow, telemetry_note_suppressed};
 use aya_ebpf::{
     helpers::{bpf_get_socket_uid, bpf_ktime_get_ns, bpf_skb_cgroup_id},
     macros::{cgroup_skb, map},
@@ -93,7 +94,6 @@ use gedefense_common::{
     FlowEvent, NETWORK_ADDRESS_BYTES, NETWORK_FAMILY_V4, NETWORK_FAMILY_V6, SEC_CRIT_BUCKET_FLOW,
     STYX_DIR_INGRESS, STYX_PROTO_TCP, STYX_PROTO_UDP, STYX_VERDICT_ALLOW,
 };
-use crate::sec_crit::{telemetry_budget_allow, telemetry_note_suppressed};
 
 /// Verdict returned by every code path of the observer.
 ///
@@ -215,8 +215,7 @@ fn observe_ingress_flow(ctx: &SkBuffContext) {
             // record where dst is always the remote entity.
             let mut key = [0u8; 32];
             key[V4_KEY_CGROUP_ID..V4_KEY_CGROUP_ID + 8].copy_from_slice(&cgroup_id.to_le_bytes());
-            key[V4_KEY_PEER_ADDRESS..V4_KEY_PEER_ADDRESS + 4]
-                .copy_from_slice(&packet.src[12..16]);
+            key[V4_KEY_PEER_ADDRESS..V4_KEY_PEER_ADDRESS + 4].copy_from_slice(&packet.src[12..16]);
             key[V4_KEY_PEER_PORT..V4_KEY_PEER_PORT + 2]
                 .copy_from_slice(&packet.src_port.to_be_bytes());
             key[V4_KEY_LOCAL_ADDRESS..V4_KEY_LOCAL_ADDRESS + 4]
@@ -224,13 +223,7 @@ fn observe_ingress_flow(ctx: &SkBuffContext) {
             key[V4_KEY_LOCAL_PORT..V4_KEY_LOCAL_PORT + 2]
                 .copy_from_slice(&packet.dst_port.to_be_bytes());
             key[V4_KEY_PROTO] = packet.proto;
-            observe_ingress_aggregate(
-                &INGRESS_FLOW_AGG_V4,
-                &key,
-                ctx,
-                &packet,
-                cgroup_id,
-            );
+            observe_ingress_aggregate(&INGRESS_FLOW_AGG_V4, &key, ctx, &packet, cgroup_id);
         }
         NETWORK_FAMILY_V6 => {
             let mut key = [0u8; 48];
@@ -244,13 +237,7 @@ fn observe_ingress_flow(ctx: &SkBuffContext) {
             key[V6_KEY_LOCAL_PORT..V6_KEY_LOCAL_PORT + 2]
                 .copy_from_slice(&packet.dst_port.to_be_bytes());
             key[V6_KEY_PROTO] = packet.proto;
-            observe_ingress_aggregate(
-                &INGRESS_FLOW_AGG_V6,
-                &key,
-                ctx,
-                &packet,
-                cgroup_id,
-            );
+            observe_ingress_aggregate(&INGRESS_FLOW_AGG_V6, &key, ctx, &packet, cgroup_id);
         }
         // `parse_egress_packet` only constructs 4 or 6; keep the match total
         // without inventing a record for anything else.
@@ -283,8 +270,8 @@ fn observe_ingress_aggregate<K>(
         // other CPU can observe the in-place mutation until the program returns.
         let value = unsafe { &mut *value_ptr };
         let last_ts = read_agg_u64(value, FLOW_AGG_LAST_TS);
-        let rx_bytes = read_agg_u64(value, FLOW_AGG_RX)
-            .saturating_add(u64::from(packet.packet_len));
+        let rx_bytes =
+            read_agg_u64(value, FLOW_AGG_RX).saturating_add(u64::from(packet.packet_len));
         let packets = read_agg_u32(value, FLOW_AGG_PACKETS).saturating_add(1);
         write_agg_u64(value, FLOW_AGG_LAST_TS, now);
         write_agg_u64(value, FLOW_AGG_RX, rx_bytes);
@@ -298,14 +285,7 @@ fn observe_ingress_aggregate<K>(
         let stored_pid = read_agg_u32(value, FLOW_AGG_PID);
         let tcp_flags = value[FLOW_AGG_TCP_FLAGS];
         emit_ingress_flow_event(
-            ctx,
-            cgroup_id,
-            packet,
-            rx_bytes,
-            packets,
-            tcp_flags,
-            stored_pid,
-            now,
+            ctx, cgroup_id, packet, rx_bytes, packets, tcp_flags, stored_pid, now,
         );
         // Start a new aggregation window: the next event reports the delta.
         write_agg_u64(value, FLOW_AGG_FIRST_TS, now);
@@ -365,14 +345,10 @@ fn emit_ingress_flow_event(
     // `decode_styx_flow_event` rejects family 4 with a non-canonical or
     // unspecified destination (which is the peer here); never produce such a
     // record.
-    if packet.family == NETWORK_FAMILY_V4
-        && packet.src[12..16] == [0u8, 0, 0, 0]
-    {
+    if packet.family == NETWORK_FAMILY_V4 && packet.src[12..16] == [0u8, 0, 0, 0] {
         return;
     }
-    if packet.family == NETWORK_FAMILY_V6
-        && packet.src.iter().all(|byte| *byte == 0)
-    {
+    if packet.family == NETWORK_FAMILY_V6 && packet.src.iter().all(|byte| *byte == 0) {
         return;
     }
     let uid = unsafe { bpf_get_socket_uid(ctx.as_ptr().cast()) };
@@ -409,13 +385,11 @@ fn emit_ingress_flow_event(
             core::ptr::addr_of_mut!((*event).proto).write(packet.proto);
             core::ptr::addr_of_mut!((*event).family).write(packet.family);
             core::ptr::addr_of_mut!((*event).direction).write(STYX_DIR_INGRESS);
-            core::ptr::addr_of_mut!((*event).tcp_flags).write(
-                if packet.proto == STYX_PROTO_TCP {
-                    tcp_flags
-                } else {
-                    0
-                },
-            );
+            core::ptr::addr_of_mut!((*event).tcp_flags).write(if packet.proto == STYX_PROTO_TCP {
+                tcp_flags
+            } else {
+                0
+            });
             core::ptr::addr_of_mut!((*event).verdict).write(STYX_VERDICT_ALLOW);
             core::ptr::addr_of_mut!((*event).reserved).write([0u8; 3]);
             // pid=0 (see observe_ingress_aggregate): an honest empty comm is

@@ -725,8 +725,10 @@ for directory in \
   "/var/lib/vgt/gedefense:1770:root:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/quarantine:0700:root:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/updates:0750:root:${CONTROL_GROUP}" \
+  "/var/lib/vgt/gedefense/updates/incoming:0700:${CONTROL_USER}:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/updates/staged:0770:root:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/updates/rejected:0770:root:${CONTROL_GROUP}" \
+  "/var/lib/vgt/gedefense/updates-control:0700:${CONTROL_USER}:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/quarantine/objects:0700:root:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/canaries:0750:root:${CONTROL_GROUP}" \
   "/var/lib/vgt/gedefense/parser-inputs:0730:${CONTROL_USER}:${CONTROL_GROUP}" \

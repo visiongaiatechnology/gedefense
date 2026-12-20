@@ -31,6 +31,12 @@
 //! Map names, the state-word layout and the 64-byte `RansomEvent` are ABI and
 //! are looked up by name from `rust/gedefense-core`; do not rename or reshape.
 
+use crate::{
+    exec_inode::{
+        current_exec_trust, EXEC_INODE_RANSOM_FULL_FLAG, EXEC_INODE_RANSOM_POOL_META_FLAG,
+    },
+    titan_exec::{titan_offsets, titan_probe, TitanOffsets},
+};
 use aya_ebpf::{
     helpers::{
         bpf_get_current_cgroup_id, bpf_get_current_comm, bpf_get_current_pid_tgid,
@@ -43,17 +49,11 @@ use aya_ebpf::{
 use gedefense_common::{
     RansomEvent, RANSOM_ACTION_AUDIT, RANSOM_ENTROPY_DISTINCT_THRESHOLD,
     RANSOM_ENTROPY_MIN_DISTINCT, RANSOM_ENTROPY_WINDOW_NS, RANSOM_EVENT_RING_BYTES,
-    RANSOM_EVENT_WIRE_BYTES, RANSOM_META_THRESHOLD, RANSOM_META_WINDOW_NS,
-    RANSOM_SAMPLE_BYTES, RANSOM_SIGNAL_ENTROPY_BURST, RANSOM_SIGNAL_RENAME_STORM,
-    RANSOM_STATE_ABI, RANSOM_STATE_ABI_SHIFT, RANSOM_STATE_ARMED_SHIFT, RANSOM_STATE_BYTE_MASK,
-    RANSOM_STATE_MAGIC, RANSOM_STATE_MAGIC_SHIFT, RANSOM_TRACK_ENTRIES,
-    RANSOM_TRUSTED_COMM_ENTRIES, RANSOM_TRUST_FULL, RANSOM_TRUST_POOL_METADATA,
-};
-use crate::{
-    exec_inode::{
-        current_exec_trust, EXEC_INODE_RANSOM_FULL_FLAG, EXEC_INODE_RANSOM_POOL_META_FLAG,
-    },
-    titan_exec::{titan_offsets, titan_probe, TitanOffsets},
+    RANSOM_EVENT_WIRE_BYTES, RANSOM_META_THRESHOLD, RANSOM_META_WINDOW_NS, RANSOM_SAMPLE_BYTES,
+    RANSOM_SIGNAL_ENTROPY_BURST, RANSOM_SIGNAL_RENAME_STORM, RANSOM_STATE_ABI,
+    RANSOM_STATE_ABI_SHIFT, RANSOM_STATE_ARMED_SHIFT, RANSOM_STATE_BYTE_MASK, RANSOM_STATE_MAGIC,
+    RANSOM_STATE_MAGIC_SHIFT, RANSOM_TRACK_ENTRIES, RANSOM_TRUSTED_COMM_ENTRIES, RANSOM_TRUST_FULL,
+    RANSOM_TRUST_POOL_METADATA,
 };
 
 /// Index of the single sensor state word in `RANSOM_STATE`.
@@ -106,8 +106,7 @@ fn ransom_armed() -> bool {
     let Some(word) = RANSOM_STATE.get(RANSOM_STATE_INDEX) else {
         return false;
     };
-    let magic =
-        ((*word >> RANSOM_STATE_MAGIC_SHIFT) & RANSOM_STATE_BYTE_MASK) as u8;
+    let magic = ((*word >> RANSOM_STATE_MAGIC_SHIFT) & RANSOM_STATE_BYTE_MASK) as u8;
     let abi = ((*word >> RANSOM_STATE_ABI_SHIFT) & RANSOM_STATE_BYTE_MASK) as u8;
     let armed = (*word >> RANSOM_STATE_ARMED_SHIFT) & 1;
     magic == RANSOM_STATE_MAGIC && abi == RANSOM_STATE_ABI && armed == 1
@@ -178,9 +177,7 @@ fn popcount64(mut value: u64) -> u32 {
 /// enough here (distinct tracking); collisions can only weaken a heuristic.
 #[inline(always)]
 fn inode_identity(dev: u32, ino: u64) -> u64 {
-    (u64::from(dev) << 32)
-        ^ ino
-        ^ ino.rotate_left(17)
+    (u64::from(dev) << 32) ^ ino ^ ino.rotate_left(17)
 }
 
 #[inline(always)]

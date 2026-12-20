@@ -19,8 +19,15 @@ use std::{
 };
 
 /// Fixed broker name list (§6.4); no operator-supplied names, no path matching.
-pub(crate) const BROKER_NAMES: &[&str] =
-    &["ssh-agent", "gpg-agent", "gnome-keyring-d", "keepassxc", "vault", "astraea-key-bro", "astraea-key-broker"];
+pub(crate) const BROKER_NAMES: &[&str] = &[
+    "ssh-agent",
+    "gpg-agent",
+    "gnome-keyring-d",
+    "keepassxc",
+    "vault",
+    "astraea-key-bro",
+    "astraea-key-broker",
+];
 /// Upper bound on remembered frozen PIDs.
 pub(crate) const MAX_BROKERS: usize = 256;
 /// Upper bound on one `/proc` scan.
@@ -53,11 +60,15 @@ pub(crate) struct SystemBrokerOps {
 impl SystemBrokerOps {
     #[allow(dead_code)] // production path: the real /proc
     pub(crate) fn system() -> Self {
-        Self { proc_root: PathBuf::from("/proc") }
+        Self {
+            proc_root: PathBuf::from("/proc"),
+        }
     }
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn for_root(proc_root: impl Into<PathBuf>) -> Self {
-        Self { proc_root: proc_root.into() }
+        Self {
+            proc_root: proc_root.into(),
+        }
     }
 }
 
@@ -83,12 +94,16 @@ impl BrokerOps for SystemBrokerOps {
             }
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
-            let Ok(pid) = name.parse::<i32>() else { continue };
+            let Ok(pid) = name.parse::<i32>() else {
+                continue;
+            };
             examined += 1;
             if pid <= 4 || pid == std::process::id() as i32 {
                 continue;
             }
-            let Some(comm) = proc_comm(&self.proc_root, pid) else { continue };
+            let Some(comm) = proc_comm(&self.proc_root, pid) else {
+                continue;
+            };
             if !BROKER_NAMES.contains(&comm.as_str()) {
                 continue;
             }
@@ -135,7 +150,14 @@ pub(crate) struct BrokerReport {
 
 impl BrokerReport {
     fn new(outcome: u8, reason: &'static str) -> Self {
-        Self { outcome, reason, frozen: 0, resumed: 0, failed: 0, expired: 0 }
+        Self {
+            outcome,
+            reason,
+            frozen: 0,
+            resumed: 0,
+            failed: 0,
+            expired: 0,
+        }
     }
 }
 
@@ -169,7 +191,9 @@ impl BrokerFreezer {
             {
                 continue;
             }
-            if self.frozen.len() >= MAX_BROKERS || ops.signal(process.pid, process.start, true).is_err() {
+            if self.frozen.len() >= MAX_BROKERS
+                || ops.signal(process.pid, process.start, true).is_err()
+            {
                 report.failed = report.failed.saturating_add(1);
                 continue;
             }
@@ -181,7 +205,11 @@ impl BrokerFreezer {
             report.frozen = report.frozen.saturating_add(1);
         }
         report.outcome = if report.failed > 0 {
-            if report.frozen > 0 { PARTIAL } else { FAILED }
+            if report.frozen > 0 {
+                PARTIAL
+            } else {
+                FAILED
+            }
         } else {
             APPLIED
         };
@@ -208,7 +236,11 @@ impl BrokerFreezer {
             }
         }
         report.outcome = if report.failed > 0 {
-            if report.resumed > 0 { PARTIAL } else { FAILED }
+            if report.resumed > 0 {
+                PARTIAL
+            } else {
+                FAILED
+            }
         } else if report.resumed > 0 {
             APPLIED
         } else if report.expired > 0 {
@@ -263,7 +295,10 @@ pub(crate) mod tests {
 
     impl FakeOps {
         pub(crate) fn at(now: Instant) -> Self {
-            Self { clock: Cell::new(Some(now)), ..Self::default() }
+            Self {
+                clock: Cell::new(Some(now)),
+                ..Self::default()
+            }
         }
     }
 
@@ -320,7 +355,10 @@ pub(crate) mod tests {
         ops.processes = vec![process(101, 7), process(202, 9)];
         let mut freezer = BrokerFreezer::new();
         let report = freezer.freeze(&mut ops);
-        assert_eq!((report.outcome, report.frozen, report.reason), (APPLIED, 2, BROKER_STATUS));
+        assert_eq!(
+            (report.outcome, report.frozen, report.reason),
+            (APPLIED, 2, BROKER_STATUS)
+        );
         assert_eq!(freezer.frozen_count(), 2);
         assert_eq!(ops.signals, vec![(101, 7, true), (202, 9, true)]);
         // Idempotent: a second freeze performs no signal for known identities.
@@ -330,7 +368,15 @@ pub(crate) mod tests {
         let report = freezer.resume(&mut ops);
         assert_eq!((report.outcome, report.resumed), (APPLIED, 2));
         assert_eq!(freezer.frozen_count(), 0);
-        assert_eq!(ops.signals, vec![(101, 7, true), (202, 9, true), (101, 7, false), (202, 9, false)]);
+        assert_eq!(
+            ops.signals,
+            vec![
+                (101, 7, true),
+                (202, 9, true),
+                (101, 7, false),
+                (202, 9, false)
+            ]
+        );
     }
 
     #[test]
@@ -340,9 +386,13 @@ pub(crate) mod tests {
         ops.processes = vec![process(303, 11)];
         let mut freezer = BrokerFreezer::new();
         assert_eq!(freezer.freeze(&mut ops).frozen, 1);
-        ops.clock.set(Some(start + BROKER_TTL + Duration::from_secs(1)));
+        ops.clock
+            .set(Some(start + BROKER_TTL + Duration::from_secs(1)));
         let report = freezer.resume(&mut ops);
-        assert_eq!((report.outcome, report.expired, report.resumed), (SKIPPED, 1, 0));
+        assert_eq!(
+            (report.outcome, report.expired, report.resumed),
+            (SKIPPED, 1, 0)
+        );
         assert_eq!(ops.signals, vec![(303, 11, true)]);
         assert_eq!(freezer.frozen_count(), 0);
     }
@@ -374,7 +424,10 @@ pub(crate) mod tests {
         proc_entry(&root, std::process::id() as i32, "ssh-agent", 44);
         let mut ops = SystemBrokerOps::for_root(&root);
         let scanned = ops.scan().expect("scan");
-        let mut got: Vec<_> = scanned.iter().map(|entry| (entry.pid, entry.start)).collect();
+        let mut got: Vec<_> = scanned
+            .iter()
+            .map(|entry| (entry.pid, entry.start))
+            .collect();
         got.sort_unstable();
         assert_eq!(got, vec![(9001, 41), (9002, 42), (9004, 45)]);
         let mut freezer = BrokerFreezer::new();

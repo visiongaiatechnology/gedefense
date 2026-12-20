@@ -76,7 +76,9 @@
 //! - `DNS_CAPTURE_SCRATCH`: `PerCpuArray<DnsParseScratch>` parse scratch (QNAME
 //!   window, first-label prefix and wire tail).
 
-
+use crate::sec_crit::{
+    telemetry_budget_allow, telemetry_current_cgroup_id, telemetry_note_suppressed,
+};
 use aya_ebpf::{
     helpers::{
         bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns, bpf_probe_read_user,
@@ -89,14 +91,11 @@ use aya_ebpf::{
 use gedefense_common::{
     dns_capture_tail_len, dns_label_byte_allowed, DnsCaptureEvent, DNS_CAPTURE_COMM_BYTES,
     DNS_CAPTURE_COUNTER_LANES, DNS_CAPTURE_COUNTER_READ_FAILURES, DNS_CAPTURE_EVENT_RING_BYTES,
-    DNS_CAPTURE_EVENT_WIRE_BYTES, DNS_CAPTURE_FLAG_LONG_FQDN,
-    DNS_CAPTURE_FLAG_RD, DNS_CAPTURE_FLAG_SUBDOMAIN_TRUNCATED, DNS_CAPTURE_FLAG_SUFFIX_TRUNCATED,
+    DNS_CAPTURE_EVENT_WIRE_BYTES, DNS_CAPTURE_FLAG_LONG_FQDN, DNS_CAPTURE_FLAG_RD,
+    DNS_CAPTURE_FLAG_SUBDOMAIN_TRUNCATED, DNS_CAPTURE_FLAG_SUFFIX_TRUNCATED,
     DNS_CAPTURE_FLAG_VIA_SENDMSG, DNS_CAPTURE_LONG_FQDN_THRESHOLD, DNS_CAPTURE_MAX_FQDN_LEN,
     DNS_CAPTURE_MAX_QNAME_TAIL, DNS_CAPTURE_QNAME_TAIL_BYTES, DNS_CAPTURE_SUBDOMAIN_BYTES,
     SEC_CRIT_BUCKET_DNS,
-};
-use crate::sec_crit::{
-    telemetry_budget_allow, telemetry_current_cgroup_id, telemetry_note_suppressed,
 };
 
 use emit::{bump, comm_slot, submit};
@@ -360,11 +359,7 @@ fn capture_user_query(buf_ptr: u64, length: u64, via_sendmsg: bool) -> Option<()
     // V6.3.0 AP-9 (S12): bounded DNS capture is bulk telemetry; a flooding
     // cgroup/uid is throttled per class before the record is submitted, and the
     // refusal is counted in both suppression counters (never silent).
-    if !telemetry_budget_allow(
-        SEC_CRIT_BUCKET_DNS,
-        telemetry_current_cgroup_id(),
-        uid,
-    ) {
+    if !telemetry_budget_allow(SEC_CRIT_BUCKET_DNS, telemetry_current_cgroup_id(), uid) {
         telemetry_note_suppressed(SEC_CRIT_BUCKET_DNS);
         return None;
     }

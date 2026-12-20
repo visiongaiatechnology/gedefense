@@ -10,7 +10,10 @@ struct BtfFixture {
 
 impl BtfFixture {
     fn new() -> Self {
-        Self { strings: vec![0], types: Vec::new() }
+        Self {
+            strings: vec![0],
+            types: Vec::new(),
+        }
     }
 
     fn name(&mut self, name: &str) -> u32 {
@@ -137,16 +140,27 @@ fn exec_btf_fixture(spec: &ExecBtfSpec) -> Vec<u8> {
         }
     }
     let f_inode = fixture.name("f_inode");
-    fixture.record("file", spec.file_size, &[(f_inode, pointer, spec.file_inode_bit)]);
+    fixture.record(
+        "file",
+        spec.file_size,
+        &[(f_inode, pointer, spec.file_inode_bit)],
+    );
     let i_ino = fixture.name("i_ino");
     let i_sb = fixture.name("i_sb");
     fixture.record(
         "inode",
         spec.inode_size,
-        &[(i_ino, u64t, spec.inode_ino_bit), (i_sb, pointer, spec.inode_sb_bit)],
+        &[
+            (i_ino, u64t, spec.inode_ino_bit),
+            (i_sb, pointer, spec.inode_sb_bit),
+        ],
     );
     let s_dev = fixture.name("s_dev");
-    fixture.record("super_block", spec.super_size, &[(s_dev, u32t, spec.sdev_bit)]);
+    fixture.record(
+        "super_block",
+        spec.super_size,
+        &[(s_dev, u32t, spec.sdev_bit)],
+    );
     fixture.finish()
 }
 
@@ -182,21 +196,66 @@ fn exec_inode_btf_golden_offsets_resolve() {
 #[test]
 fn exec_inode_btf_rejects_missing_or_implausible_fields() {
     let cases = [
-        ExecBtfSpec { drop_task_mm: true, ..ExecBtfSpec::default() },
-        ExecBtfSpec { drop_exe_file: true, ..ExecBtfSpec::default() },
-        ExecBtfSpec { drop_mm_struct: true, ..ExecBtfSpec::default() },
-        ExecBtfSpec { duplicate_mm: true, ..ExecBtfSpec::default() },
-        ExecBtfSpec { task_mm_bit: 0, ..ExecBtfSpec::default() },
-        ExecBtfSpec { task_mm_bit: 101 * 8, ..ExecBtfSpec::default() },
-        ExecBtfSpec { task_mm_bit: 8192 * 8, ..ExecBtfSpec::default() },
-        ExecBtfSpec { mm_exe_bit: 4, ..ExecBtfSpec::default() },
-        ExecBtfSpec { file_inode_bit: 33 * 8, ..ExecBtfSpec::default() },
-        ExecBtfSpec { inode_ino_bit: 75 * 8, ..ExecBtfSpec::default() },
-        ExecBtfSpec { inode_sb_bit: 0, ..ExecBtfSpec::default() },
-        ExecBtfSpec { sdev_bit: 16 * 8 + 4, ..ExecBtfSpec::default() },
-        ExecBtfSpec { task_size: 4, ..ExecBtfSpec::default() },
-        ExecBtfSpec { mm_size: 0, ..ExecBtfSpec::default() },
-        ExecBtfSpec { inode_size: 70 * 1024, ..ExecBtfSpec::default() },
+        ExecBtfSpec {
+            drop_task_mm: true,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            drop_exe_file: true,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            drop_mm_struct: true,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            duplicate_mm: true,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            task_mm_bit: 0,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            task_mm_bit: 101 * 8,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            task_mm_bit: 8192 * 8,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            mm_exe_bit: 4,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            file_inode_bit: 33 * 8,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            inode_ino_bit: 75 * 8,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            inode_sb_bit: 0,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            sdev_bit: 16 * 8 + 4,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            task_size: 4,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            mm_size: 0,
+            ..ExecBtfSpec::default()
+        },
+        ExecBtfSpec {
+            inode_size: 70 * 1024,
+            ..ExecBtfSpec::default()
+        },
     ];
     for spec in cases {
         assert!(

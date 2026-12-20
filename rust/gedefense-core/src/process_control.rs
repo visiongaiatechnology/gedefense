@@ -251,7 +251,9 @@ pub(crate) fn verify_core_ipc_peer_facts(
             return Err("rejected IPC peer executable outside gedefense-control".into());
         }
     }
-    let mut args = cmdline.split(|byte| *byte == 0).filter(|arg| !arg.is_empty());
+    let mut args = cmdline
+        .split(|byte| *byte == 0)
+        .filter(|arg| !arg.is_empty());
     let Some(first) = args.next() else {
         return Err("rejected IPC peer with empty cmdline".into());
     };
@@ -263,9 +265,10 @@ pub(crate) fn verify_core_ipc_peer_facts(
     if exe.is_none() && argv0_name.as_deref() != Some("gedefense-control") {
         return Err("rejected IPC peer argv0 outside gedefense-control".into());
     }
-    if std::iter::once(first).chain(args).any(|arg| {
-        arg == b"--capture-helper" || arg.starts_with(b"--capture-helper=")
-    }) {
+    if std::iter::once(first)
+        .chain(args)
+        .any(|arg| arg == b"--capture-helper" || arg.starts_with(b"--capture-helper="))
+    {
         return Err("rejected IPC peer running capture-helper mode".into());
     }
     let unit = cgroup_service_unit(peer_cgroup);

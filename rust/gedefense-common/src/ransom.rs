@@ -112,8 +112,10 @@ pub fn decode_ransom_event(bytes: &[u8]) -> Option<RansomEvent> {
     let action = bytes[41];
     let comm: [u8; 16] = bytes[42..58].try_into().ok()?;
     let reserved: [u8; 6] = bytes[58..64].try_into().ok()?;
-    if !matches!(signal, RANSOM_SIGNAL_ENTROPY_BURST | RANSOM_SIGNAL_RENAME_STORM)
-        || action != RANSOM_ACTION_AUDIT
+    if !matches!(
+        signal,
+        RANSOM_SIGNAL_ENTROPY_BURST | RANSOM_SIGNAL_RENAME_STORM
+    ) || action != RANSOM_ACTION_AUDIT
         || ts_ns == 0
         || tgid == 0
         || reserved != [0u8; 6]
@@ -260,6 +262,9 @@ mod tests {
         assert_eq!(RANSOM_SAMPLE_BYTES, 64);
         assert!(RANSOM_ENTROPY_MIN_DISTINCT < RANSOM_SAMPLE_BYTES as u32);
         assert_eq!(RANSOM_EVENT_RING_BYTES, 1 << 20);
-        assert_eq!(RANSOM_EVENT_RING_BYTES as usize / RANSOM_EVENT_WIRE_BYTES, 16_384);
+        assert_eq!(
+            RANSOM_EVENT_RING_BYTES as usize / RANSOM_EVENT_WIRE_BYTES,
+            16_384
+        );
     }
 }

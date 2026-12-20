@@ -158,6 +158,13 @@ func (e *XDREngine) recordKernelProbe(ev CoreKernelProbeEvent, now time.Time) {
 		score = 130
 		summary = fmt.Sprintf("Kernel pre-DAC probe observed untrusted credential open attempt (%s): pid=%d uid=%d comm=%s", ev.Detail, ev.PID, ev.UID, ev.Comm)
 		outcome = "untrusted credential access attempt logged (DAC/LSM enforced)"
+	case KernelProbeKindLowSlowOpen:
+		// S21: observe-only open event. The low-slow correlator decides when a
+		// staged read pattern becomes an incident; a single open never alerts.
+		if hit := e.lowSlow.observeOpen(ev, now); hit != nil {
+			e.recordLowSlowHit(*hit, now)
+		}
+		return
 	case KernelProbeKindSymlink:
 		ruleID = "XDR.SYMLINK_OVER_SENSITIVE"
 		eventKind = "xdr.symlink_over_sensitive"

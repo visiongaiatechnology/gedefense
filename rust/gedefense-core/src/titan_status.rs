@@ -60,8 +60,16 @@ pub fn encode_exec_status(view: &StatusView<'_>) -> String {
         view.mode,
         view.flags,
         if view.path_bpf_lsm { "bpf-lsm" } else { "none" },
-        if view.lsm_active { "active" } else { "inactive" },
-        if view.offsets_valid { "valid" } else { "invalid" },
+        if view.lsm_active {
+            "active"
+        } else {
+            "inactive"
+        },
+        if view.offsets_valid {
+            "valid"
+        } else {
+            "invalid"
+        },
         view.entries,
         view.scopes,
         view.epoch

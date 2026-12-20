@@ -323,14 +323,14 @@ pub(crate) fn signal_process_tree(
     // FIND-014 / P0: only `XDR.RANSOM_RENAME_STORM` may exempt a verified
     // maintenance chain, systemd infrastructure service, or panel maintenance
     // chain. Entropy-burst and memfd-exec rules remain fully armed.
-    if let Some(reason) = maintenance_kill_exemption_reason(
+    #[rustfmt::skip]
+    let exemption = maintenance_kill_exemption_reason(
         rule,
-        rule == "XDR.RANSOM_RENAME_STORM"
-            && crate::process_tree::maintenance_chain_verified(root_pid).unwrap_or(false),
+        rule == "XDR.RANSOM_RENAME_STORM" && crate::process_tree::maintenance_chain_verified(root_pid).unwrap_or(false),
         rule == "XDR.RANSOM_RENAME_STORM" && crate::process_tree::protected_systemd_service(root_pid),
-        rule == "XDR.RANSOM_RENAME_STORM"
-            && crate::process_tree::panel_maintenance_verified(root_pid).unwrap_or(false),
-    ) {
+        rule == "XDR.RANSOM_RENAME_STORM" && crate::process_tree::panel_maintenance_verified(root_pid).unwrap_or(false),
+    );
+    if let Some(reason) = exemption {
         return Err(reason.into());
     }
     if !crate::process_control::objective_kill_evidence_for_root(root_pid, rule) {

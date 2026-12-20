@@ -32,10 +32,17 @@
 //! masquerade is denied by the inode gate and produces an `OBSERVED_MISMATCH`
 //! event because the comm allowlist would have matched.
 
-use aya_ebpf::{
-    helpers::{
-        bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns,
+use crate::sec_crit::{sec_crit_emit, SEC_CRIT_KIND_CRED_DENY};
+use crate::{
+    exec_inode::{
+        current_comm, current_exec_trust, emit_exec_inode_event, emit_exec_inode_fallback_once,
+        is_own_daemon_exec, note_exec_inode_allowed, note_exec_inode_denied, ttl_inode_denied,
+        EXEC_INODE_CRED_FLAG, EXEC_INODE_DENY_ACTION, EXEC_INODE_MISMATCH_ACTION,
     },
+    titan_exec::{titan_offsets, titan_probe, TitanOffsets},
+};
+use aya_ebpf::{
+    helpers::{bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns},
     macros::{lsm, map},
     maps::{Array, HashMap, PerCpuArray, RingBuf},
     programs::LsmContext,
@@ -47,15 +54,6 @@ use gedefense_common::{
     CRED_GUARD_FILE_MAP_ENTRIES, CRED_GUARD_STATE_ABI, CRED_GUARD_STATE_ABI_SHIFT,
     CRED_GUARD_STATE_ARMED_SHIFT, CRED_GUARD_STATE_BYTE_MASK, CRED_GUARD_STATE_MAGIC,
     CRED_GUARD_STATE_MAGIC_SHIFT, SEC_CRIT_ACTION_ENFORCE, SEC_CRIT_SOURCE_CRED_GUARD,
-};
-use crate::sec_crit::{sec_crit_emit, SEC_CRIT_KIND_CRED_DENY};
-use crate::{
-    exec_inode::{
-        current_comm, current_exec_trust, emit_exec_inode_event, emit_exec_inode_fallback_once,
-        is_own_daemon_exec, note_exec_inode_allowed, note_exec_inode_denied, ttl_inode_denied,
-        EXEC_INODE_CRED_FLAG, EXEC_INODE_DENY_ACTION, EXEC_INODE_MISMATCH_ACTION,
-    },
-    titan_exec::{titan_offsets, titan_probe, TitanOffsets},
 };
 
 const EACCES: i32 = 13;
@@ -78,7 +76,8 @@ pub(crate) static MALWARE_DENIED_INODES: HashMap<[u8; 16], u8> =
 pub(crate) static CRED_GUARD_DIRS: HashMap<[u8; 16], u8> =
     HashMap::with_max_entries(CRED_GUARD_DIR_MAP_ENTRIES, 0);
 #[map]
-pub(crate) static CRED_GUARD_EVENTS: RingBuf = RingBuf::with_byte_size(CRED_GUARD_EVENT_RING_BYTES, 0);
+pub(crate) static CRED_GUARD_EVENTS: RingBuf =
+    RingBuf::with_byte_size(CRED_GUARD_EVENT_RING_BYTES, 0);
 #[map]
 pub(crate) static CRED_GUARD_EVENTS_EMITTED: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
 #[map]
@@ -88,9 +87,7 @@ pub(crate) static CRED_GUARD_READ_FAILURES: PerCpuArray<u64> = PerCpuArray::with
 #[map]
 pub(crate) static CRED_GUARD_DENIED: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
 
-const _: () = assert!(
-    core::mem::size_of::<CredentialGuardEvent>() == CRED_GUARD_EVENT_WIRE_BYTES
-);
+const _: () = assert!(core::mem::size_of::<CredentialGuardEvent>() == CRED_GUARD_EVENT_WIRE_BYTES);
 
 #[inline(always)]
 fn increment_counter(counter: &PerCpuArray<u64>) {
@@ -335,12 +332,7 @@ fn try_credential_guard_file_open(ctx: &LsmContext) -> Result<i32, i32> {
             &comm,
         );
     }
-    emit_exec_inode_event(
-        &exe_identity,
-        trust_flags,
-        EXEC_INODE_DENY_ACTION,
-        &comm,
-    );
+    emit_exec_inode_event(&exe_identity, trust_flags, EXEC_INODE_DENY_ACTION, &comm);
     increment_counter(&CRED_GUARD_DENIED);
     // The deny record carries the inode-gate action value so the control plane
     // can label it as an identity denial instead of a comm-policy denial. The

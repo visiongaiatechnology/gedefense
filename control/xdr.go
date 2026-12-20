@@ -184,8 +184,12 @@ type XDREngine struct {
 	probeCore              xdrKernelCore
 	probeMu                sync.Mutex
 	probeSeen              map[string]time.Time
-	styxLastPrune          time.Time
-	styxLastOverflowEvent  time.Time
+	// S21: bounded low-and-slow credential/honey read detector. It consumes
+	// kernel-probe kind 5 events and small loopback beacon flow events; the
+	// egress taint itself is armed in the kernel after repeated opens.
+	lowSlow               lowSlowDetector
+	styxLastPrune         time.Time
+	styxLastOverflowEvent time.Time
 	// POINT 1 / P1-T5: the Titan exec-gate policy syncer and the bounded kernel
 	// decision drain. The syncer owns its own retry/epoch loop like the StyX one;
 	// everything below is the read-only projection behind the API, guarded by

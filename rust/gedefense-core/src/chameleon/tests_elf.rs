@@ -1,8 +1,8 @@
 //! Synthetic- and real-object neutralisation tests plus the audit-file
 //! contract (the ELF/patcher half of the AP-8 test suite).
 
+use super::tests::{test_manifest, TempDir};
 use super::*;
-use super::tests::{TempDir, test_manifest};
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -92,30 +92,8 @@ fn build_synthetic_elf(
         elf[base + 48..base + 56].copy_from_slice(&align.to_le_bytes());
         elf[base + 56..base + 64].copy_from_slice(&entsize.to_le_bytes());
     };
-    write_section(
-        1,
-        ".strtab",
-        3,
-        0,
-        strtab_offset,
-        strtab.len(),
-        0,
-        0,
-        1,
-        0,
-    );
-    write_section(
-        2,
-        ".symtab",
-        2,
-        0,
-        symtab_offset,
-        symtab_size,
-        1,
-        1,
-        8,
-        24,
-    );
+    write_section(1, ".strtab", 3, 0, strtab_offset, strtab.len(), 0, 0, 1, 0);
+    write_section(2, ".symtab", 2, 0, symtab_offset, symtab_size, 1, 1, 8, 24);
     write_section(3, "xdp", 1, 0x6, xdp_offset, 8, 0, 0, 8, 0);
     write_section(4, "maps", 1, 0x3, maps_offset, 8, 0, 0, 4, 0);
     for (extra_index, (name, sh_type, flags)) in extra_sections.iter().enumerate() {
@@ -137,7 +115,10 @@ fn build_synthetic_elf(
 
 fn section_names(elf: &[u8]) -> Vec<String> {
     let (_, _, _, sections) = parse_elf_sections(elf).expect("parse sections");
-    sections.iter().map(|section| section.name.clone()).collect()
+    sections
+        .iter()
+        .map(|section| section.name.clone())
+        .collect()
 }
 
 fn symbol_names(elf: &[u8]) -> Vec<String> {
@@ -221,7 +202,11 @@ fn synthetic_elf_patch_renames_managed_identifiers_only() {
     let original = build_synthetic_elf(&strtab, &symbols, &[]);
     let names_before = section_names(&original);
     let patched = patch_object(&original, &[0x42u8; 32]).expect("patch synthetic object");
-    assert_eq!(patched.plan.len(), 4, "all managed spellings must be planned");
+    assert_eq!(
+        patched.plan.len(),
+        4,
+        "all managed spellings must be planned"
+    );
     assert_eq!(patched.renamed_symbols, 4);
     assert!(patched.appended_bytes > 0);
     for public in [
@@ -241,7 +226,10 @@ fn synthetic_elf_patch_renames_managed_identifiers_only() {
     // Symbol names resolve to the neutral plan; unmanaged names are untouched.
     let resolved = symbol_names(&patched.bytes);
     for neutral in patched.plan.values() {
-        assert!(resolved.iter().any(|name| name == neutral), "missing {neutral}");
+        assert!(
+            resolved.iter().any(|name| name == neutral),
+            "missing {neutral}"
+        );
     }
     assert!(resolved.iter().any(|name| name == "UNMANAGED"));
     for name in &resolved {
@@ -250,7 +238,10 @@ fn synthetic_elf_patch_renames_managed_identifiers_only() {
     // Section names are byte-identical and the program/map section data is
     // unchanged (only offsets shift by the appended table tail).
     assert_eq!(section_names(&patched.bytes), names_before);
-    assert_eq!(section_bytes(&patched.bytes, "xdp"), section_bytes(&original, "xdp"));
+    assert_eq!(
+        section_bytes(&patched.bytes, "xdp"),
+        section_bytes(&original, "xdp")
+    );
     assert_eq!(
         section_bytes(&patched.bytes, "maps"),
         section_bytes(&original, "maps")
@@ -288,7 +279,9 @@ fn synthetic_elf_patch_preserves_a_section_name_shared_with_a_symbol() {
         .windows(b"gedefense_xdp".len())
         .any(|window| window == b"gedefense_xdp"));
     let resolved = symbol_names(&patched.bytes);
-    assert!(resolved.iter().any(|name| name == &patched.plan["gedefense_xdp"]));
+    assert!(resolved
+        .iter()
+        .any(|name| name == &patched.plan["gedefense_xdp"]));
 }
 
 #[test]
@@ -484,6 +477,8 @@ fn chameleon_real_object_patcher_removes_public_identifiers() {
             ),
         }
     } else {
-        eprintln!("chameleon object smoke: euid={}", unsafe { libc::geteuid() });
+        eprintln!("chameleon object smoke: euid={}", unsafe {
+            libc::geteuid()
+        });
     }
 }

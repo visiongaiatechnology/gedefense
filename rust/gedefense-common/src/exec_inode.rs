@@ -45,9 +45,8 @@ pub const EXEC_INODE_ALLOW_RANSOM_FULL: u32 = 2;
 /// signal only; the entropy-burst signal stays live.
 pub const EXEC_INODE_ALLOW_RANSOM_POOL_META: u32 = 4;
 /// Every flag bit the contract defines; consumers reject values outside it.
-pub const EXEC_INODE_FLAGS_ALL: u32 = EXEC_INODE_ALLOW_CRED_READ
-    | EXEC_INODE_ALLOW_RANSOM_FULL
-    | EXEC_INODE_ALLOW_RANSOM_POOL_META;
+pub const EXEC_INODE_FLAGS_ALL: u32 =
+    EXEC_INODE_ALLOW_CRED_READ | EXEC_INODE_ALLOW_RANSOM_FULL | EXEC_INODE_ALLOW_RANSOM_POOL_META;
 
 /// `TRUSTED_EXEC_INODES` map capacity (identity -> flag bitmask).
 pub const EXEC_INODE_TRUST_MAP_ENTRIES: u32 = 2_048;
@@ -328,24 +327,28 @@ mod tests {
         ] {
             let mut event = sample();
             event.action = action;
-            assert_eq!(decode_exec_inode_event(&encode(&event)), Some(event), "{action}");
+            assert_eq!(
+                decode_exec_inode_event(&encode(&event)),
+                Some(event),
+                "{action}"
+            );
         }
         let mut fallback = sample();
         fallback.action = EXEC_INODE_ACTION_FALLBACK_COMM;
         fallback.exe_dev = 0;
         fallback.exe_ino = 0;
         fallback.trust_flags = 0;
-        assert_eq!(
-            decode_exec_inode_event(&encode(&fallback)),
-            Some(fallback)
-        );
+        assert_eq!(decode_exec_inode_event(&encode(&fallback)), Some(fallback));
     }
 
     #[test]
     fn rejects_records_the_producer_cannot_have_emitted() {
         let raw = encode(&sample());
         for length in [0usize, 1, 32, 63] {
-            assert!(decode_exec_inode_event(&raw[..length]).is_none(), "{length}");
+            assert!(
+                decode_exec_inode_event(&raw[..length]).is_none(),
+                "{length}"
+            );
         }
         let mut longer = [0u8; 128];
         longer[..EXEC_INODE_EVENT_WIRE_BYTES].copy_from_slice(&raw);

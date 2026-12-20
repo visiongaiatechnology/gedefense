@@ -316,6 +316,9 @@ func (s *APIServer) handleKineticDecisions(events []KineticEvent) {
 		}
 		entry, err := s.kineticResponse.ExecuteDecision(decision)
 		if err != nil {
+			if errors.Is(err, ErrAlreadyEnforced) {
+				continue
+			}
 			severity := "low"
 			kind := "kinetic.response_suppressed"
 			expectedSuppression := errors.Is(err, ErrAllowlistProtected) || errors.Is(err, ErrBroadSectorProtected) ||

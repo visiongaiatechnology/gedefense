@@ -209,7 +209,11 @@ func (s *APIServer) updateSettings(w http.ResponseWriter, r *http.Request) {
 		CustomRules            *[]CustomRule `json:"custom_rules"`
 	}
 	if err := decodeStrictJSON(w, r, 128<<10, &in); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid runtime settings request", err)
+		msg := "invalid runtime settings request"
+		if strings.Contains(err.Error(), "unknown field") {
+			msg = "invalid runtime settings request: unknown field (use PUT /api/v1/settings/{module} for module settings)"
+		}
+		apiError(w, http.StatusBadRequest, msg, err)
 		return
 	}
 	next := s.settings.Get()

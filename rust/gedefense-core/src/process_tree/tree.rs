@@ -223,8 +223,7 @@ fn verified_apt_method_exe(pid: i32) -> bool {
 }
 
 pub(crate) fn is_verified_trusted_entry(entry: &ProcEntry, trusted: &[&str]) -> bool {
-    verified_trusted_comm_exe(entry.pid, &entry.comm, trusted)
-        || verified_apt_method_exe(entry.pid)
+    verified_trusted_comm_exe(entry.pid, &entry.comm, trusted) || verified_apt_method_exe(entry.pid)
 }
 
 /// Pure mixed-PGID trust check (FIND-003): a single trusted process in a

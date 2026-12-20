@@ -255,8 +255,7 @@ pub fn decode_credential_guard_event(bytes: &[u8]) -> Option<CredentialGuardEven
     if !matches!(
         action,
         CRED_GUARD_ACTION_DENY | CRED_GUARD_ACTION_AUDIT | CRED_GUARD_ACTION_DENY_INODE
-    )
-        || ts_ns == 0
+    ) || ts_ns == 0
         || pid == 0
         || tgid == 0
         || dev == 0
@@ -335,7 +334,10 @@ mod tests {
     #[test]
     fn wire_layout_and_roundtrip_match_the_abi() {
         use core::mem::{align_of, offset_of, size_of};
-        assert_eq!(size_of::<CredentialGuardEvent>(), CRED_GUARD_EVENT_WIRE_BYTES);
+        assert_eq!(
+            size_of::<CredentialGuardEvent>(),
+            CRED_GUARD_EVENT_WIRE_BYTES
+        );
         assert_eq!(align_of::<CredentialGuardEvent>(), 8);
         assert_eq!(offset_of!(CredentialGuardEvent, ts_ns), 0);
         assert_eq!(offset_of!(CredentialGuardEvent, dev), 8);
@@ -356,7 +358,10 @@ mod tests {
     fn rejects_records_the_producer_cannot_have_emitted() {
         let raw = encode(&sample());
         for len in [0usize, 1, 32, 63] {
-            assert!(decode_credential_guard_event(&raw[..len]).is_none(), "{len}");
+            assert!(
+                decode_credential_guard_event(&raw[..len]).is_none(),
+                "{len}"
+            );
         }
         let mut bad = sample();
         bad.action = 4;
@@ -386,12 +391,21 @@ mod tests {
     #[test]
     fn identity_keys_roundtrip_and_reject_reserved_or_zero_bits() {
         let key = credential_identity_key(0x0801, 0xdead_beef_1234_5678);
-        assert_eq!(decode_credential_identity_key(&key), Some((0x0801, 0xdead_beef_1234_5678)));
+        assert_eq!(
+            decode_credential_identity_key(&key),
+            Some((0x0801, 0xdead_beef_1234_5678))
+        );
         let mut bad = key;
         bad[15] = 1;
         assert_eq!(decode_credential_identity_key(&bad), None);
-        assert_eq!(decode_credential_identity_key(&credential_identity_key(0, 5)), None);
-        assert_eq!(decode_credential_identity_key(&credential_identity_key(5, 0)), None);
+        assert_eq!(
+            decode_credential_identity_key(&credential_identity_key(0, 5)),
+            None
+        );
+        assert_eq!(
+            decode_credential_identity_key(&credential_identity_key(5, 0)),
+            None
+        );
         assert_eq!(decode_credential_identity_key(&[0u8; 15]), None);
         // Kernel sb->s_dev ((major << 20) | minor) -> glibc st_dev low 32 bits.
         assert_eq!(kernel_s_dev_to_stat_u32((8 << 20) | 1), 0x0801);
@@ -439,12 +453,18 @@ mod tests {
         }
         assert!(!credential_reader_allowed(&[0xff, 0xfe, 0]));
         assert_eq!(CRED_GUARD_STATE_MAGIC, b'C');
-        assert_eq!(CRED_GUARD_EVENT_RING_BYTES as usize / CRED_GUARD_EVENT_WIRE_BYTES, 4096);
+        assert_eq!(
+            CRED_GUARD_EVENT_RING_BYTES as usize / CRED_GUARD_EVENT_WIRE_BYTES,
+            4096
+        );
     }
 
     #[test]
     fn every_protected_path_is_absolute() {
-        for path in CRED_GUARD_PROTECTED_FILES.iter().chain(CRED_GUARD_PROTECTED_DIRS) {
+        for path in CRED_GUARD_PROTECTED_FILES
+            .iter()
+            .chain(CRED_GUARD_PROTECTED_DIRS)
+        {
             assert!(path.starts_with('/'), "{path}");
             assert!(!path.ends_with('/'), "{path}");
         }

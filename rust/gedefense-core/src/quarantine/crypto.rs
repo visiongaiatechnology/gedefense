@@ -225,7 +225,9 @@ fn encode_header(identity: &FileIdentity, nonce_prefix: [u8; 8]) -> [u8; HEADER_
     header
 }
 
-pub(super) fn decode_header(header: &[u8; HEADER_BYTES]) -> Result<(FileIdentity, [u8; 8]), BoxError> {
+pub(super) fn decode_header(
+    header: &[u8; HEADER_BYTES],
+) -> Result<(FileIdentity, [u8; 8]), BoxError> {
     if &header[0..8] != MAGIC {
         return Err("quarantine object magic is invalid".into());
     }

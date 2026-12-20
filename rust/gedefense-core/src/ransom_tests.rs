@@ -93,7 +93,8 @@ fn trusted_comm_list_respects_the_task_name_abi() {
         assert!(name.len() < 16, "trusted comm too long: {name}");
         assert!(
             name.bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'+')),
+                .all(|byte| byte.is_ascii_alphanumeric()
+                    || matches!(byte, b'-' | b'_' | b'.' | b'+')),
             "trusted comm alphabet: {name}"
         );
         assert!(seen.insert(*name), "duplicate trusted comm: {name}");
@@ -101,13 +102,24 @@ fn trusted_comm_list_respects_the_task_name_abi() {
     // FIND-002: only narrow non-scriptable package/initramfs/mail binaries may
     // sit in the full-trust fallback tier; general-purpose interpreters, shells,
     // archivers, and build toolchains must never be in TRUSTED_COMMS.
-    for required in ["dpkg-deb", "pacman", "dnf", "rpm", "zypper", "mkinitcpio", "dracut"] {
-        assert!(TRUSTED_COMMS.contains(&required), "missing exemption {required}");
+    for required in [
+        "dpkg-deb",
+        "pacman",
+        "dnf",
+        "rpm",
+        "zypper",
+        "mkinitcpio",
+        "dracut",
+    ] {
+        assert!(
+            TRUSTED_COMMS.contains(&required),
+            "missing exemption {required}"
+        );
     }
     for forbidden in [
-        "python3", "python", "node", "npm", "git", "tar", "gzip", "bzip2", "xz", "zstd",
-        "unzip", "zip", "rsync", "go", "cargo", "rustc", "gcc", "g++", "clang", "clang++",
-        "ld", "make", "cmake", "ninja", "makepkg", "sh", "bash", "dash", "install",
+        "python3", "python", "node", "npm", "git", "tar", "gzip", "bzip2", "xz", "zstd", "unzip",
+        "zip", "rsync", "go", "cargo", "rustc", "gcc", "g++", "clang", "clang++", "ld", "make",
+        "cmake", "ninja", "makepkg", "sh", "bash", "dash", "install",
     ] {
         assert!(
             !TRUSTED_COMMS.contains(&forbidden),
@@ -118,8 +130,16 @@ fn trusted_comm_list_respects_the_task_name_abi() {
     // they must be in the dedicated maintenance tier, never in the full-trust
     // tier (a full-trust entry would silence the entropy signal as well).
     for required in [
-        "apt", "apt-get", "apt-helper", "dpkg", "dpkg-trigger", "logrotate", "ldconfig",
-        "update-alternat", "mandb", "mkinitramfs",
+        "apt",
+        "apt-get",
+        "apt-helper",
+        "dpkg",
+        "dpkg-trigger",
+        "logrotate",
+        "ldconfig",
+        "update-alternat",
+        "mandb",
+        "mkinitramfs",
     ] {
         assert!(
             MAINTENANCE_RENAME_COMMS.contains(&required),
@@ -187,8 +207,8 @@ fn max_batch_bounds_are_pinned() {
 #[test]
 fn state_word_masks_epoch_bits_above_u32() {
     use gedefense_common::{
-        RANSOM_STATE_ABI, RANSOM_STATE_ABI_SHIFT, RANSOM_STATE_ARMED_SHIFT,
-        RANSOM_STATE_BYTE_MASK, RANSOM_STATE_MAGIC, RANSOM_STATE_MAGIC_SHIFT,
+        RANSOM_STATE_ABI, RANSOM_STATE_ABI_SHIFT, RANSOM_STATE_ARMED_SHIFT, RANSOM_STATE_BYTE_MASK,
+        RANSOM_STATE_MAGIC, RANSOM_STATE_MAGIC_SHIFT,
     };
     let word = encode_state_word(u64::MAX, true);
     assert_eq!(
@@ -200,5 +220,8 @@ fn state_word_masks_epoch_bits_above_u32() {
         RANSOM_STATE_ABI
     );
     assert_eq!((word >> RANSOM_STATE_ARMED_SHIFT) & 1, 1);
-    assert_eq!(encode_state_word(u64::MAX, false) >> RANSOM_STATE_ARMED_SHIFT & 1, 0);
+    assert_eq!(
+        encode_state_word(u64::MAX, false) >> RANSOM_STATE_ARMED_SHIFT & 1,
+        0
+    );
 }

@@ -1,8 +1,8 @@
 #[cfg(test)]
 mod tests {
+    use super::super::attach::*;
+    use super::super::drain::*;
     use super::super::*;
-use super::super::attach::*;
-use super::super::drain::*;
     use gedefense_common::{
         EXEC_INODE_ACTION_DENIED_UNTRUSTED, EXEC_INODE_ACTION_FALLBACK_COMM,
         EXEC_INODE_ACTION_OBSERVED_MISMATCH, EXEC_INODE_ALLOW_RANSOM_POOL_META,

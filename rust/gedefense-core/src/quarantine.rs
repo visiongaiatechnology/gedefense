@@ -179,7 +179,12 @@ impl QuarantineBroker {
                     .map(is_read_only_backing_errno)
                     .unwrap_or(false)
                 {
-                    return self.copy_quarantine(parent.as_raw_fd(), &basename, object_id, expected);
+                    return self.copy_quarantine(
+                        parent.as_raw_fd(),
+                        &basename,
+                        object_id,
+                        expected,
+                    );
                 }
                 Err(error.into())
             }
@@ -241,7 +246,12 @@ impl QuarantineBroker {
                 let _ = self.remove_object(object_id);
             }
             if matches!(stat_at(parent.as_raw_fd(), &staging_name), Ok(Some(_))) {
-                let _ = rename_noreplace(parent.as_raw_fd(), &staging_name, parent.as_raw_fd(), &basename);
+                let _ = rename_noreplace(
+                    parent.as_raw_fd(),
+                    &staging_name,
+                    parent.as_raw_fd(),
+                    &basename,
+                );
                 let _ = sync_fd(parent.as_raw_fd());
             }
         }
@@ -396,7 +406,11 @@ impl QuarantineBroker {
     /// the object has not been restored. A missing object means it was already
     /// restored or already pruned; prune refuses instead of guessing so a
     /// retried or replayed IPC call cannot silently report success twice.
-    pub fn prune_token(&self, object_id: &str, expected: &FileIdentity) -> Result<String, BoxError> {
+    pub fn prune_token(
+        &self,
+        object_id: &str,
+        expected: &FileIdentity,
+    ) -> Result<String, BoxError> {
         validate_object_id(object_id)?;
         let path = self.object_path(object_id)?;
         let metadata = match fs::symlink_metadata(&path) {
@@ -435,7 +449,10 @@ fn restored_mode(mode: u32) -> u32 {
     mode & RESTORE_MODE_MASK
 }
 
-fn file_identity_from_metadata(meta: &fs::Metadata, sha256: [u8; 32]) -> Result<FileIdentity, BoxError> {
+fn file_identity_from_metadata(
+    meta: &fs::Metadata,
+    sha256: [u8; 32],
+) -> Result<FileIdentity, BoxError> {
     Ok(FileIdentity {
         size: meta.len(),
         mode: meta.mode() & 0o7777,

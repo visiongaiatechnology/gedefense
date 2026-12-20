@@ -1,4 +1,4 @@
-﻿//! V6.3.0 AP-6 â€” StyX phase 2: `cgroup_skb/ingress` RX flow observation.
+//! V6.3.0 AP-6 â€” StyX phase 2: `cgroup_skb/ingress` RX flow observation.
 //!
 //! STATUS: DIAMANT VGT SUPREME (implementation; live attach is the real-kernel
 //! gate and is reported honestly as `attached=0` when unavailable).
@@ -109,7 +109,9 @@ impl StyxIngressCore {
                 };
             }
         };
-        let program: &mut CgroupSkb = match ebpf.program_mut(&crate::chameleon::program_name(STYX_INGRESS_PROGRAM)) {
+        let program: &mut CgroupSkb = match ebpf
+            .program_mut(&crate::chameleon::program_name(STYX_INGRESS_PROGRAM))
+        {
             Some(program) => match program.try_into() {
                 Ok(program) => program,
                 Err(error) => {
@@ -250,7 +252,11 @@ mod tests {
             maximal,
             "attached=1:rx_events=18446744073709551615:read_failures=18446744073709551615"
         );
-        assert!(maximal.len() <= 96, "status wire grew to {} bytes", maximal.len());
+        assert!(
+            maximal.len() <= 96,
+            "status wire grew to {} bytes",
+            maximal.len()
+        );
     }
 
     /// The fields are fixed, ordered and machine-parseable: no whitespace, no
@@ -313,37 +319,39 @@ mod tests {
             }
         };
         // Enable the shared StyX flow switch exactly like the core's monitor mode.
-        let mut global: Array<MapData, u64> = match ebpf.take_map(&crate::chameleon::map_name("STYX_GLOBAL")) {
-            Some(map) => match Array::try_from(map) {
-                Ok(global) => global,
-                Err(error) => {
-                    eprintln!("SKIP: STYX_GLOBAL has an unexpected map type ({error})");
+        let mut global: Array<MapData, u64> =
+            match ebpf.take_map(&crate::chameleon::map_name("STYX_GLOBAL")) {
+                Some(map) => match Array::try_from(map) {
+                    Ok(global) => global,
+                    Err(error) => {
+                        eprintln!("SKIP: STYX_GLOBAL has an unexpected map type ({error})");
+                        return;
+                    }
+                },
+                None => {
+                    eprintln!("SKIP: STYX_GLOBAL missing from the object");
                     return;
                 }
-            },
-            None => {
-                eprintln!("SKIP: STYX_GLOBAL missing from the object");
-                return;
-            }
-        };
+            };
         let word = crate::styx_flow::encode_styx_global(1, STYX_MODE_MONITOR, 0);
         if let Err(error) = global.set(0, word, 0) {
             eprintln!("SKIP: cannot enable STYX_GLOBAL ({error})");
             return;
         }
-        let mut flow_events: RingBuf<MapData> = match ebpf.take_map(&crate::chameleon::map_name("FLOW_EVENTS")) {
-            Some(map) => match RingBuf::try_from(map) {
-                Ok(ring) => ring,
-                Err(error) => {
-                    eprintln!("SKIP: FLOW_EVENTS has an unexpected map type ({error})");
+        let mut flow_events: RingBuf<MapData> =
+            match ebpf.take_map(&crate::chameleon::map_name("FLOW_EVENTS")) {
+                Some(map) => match RingBuf::try_from(map) {
+                    Ok(ring) => ring,
+                    Err(error) => {
+                        eprintln!("SKIP: FLOW_EVENTS has an unexpected map type ({error})");
+                        return;
+                    }
+                },
+                None => {
+                    eprintln!("SKIP: FLOW_EVENTS missing from the object");
                     return;
                 }
-            },
-            None => {
-                eprintln!("SKIP: FLOW_EVENTS missing from the object");
-                return;
-            }
-        };
+            };
         let emitted: Option<PerCpuArray<MapData, u64>> = ebpf
             .take_map(&crate::chameleon::map_name("INGRESS_FLOW_EVENTS_EMITTED"))
             .and_then(|map| PerCpuArray::try_from(map).ok());
@@ -357,7 +365,9 @@ mod tests {
                 return;
             }
         };
-        let program: &mut CgroupSkb = match ebpf.program_mut(&crate::chameleon::program_name("gedefense_ingress_flow")) {
+        let program: &mut CgroupSkb = match ebpf
+            .program_mut(&crate::chameleon::program_name("gedefense_ingress_flow"))
+        {
             Some(program) => match program.try_into() {
                 Ok(program) => program,
                 Err(error) => {
@@ -396,13 +406,19 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().expect("accept tcp");
             let mut buffer = vec![0u8; expected];
-            stream.read_exact(&mut buffer).expect("server read tcp payload");
+            stream
+                .read_exact(&mut buffer)
+                .expect("server read tcp payload");
             stream.write_all(&buffer).expect("server write tcp payload");
         });
         let mut client = TcpStream::connect(tcp_address).expect("connect tcp client");
-        client.write_all(&payload).expect("client write tcp payload");
+        client
+            .write_all(&payload)
+            .expect("client write tcp payload");
         let mut response = vec![0u8; expected];
-        client.read_exact(&mut response).expect("client read tcp payload");
+        client
+            .read_exact(&mut response)
+            .expect("client read tcp payload");
         server.join().expect("tcp server thread");
         eprintln!("TCP: 192 KiB loopback round trip completed while the observer was attached");
 
@@ -508,4 +524,3 @@ mod tests {
         eprintln!("PASS: real-kernel cgroup_skb/ingress RX observation verified");
     }
 }
-

@@ -54,6 +54,7 @@ var operatorMessages = map[string]struct{}{
 	"invalid rollback request":                                 {},
 	"invalid rule payload":                                     {},
 	"invalid runtime settings request":                         {},
+	"invalid runtime settings request: unknown field (use PUT /api/v1/settings/{module} for module settings)": {},
 	"invalid source limit":                                     {},
 	"invalid target":                                           {},
 	"Titan engine unavailable":                                 {},

@@ -20,7 +20,9 @@ pub(crate) struct UsbPaths {
 
 impl UsbPaths {
     pub(crate) fn new(sys_root: impl Into<PathBuf>) -> Self {
-        Self { sys_root: sys_root.into() }
+        Self {
+            sys_root: sys_root.into(),
+        }
     }
     pub(crate) fn system() -> Self {
         Self::new("/sys")
@@ -74,12 +76,24 @@ pub(crate) struct PolicyReport {
 
 impl PolicyReport {
     fn new(reason: &'static str) -> Self {
-        Self { outcome: UNSUPPORTED, scanned: 0, blocked: 0, allowed: 0, unsupported: 0, failed: 0, reason }
+        Self {
+            outcome: UNSUPPORTED,
+            scanned: 0,
+            blocked: 0,
+            allowed: 0,
+            unsupported: 0,
+            failed: 0,
+            reason,
+        }
     }
 
     fn settle(mut self, enforcement: bool) -> Self {
         self.outcome = if self.failed > 0 {
-            if self.blocked > 0 || enforcement { PARTIAL } else { FAILED }
+            if self.blocked > 0 || enforcement {
+                PARTIAL
+            } else {
+                FAILED
+            }
         } else if self.unsupported >= self.scanned && !enforcement {
             UNSUPPORTED
         } else {
@@ -148,8 +162,16 @@ fn locked(scope: Scope) -> bool {
 /// Thunderbolt devices (DMA). Release re-authorizes what the policy manages.
 pub(crate) fn run(paths: &UsbPaths, scope: Scope) -> PolicyReport {
     let usb = scope == Scope::UsbLock || scope == Scope::UsbRelease;
-    let root = if usb { paths.usb_devices() } else { paths.tb_devices() };
-    let present = if usb { paths.usb_root().is_dir() && root.is_dir() } else { root.is_dir() };
+    let root = if usb {
+        paths.usb_devices()
+    } else {
+        paths.tb_devices()
+    };
+    let present = if usb {
+        paths.usb_root().is_dir() && root.is_dir()
+    } else {
+        root.is_dir()
+    };
     if !present {
         return PolicyReport::new("not-present");
     }
@@ -199,7 +221,11 @@ pub(crate) fn run(paths: &UsbPaths, scope: Scope) -> PolicyReport {
         let desired = if locked(scope) { "0" } else { "1" };
         account(&mut report, set_attr(&authorized, desired), locked(scope));
         if usb {
-            account(&mut report, set_attr(&dir.join("authorized_default"), desired), false);
+            account(
+                &mut report,
+                set_attr(&dir.join("authorized_default"), desired),
+                false,
+            );
         }
     }
     if usb && locked(scope) {
@@ -208,7 +234,11 @@ pub(crate) fn run(paths: &UsbPaths, scope: Scope) -> PolicyReport {
                 let name = entry.file_name();
                 let Some(name) = name.to_str() else { continue };
                 if name.starts_with("usb") && valid_name(name) {
-                    account(&mut report, set_attr(&entry.path().join("authorized_default"), "0"), false);
+                    account(
+                        &mut report,
+                        set_attr(&entry.path().join("authorized_default"), "0"),
+                        false,
+                    );
                 }
             }
         }
@@ -227,7 +257,11 @@ pub(crate) fn apply_tb(paths: &UsbPaths) -> PolicyReport {
 impl crate::lockdown::LockdownCore {
     /// §6.2 USB/TB phase: applies the fixed sysfs policy, counts blocked devices.
     pub(crate) fn usb_phase(&mut self, thunderbolt: bool) -> (u8, &'static str) {
-        let report = if thunderbolt { apply_tb(&self.config.usb) } else { apply_usb(&self.config.usb) };
+        let report = if thunderbolt {
+            apply_tb(&self.config.usb)
+        } else {
+            apply_usb(&self.config.usb)
+        };
         if thunderbolt {
             self.shared.add_tb_blocks(report.blocked);
         } else {

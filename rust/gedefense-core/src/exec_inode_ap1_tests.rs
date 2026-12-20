@@ -1,9 +1,7 @@
 #![cfg(test)]
 
 use super::policy::symlink_skip_error;
-use super::{
-    ExecInodeCore, POOL_SERVICE_PATHS, SYSTEM_RANSOM_PATHS, SYSTEM_SERVICE_RENAME_PATHS,
-};
+use super::{ExecInodeCore, POOL_SERVICE_PATHS, SYSTEM_RANSOM_PATHS, SYSTEM_SERVICE_RENAME_PATHS};
 use gedefense_common::{EXEC_INODE_ALLOW_RANSOM_FULL, EXEC_INODE_ALLOW_RANSOM_POOL_META};
 
 #[test]

@@ -236,9 +236,7 @@ mod tests {
         event.dst = [
             0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53,
         ];
-        event.src = [
-            0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
-        ];
+        event.src = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10];
         event
     }
 
@@ -354,7 +352,10 @@ mod tests {
         let mut longer = [0u8; 208];
         longer[..STYX_FLOW_EVENT_WIRE_BYTES].copy_from_slice(&raw);
         for len in [105usize, 106, 208] {
-            assert!(decode_styx_flow_event(&longer[..len]).is_none(), "len {len}");
+            assert!(
+                decode_styx_flow_event(&longer[..len]).is_none(),
+                "len {len}"
+            );
         }
     }
 
@@ -481,9 +482,7 @@ mod tests {
         assert_eq!(decode(&encode(&event)), Some(event));
         event.comm = [0u8; 16];
         assert_eq!(decode(&encode(&event)), Some(event));
-        event.comm = [
-            0xff, 0xfe, b'x', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        ];
+        event.comm = [0xff, 0xfe, b'x', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         assert_eq!(decode(&encode(&event)), Some(event));
         event.comm = [b'x'; 16];
         assert_eq!(decode(&encode(&event)), None);

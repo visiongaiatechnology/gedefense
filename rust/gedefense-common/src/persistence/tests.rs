@@ -38,7 +38,10 @@ fn wire_layout_matches_the_64_byte_contract() {
     assert_eq!(offset_of!(PersistenceEvent, detail), 56);
     // Every byte is covered by a named field: a stored record cannot leak
     // uninitialised stack bytes into the ring.
-    assert_eq!(offset_of!(PersistenceEvent, detail) + 8, PERSIST_EVENT_WIRE_BYTES);
+    assert_eq!(
+        offset_of!(PersistenceEvent, detail) + 8,
+        PERSIST_EVENT_WIRE_BYTES
+    );
 }
 
 #[test]
@@ -50,7 +53,10 @@ fn every_kind_roundtrips_with_its_documented_class() {
         (PERSIST_KIND_PERIPHERAL_OPEN, PERSIST_CLASS_DEVICE_CAMERA),
         (PERSIST_KIND_PERIPHERAL_OPEN, PERSIST_CLASS_DEVICE_MIC),
         (PERSIST_KIND_PERIPHERAL_OPEN, PERSIST_CLASS_DEVICE_EVDEV),
-        (PERSIST_KIND_PERIPHERAL_OPEN, PERSIST_CLASS_DEVICE_CAPTURE_SOCKET),
+        (
+            PERSIST_KIND_PERIPHERAL_OPEN,
+            PERSIST_CLASS_DEVICE_CAPTURE_SOCKET,
+        ),
         (PERSIST_KIND_SECRET_OPEN, PERSIST_CLASS_SECRET_SSH),
         (PERSIST_KIND_SECRET_OPEN, PERSIST_CLASS_SECRET_KEYRING),
         (PERSIST_KIND_MEMORY_SCRAPE, PERSIST_CLASS_UNSPECIFIED),
@@ -92,7 +98,10 @@ fn rejects_records_the_producer_cannot_have_emitted() {
     let base = sample(PERSIST_KIND_INTEGRITY_WRITE, PERSIST_CLASS_LD_PRELOAD);
     let raw = encode_persistence_event(&base);
     for length in [0usize, 1, 32, 63] {
-        assert!(decode_persistence_event(&raw[..length]).is_none(), "{length}");
+        assert!(
+            decode_persistence_event(&raw[..length]).is_none(),
+            "{length}"
+        );
     }
     assert!(decode_persistence_event(&[0u8; 65][..65]).is_none());
 
@@ -114,13 +123,31 @@ fn rejects_records_the_producer_cannot_have_emitted() {
         (|event| event.comm = [b'x'; 16], "unpadded comm"),
         (|event| event.comm[14] = 0x01, "control comm"),
         (|event| event.detail = [1; 8], "unpadded detail"),
-        (|event| event.class = PERSIST_CLASS_DEVICE_CAMERA, "kind/class mismatch"),
-        (|event| event.kind = PERSIST_KIND_SECRET_OPEN, "secret with integrity class"),
-        (|event| event.kind = PERSIST_KIND_LIBRARY_MMAP, "mmap with integrity class"),
-        (|event| event.kind = PERSIST_KIND_MEMORY_SCRAPE, "scrape with path class"),
-        (|event| event.kind = PERSIST_KIND_PTRACE_ACCESS, "ptrace with path class"),
+        (
+            |event| event.class = PERSIST_CLASS_DEVICE_CAMERA,
+            "kind/class mismatch",
+        ),
+        (
+            |event| event.kind = PERSIST_KIND_SECRET_OPEN,
+            "secret with integrity class",
+        ),
+        (
+            |event| event.kind = PERSIST_KIND_LIBRARY_MMAP,
+            "mmap with integrity class",
+        ),
+        (
+            |event| event.kind = PERSIST_KIND_MEMORY_SCRAPE,
+            "scrape with path class",
+        ),
+        (
+            |event| event.kind = PERSIST_KIND_PTRACE_ACCESS,
+            "ptrace with path class",
+        ),
         (|event| event.kind = PERSIST_KIND_DRIFT, "drift reason 0"),
-        (|event| event.kind = PERSIST_KIND_BASELINE, "baseline with path class"),
+        (
+            |event| event.kind = PERSIST_KIND_BASELINE,
+            "baseline with path class",
+        ),
     ];
     for (mutate, label) in mutations {
         let mut event = base;
@@ -138,9 +165,15 @@ fn rejects_records_the_producer_cannot_have_emitted() {
         PERSIST_KIND_BASELINE,
     ] {
         let mut event = sample(kind, PERSIST_CLASS_UNSPECIFIED);
-        assert!(decode_persistence_event(&encode_persistence_event(&event)).is_none(), "{kind} with identity");
+        assert!(
+            decode_persistence_event(&encode_persistence_event(&event)).is_none(),
+            "{kind} with identity"
+        );
         event.dev = 0;
-        assert!(decode_persistence_event(&encode_persistence_event(&event)).is_none(), "{kind} half identity");
+        assert!(
+            decode_persistence_event(&encode_persistence_event(&event)).is_none(),
+            "{kind} half identity"
+        );
     }
     // A half-null identity is never representable.
     let mut half = base;
@@ -198,8 +231,7 @@ fn path_map_values_are_closed_and_roundtrip_the_documented_layout() {
     assert_eq!(persistence_path_class(value), PERSIST_CLASS_SECRET_SSH);
     assert_eq!(persistence_path_owner_uid(value), 1000);
     assert!(!persistence_path_is_directory(value));
-    let directory =
-        persistence_path_value(PERSIST_CLASS_PAM, 0, true).expect("directory value");
+    let directory = persistence_path_value(PERSIST_CLASS_PAM, 0, true).expect("directory value");
     assert_eq!(persistence_path_class(directory), PERSIST_CLASS_PAM);
     assert_eq!(persistence_path_owner_uid(directory), 0);
     assert!(persistence_path_is_directory(directory));
@@ -232,8 +264,14 @@ fn identity_keys_roundtrip_and_reject_reserved_or_zero_fields() {
     let mut bad = key;
     bad[12] = 1;
     assert_eq!(decode_persistence_identity_key(&bad), None);
-    assert_eq!(decode_persistence_identity_key(&persistence_identity_key(0, 5)), None);
-    assert_eq!(decode_persistence_identity_key(&persistence_identity_key(5, 0)), None);
+    assert_eq!(
+        decode_persistence_identity_key(&persistence_identity_key(0, 5)),
+        None
+    );
+    assert_eq!(
+        decode_persistence_identity_key(&persistence_identity_key(5, 0)),
+        None
+    );
     assert_eq!(decode_persistence_identity_key(&[0u8; 15]), None);
     assert_eq!(decode_persistence_identity_key(&[0u8; 17]), None);
 }
@@ -271,7 +309,10 @@ fn constants_match_the_enumerated_ap5_contract() {
     assert_eq!(PERSIST_ACTION_AUDIT, 1);
     assert_eq!(PERSIST_ACTION_DENY, 2);
     assert_eq!(PERSIST_ACTION_OBSERVE, 3);
-    assert_eq!(PERSIST_EVENT_RING_BYTES as usize / PERSIST_EVENT_WIRE_BYTES, 2048);
+    assert_eq!(
+        PERSIST_EVENT_RING_BYTES as usize / PERSIST_EVENT_WIRE_BYTES,
+        2048
+    );
     assert_eq!(PERSIST_PATH_MAP_ENTRIES, 4096);
     assert_eq!(PERSIST_EXEC_MAP_ENTRIES, 256);
     assert_eq!(PERSIST_OFFSETS_TABLE_LEN, 48);

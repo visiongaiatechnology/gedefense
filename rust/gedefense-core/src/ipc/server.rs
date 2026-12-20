@@ -19,6 +19,7 @@
 
 use super::{dispatch_lockdown, dispatch_net, dispatch_quarantine, dispatch_titan, dispatch_xdr};
 use crate::*;
+use std::os::fd::AsRawFd;
 
 // The VGT4 MAC layer lives in the size-bounded `ipc::mac` module. The server
 // re-exports the parts its request/response path uses; the IPC test module
@@ -75,6 +76,39 @@ pub(crate) fn secure_runtime_socket(path: &Path, group: u32, mode: u32) -> Resul
         return Err("runtime socket must not be accessible to other".into());
     }
     Ok(())
+}
+
+/// Acquires a non-blocking exclusive `flock(2)` on `<socket_path>.lock` before
+/// unlinking or rebinding a privileged runtime socket (BUG-04 / v6.4.5).
+///
+/// Prevents a second or accidental CLI invocation (e.g. operator probe) from
+/// unlinking the live `core.sock` inode of a running `gedefense-core` daemon,
+/// which would otherwise sever the control plane (`connection refused`) and
+/// block maintenance `XDR_GROUP_CONT` releases (CHAIN-001).
+pub(crate) fn acquire_socket_lock(socket_path: &Path) -> Result<File, BoxError> {
+    let mut lock_os = socket_path.as_os_str().to_os_string();
+    lock_os.push(".lock");
+    let lock_path = std::path::PathBuf::from(lock_os);
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW)
+        .open(&lock_path)?;
+    // SAFETY: `file` is a valid open file descriptor owned by this function.
+    let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if rc != 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(libc::EWOULDBLOCK) || err.raw_os_error() == Some(libc::EAGAIN) {
+            return Err("another gedefense-core instance already holds the IPC socket lock".into());
+        }
+        return Err(err.into());
+    }
+    Ok(file)
 }
 
 // Every privileged runtime socket is bound through this one path, so no caller

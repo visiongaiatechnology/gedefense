@@ -60,10 +60,9 @@ use aya::{
     Ebpf,
 };
 use gedefense_common::{
-    decode_dns_capture_event, dns_capture_state_word, DnsCaptureEvent,
-    DNS_CAPTURE_COUNTER_EMITTED, DNS_CAPTURE_COUNTER_READ_FAILURES,
-    DNS_CAPTURE_COUNTER_RING_DROPS, DNS_CAPTURE_MAX_DRAIN_PAYLOAD_BYTES,
-    DNS_CAPTURE_MAX_EVENTS_PER_DRAIN,
+    decode_dns_capture_event, dns_capture_state_word, DnsCaptureEvent, DNS_CAPTURE_COUNTER_EMITTED,
+    DNS_CAPTURE_COUNTER_READ_FAILURES, DNS_CAPTURE_COUNTER_RING_DROPS,
+    DNS_CAPTURE_MAX_DRAIN_PAYLOAD_BYTES, DNS_CAPTURE_MAX_EVENTS_PER_DRAIN,
 };
 use std::{error::Error, fs, io::Read as _};
 

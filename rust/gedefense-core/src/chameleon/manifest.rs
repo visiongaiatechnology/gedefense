@@ -161,7 +161,9 @@ pub(super) fn parse_manifest(bytes: &[u8]) -> Result<ChameleonManifest, BoxError
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
-            return Err(format!("chameleon manifest line {line_number}: expected key=value").into());
+            return Err(
+                format!("chameleon manifest line {line_number}: expected key=value").into(),
+            );
         };
         if value.contains('=') {
             return Err(

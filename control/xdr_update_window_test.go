@@ -558,3 +558,92 @@ func TestSignedUpdateWindowAllowsABSymlinkSwapAndOverlapPin(t *testing.T) {
 		t.Fatal("tampering after A/B swap was not detected")
 	}
 }
+
+func TestBeginSignedUpdateWindowABAcceptsNewerGoToolchain(t *testing.T) {
+	tmpRoot := t.TempDir()
+	slotOld := filepath.Join(tmpRoot, "releases", "6.4.0")
+	stagedDir := filepath.Join(tmpRoot, "updates-control", "releases", "6.4.1")
+	if err := os.MkdirAll(filepath.Join(tmpRoot, "updates-control", "releases"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{slotOld, stagedDir} {
+		for _, sub := range []string{"bin", "libexec", "lib/gedefense"} {
+			if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	relArtifacts := []string{
+		"bin/gedefense-control",
+		"bin/gedefense-access",
+		"libexec/gedefense-core",
+		"libexec/gedefense-cell-helper",
+		"lib/gedefense/gedefense-ebpf",
+	}
+	for _, rel := range relArtifacts {
+		if err := os.WriteFile(filepath.Join(slotOld, filepath.FromSlash(rel)), []byte("old-"+rel), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	currentLink := filepath.Join(tmpRoot, "current")
+	if err := os.Symlink(filepath.Join("releases", "6.4.0"), currentLink); err != nil {
+		t.Fatal(err)
+	}
+	manifestArtifacts := make(map[string]ReleaseArtifact, len(relArtifacts))
+	for _, rel := range relArtifacts {
+		content := []byte("new-" + rel)
+		dst := filepath.Join(stagedDir, filepath.FromSlash(rel))
+		if err := os.WriteFile(dst, content, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(content)
+		manifestArtifacts[rel] = ReleaseArtifact{SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldActive, oldOverlap := updater.PinnedReleasePublicKeyHex, updater.PinnedReleaseOverlapPublicKeyHex
+	updater.PinnedReleasePublicKeyHex = hex.EncodeToString(pub)
+	updater.PinnedReleaseOverlapPublicKeyHex = ""
+	t.Cleanup(func() {
+		updater.PinnedReleasePublicKeyHex = oldActive
+		updater.PinnedReleaseOverlapPublicKeyHex = oldOverlap
+	})
+
+	toolchains := expectedReleaseToolchains()
+	toolchains["go"] = "go1.27.9"
+	envelope := ReleaseManifestEnvelope{
+		Schema:     releaseManifestSchemaV1,
+		Product:    "VGT GeDefense",
+		Version:    "6.4.1",
+		Channel:    "stable",
+		CreatedAt:  time.Unix(1784246400, 0).UTC(),
+		Toolchains: toolchains,
+		Artifacts:  manifestArtifacts,
+	}
+	canonical, err := canonicalReleaseManifest(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := ed25519.Sign(priv, append([]byte(releaseManifestDomain), canonical...))
+	signed := SignedReleaseManifest{
+		Envelope:  envelope,
+		Signer:    fmt.Sprintf("ed25519:%x", pub[:8]),
+		Signature: base64.RawURLEncoding.EncodeToString(sig),
+	}
+	raw, err := json.Marshal(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(stagedDir, "release-manifest.signed.json")
+	if err := os.WriteFile(manifestPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VGT_RELEASE_ROOT", currentLink)
+	engine, _ := newUpdateWindowEngine(t)
+	engine.captureProtected(productArtifactPaths())
+	if err := engine.BeginSignedUpdateWindow(manifestPath, "", stagedDir, "ab newer go", 10*time.Minute); err != nil {
+		t.Fatalf("BeginSignedUpdateWindow rejected newer Go patch toolchain: %v", err)
+	}
+}

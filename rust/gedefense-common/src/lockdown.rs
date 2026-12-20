@@ -91,7 +91,11 @@ pub const fn decode_lockdown_word(word: u64) -> Option<LockdownWord> {
         return None;
     }
     let flags = ((word >> LOCKDOWN_STATE_FLAGS_SHIFT) & LOCKDOWN_STATE_BYTE_MASK) as u8;
-    Some(LockdownWord { epoch: (word & 0xffff_ffff) as u32, mode, flags })
+    Some(LockdownWord {
+        epoch: (word & 0xffff_ffff) as u32,
+        mode,
+        flags,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -323,7 +327,18 @@ pub fn decode_lockdown_event(bytes: &[u8]) -> Option<LockdownEvent> {
         return None;
     }
 
-    Some(LockdownEvent { seq, ts_ms, epoch, source, reason, phase, outcome, cgroup_id, detail_u64, reserved })
+    Some(LockdownEvent {
+        seq,
+        ts_ms,
+        epoch,
+        source,
+        reason,
+        phase,
+        outcome,
+        cgroup_id,
+        detail_u64,
+        reserved,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -342,9 +357,15 @@ const _: () = {
     assert!(core::mem::offset_of!(LockdownEvent, cgroup_id) == 24);
     assert!(core::mem::offset_of!(LockdownEvent, detail_u64) == 32);
     assert!(core::mem::offset_of!(LockdownEvent, reserved) == 40);
-    assert!(LOCKDOWN_FLAGS_KNOWN == LOCKDOWN_FLAG_DROP_ALL | LOCKDOWN_FLAG_ALLOW_LOOPBACK
-        | LOCKDOWN_FLAG_WITNESS_ALLOW | LOCKDOWN_FLAG_HARDENING_APPLIED
-        | LOCKDOWN_FLAG_USB_LOCKED | LOCKDOWN_FLAG_TB_LOCKED);
+    assert!(
+        LOCKDOWN_FLAGS_KNOWN
+            == LOCKDOWN_FLAG_DROP_ALL
+                | LOCKDOWN_FLAG_ALLOW_LOOPBACK
+                | LOCKDOWN_FLAG_WITNESS_ALLOW
+                | LOCKDOWN_FLAG_HARDENING_APPLIED
+                | LOCKDOWN_FLAG_USB_LOCKED
+                | LOCKDOWN_FLAG_TB_LOCKED
+    );
 };
 
 const _: () = {
@@ -383,16 +404,28 @@ mod tests {
         assert_eq!(LockdownOutcome::Applied.as_u8(), 1);
         assert_eq!(LockdownOutcome::Partial.as_u8(), 5);
         for value in 1..=LOCKDOWN_REASON_MAX {
-            assert_eq!(LockdownReason::from_u8(value).map(|v| v.as_u8()), Some(value));
+            assert_eq!(
+                LockdownReason::from_u8(value).map(|v| v.as_u8()),
+                Some(value)
+            );
         }
         for value in 1..=LOCKDOWN_SOURCE_MAX {
-            assert_eq!(LockdownSource::from_u8(value).map(|v| v.as_u8()), Some(value));
+            assert_eq!(
+                LockdownSource::from_u8(value).map(|v| v.as_u8()),
+                Some(value)
+            );
         }
         for value in 0..=LOCKDOWN_PHASE_MAX {
-            assert_eq!(LockdownPhase::from_u8(value).map(|v| v.as_u8()), Some(value));
+            assert_eq!(
+                LockdownPhase::from_u8(value).map(|v| v.as_u8()),
+                Some(value)
+            );
         }
         for value in 1..=LOCKDOWN_OUTCOME_MAX {
-            assert_eq!(LockdownOutcome::from_u8(value).map(|v| v.as_u8()), Some(value));
+            assert_eq!(
+                LockdownOutcome::from_u8(value).map(|v| v.as_u8()),
+                Some(value)
+            );
         }
     }
 
@@ -403,20 +436,36 @@ mod tests {
         let word = encode_lockdown_word(0x1234_5678, LOCKDOWN_MODE_ARMED, flags);
         // §3 byte evidence: magic 56..63 = 0x4C, ABI 48..55 = 1, mode, flags.
         assert_eq!((word >> LOCKDOWN_STATE_MAGIC_SHIFT) as u8, 0x4C);
-        assert_eq!(((word >> LOCKDOWN_STATE_ABI_SHIFT) & 0xff) as u8, LOCKDOWN_STATE_ABI);
-        assert_eq!(((word >> LOCKDOWN_STATE_MODE_SHIFT) & 0xff) as u8, LOCKDOWN_MODE_ARMED);
+        assert_eq!(
+            ((word >> LOCKDOWN_STATE_ABI_SHIFT) & 0xff) as u8,
+            LOCKDOWN_STATE_ABI
+        );
+        assert_eq!(
+            ((word >> LOCKDOWN_STATE_MODE_SHIFT) & 0xff) as u8,
+            LOCKDOWN_MODE_ARMED
+        );
         assert_eq!(((word >> LOCKDOWN_STATE_FLAGS_SHIFT) & 0xff) as u8, flags);
         let decoded = decode_lockdown_word(word).expect("valid word");
-        assert_eq!(decoded, LockdownWord { epoch: 0x1234_5678, mode: LOCKDOWN_MODE_ARMED, flags });
+        assert_eq!(
+            decoded,
+            LockdownWord {
+                epoch: 0x1234_5678,
+                mode: LOCKDOWN_MODE_ARMED,
+                flags
+            }
+        );
         assert!(decoded.drops_network());
         assert!(decoded.allows_loopback());
 
         // OFF and armed-without-DROP_ALL are valid words, but inert.
         let off = decode_lockdown_word(encode_lockdown_word(9, LOCKDOWN_MODE_OFF, 0)).unwrap();
         assert!(!off.drops_network() && !off.allows_loopback());
-        let armed =
-            decode_lockdown_word(encode_lockdown_word(9, LOCKDOWN_MODE_ARMED, LOCKDOWN_FLAG_USB_LOCKED))
-                .unwrap();
+        let armed = decode_lockdown_word(encode_lockdown_word(
+            9,
+            LOCKDOWN_MODE_ARMED,
+            LOCKDOWN_FLAG_USB_LOCKED,
+        ))
+        .unwrap();
         assert!(!armed.drops_network());
     }
 
@@ -429,7 +478,10 @@ mod tests {
         for magic in [0x00u8, 0x4B, 0x4D, 0xFF] {
             let corrupt = (word & !(0xffu64 << LOCKDOWN_STATE_MAGIC_SHIFT))
                 | (u64::from(magic) << LOCKDOWN_STATE_MAGIC_SHIFT);
-            assert!(decode_lockdown_word(corrupt).is_none(), "magic {magic:#04x}");
+            assert!(
+                decode_lockdown_word(corrupt).is_none(),
+                "magic {magic:#04x}"
+            );
         }
         for abi in [0u8, 2, 0xFF] {
             let corrupt = (word & !(0xffu64 << LOCKDOWN_STATE_ABI_SHIFT))
@@ -456,7 +508,10 @@ mod tests {
 
     #[test]
     fn event_size_offsets_and_roundtrip_match_the_wire() {
-        assert_eq!(core::mem::size_of::<LockdownEvent>(), LOCKDOWN_EVENT_WIRE_BYTES);
+        assert_eq!(
+            core::mem::size_of::<LockdownEvent>(),
+            LOCKDOWN_EVENT_WIRE_BYTES
+        );
         assert_eq!(core::mem::offset_of!(LockdownEvent, epoch), 16);
         assert_eq!(core::mem::offset_of!(LockdownEvent, cgroup_id), 24);
         assert_eq!(core::mem::offset_of!(LockdownEvent, detail_u64), 32);
@@ -481,7 +536,10 @@ mod tests {
         for zeroed in [0usize, 8] {
             let mut corrupt = bytes;
             corrupt[zeroed..zeroed + 8].copy_from_slice(&0u64.to_ne_bytes());
-            assert!(decode_lockdown_event(&corrupt).is_none(), "zeroed at {zeroed}");
+            assert!(
+                decode_lockdown_event(&corrupt).is_none(),
+                "zeroed at {zeroed}"
+            );
         }
         for (offset, invalid) in [
             (20usize, [0u8, 5, 0xFF].as_slice()), // source
@@ -492,7 +550,10 @@ mod tests {
             for value in invalid {
                 let mut corrupt = bytes;
                 corrupt[offset] = *value;
-                assert!(decode_lockdown_event(&corrupt).is_none(), "offset {offset} value {value}");
+                assert!(
+                    decode_lockdown_event(&corrupt).is_none(),
+                    "offset {offset} value {value}"
+                );
             }
         }
     }

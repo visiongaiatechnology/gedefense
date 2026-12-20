@@ -58,7 +58,9 @@ pub(crate) enum Candidate {
 /// True when `path` is exactly or below one of `roots` on a component boundary
 /// (`/tmp2` is not below `/tmp`). Roots are validated absolute paths.
 pub(crate) fn path_is_below_any(path: &Path, roots: &[PathBuf]) -> bool {
-    roots.iter().any(|root| path == root || path.starts_with(root))
+    roots
+        .iter()
+        .any(|root| path == root || path.starts_with(root))
 }
 
 /// Trusted system/state prefix check; see [`TRUSTED_PREFIXES`].

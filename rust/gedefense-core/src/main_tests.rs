@@ -13,9 +13,7 @@
 use super::*;
 // 6.1.0 policy-bit expectations are test-only: the production path only
 // needs the aggregate mask, so these stay out of the shipped import set.
-use gedefense_common::{
-    CELL_LSM_DENY_AF_PACKET, CELL_LSM_DENY_NON_UNIX_SOCKET, CELL_LSM_DENY_RDS,
-};
+use gedefense_common::{CELL_LSM_DENY_AF_PACKET, CELL_LSM_DENY_NON_UNIX_SOCKET, CELL_LSM_DENY_RDS};
 
 use crate::ebpf_loader::*;
 use crate::ipc::dispatch_lockdown::*;
@@ -50,7 +48,8 @@ impl MemoryWordStore {
         *self.word.lock().expect("fake word")
     }
     pub(crate) fn ignore_writes(&self) {
-        self.ignore_write.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.ignore_write
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
     pub(crate) fn writes(&self) -> u64 {
         self.writes.load(std::sync::atomic::Ordering::Relaxed)
@@ -59,7 +58,8 @@ impl MemoryWordStore {
 
 impl lockdown::LockdownWordStore for MemoryWordStore {
     fn write(&self, word: u64) -> Result<(), String> {
-        self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.writes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if self.ignore_write.load(std::sync::atomic::Ordering::Relaxed) {
             return Ok(());
         }
@@ -83,17 +83,17 @@ fn test_titan_directory(label: &str) -> std::path::PathBuf {
 }
 
 #[cfg(test)]
-#[path = "main_tests/ipc_tests.rs"]
-mod ipc_tests;
-#[cfg(test)]
-#[path = "main_tests/flow_tests.rs"]
-mod flow_tests;
-#[cfg(test)]
 #[path = "main_tests/btf_tests.rs"]
 mod btf_tests;
 #[cfg(test)]
 #[path = "main_tests/exec_tests.rs"]
 mod exec_tests;
+#[cfg(test)]
+#[path = "main_tests/flow_tests.rs"]
+mod flow_tests;
+#[cfg(test)]
+#[path = "main_tests/ipc_tests.rs"]
+mod ipc_tests;
 #[cfg(test)]
 #[path = "main_tests/lockdown_group.rs"]
 mod lockdown_group;

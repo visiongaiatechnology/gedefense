@@ -150,7 +150,10 @@ fn header_name<'a>(header: &'a [u8], pending: Option<&'a [u8]>) -> &'a [u8] {
 }
 
 fn trim_trailing_nul(value: &[u8]) -> &[u8] {
-    let end = value.iter().position(|byte| *byte == 0).unwrap_or(value.len());
+    let end = value
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(value.len());
     &value[..end]
 }
 
@@ -158,7 +161,10 @@ fn pax_path(data: &[u8]) -> Option<Vec<u8>> {
     let mut offset = 0usize;
     while offset < data.len() {
         let space = data[offset..].iter().position(|byte| *byte == b' ')? + offset;
-        let length: usize = std::str::from_utf8(&data[offset..space]).ok()?.parse().ok()?;
+        let length: usize = std::str::from_utf8(&data[offset..space])
+            .ok()?
+            .parse()
+            .ok()?;
         if length == 0 || offset + length > data.len() {
             return None;
         }

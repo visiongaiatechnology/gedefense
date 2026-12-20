@@ -66,7 +66,9 @@ pub(crate) fn validate_core_quarantine_path(path: &Path) -> Result<(), BoxError>
     for component in path.components() {
         match component {
             std::path::Component::CurDir | std::path::Component::ParentDir => {
-                return Err("quarantine path must be normalized without relative components".into());
+                return Err(
+                    "quarantine path must be normalized without relative components".into(),
+                );
             }
             _ => {}
         }
@@ -142,11 +144,11 @@ pub(super) fn open_parent_and_name(path: &Path) -> Result<(OwnedFd, CString), Bo
         // F-HOTFIX-4: under systemd's RestrictSUIDSGID=yes the kernel returns
         // ENOSYS for openat2 in this sandbox. Fall back to a component-wise
         // O_NOFOLLOW walk instead of failing the whole quarantine response.
-        if matches!(error.raw_os_error(), Some(libc::ENOSYS) | Some(libc::EINVAL)) {
-            let parent = crate::open_componentwise(
-                parent,
-                libc::O_RDONLY | libc::O_DIRECTORY,
-            )?;
+        if matches!(
+            error.raw_os_error(),
+            Some(libc::ENOSYS) | Some(libc::EINVAL)
+        ) {
+            let parent = crate::open_componentwise(parent, libc::O_RDONLY | libc::O_DIRECTORY)?;
             return Ok((OwnedFd::from(parent), CString::new(basename)?));
         }
         return Err(error.into());

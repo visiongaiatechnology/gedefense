@@ -17,7 +17,10 @@ pub const KERNEL_PROBE_KIND_PTRACE: u8 = 1;
 pub const KERNEL_PROBE_KIND_PROTOCOL: u8 = 2;
 pub const KERNEL_PROBE_KIND_CRED_OPENAT: u8 = 3;
 pub const KERNEL_PROBE_KIND_SYMLINK: u8 = 4;
-pub const KERNEL_PROBE_KIND_MAX: u8 = KERNEL_PROBE_KIND_SYMLINK;
+/// Low-and-slow credential/honey file read (observe only; repeated opens are
+/// correlated by the control plane and feed the S21 containment taint).
+pub const KERNEL_PROBE_KIND_LOW_SLOW_OPEN: u8 = 5;
+pub const KERNEL_PROBE_KIND_MAX: u8 = KERNEL_PROBE_KIND_LOW_SLOW_OPEN;
 
 pub const KERNEL_PROBE_ACTION_DENY: u8 = 1;
 pub const KERNEL_PROBE_ACTION_AUDIT: u8 = 2;
@@ -141,8 +144,14 @@ mod tests {
 
     #[test]
     fn wire_sizes_match_contract() {
-        assert_eq!(core::mem::size_of::<ExecArgvEvent>(), EXEC_ARGV_EVENT_WIRE_BYTES);
-        assert_eq!(core::mem::size_of::<KernelProbeEvent>(), KERNEL_PROBE_EVENT_WIRE_BYTES);
+        assert_eq!(
+            core::mem::size_of::<ExecArgvEvent>(),
+            EXEC_ARGV_EVENT_WIRE_BYTES
+        );
+        assert_eq!(
+            core::mem::size_of::<KernelProbeEvent>(),
+            KERNEL_PROBE_EVENT_WIRE_BYTES
+        );
     }
 
     #[test]

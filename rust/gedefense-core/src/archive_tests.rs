@@ -107,10 +107,8 @@ fn inspect_bytes(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let path = std::env::temp_dir().join(format!(
-        "gedefense-archive-{}-{nonce}",
-        std::process::id()
-    ));
+    let path =
+        std::env::temp_dir().join(format!("gedefense-archive-{}-{nonce}", std::process::id()));
     std::fs::write(&path, &bytes).expect("archive fixture");
     let mut file = std::fs::File::open(&path).expect("archive fixture open");
     let result = inspect(&mut file, bytes.len() as u64, b"EICAR", signature);
@@ -128,10 +126,7 @@ fn harmless_nested_archives_stay_clean() {
     let inner_zip = zip(0, b"docs/a.txt", b"harmless", 8);
     let outer = zip(0, b"payload.bin", &inner_zip, inner_zip.len() as u32);
     assert_eq!(inspect_bytes(outer, &no_signature), None);
-    let gz = gzip(
-        &hex("cb4b2d2e494dd14d2c4acec82c4bd5cd4dcd4d4a2d0200"),
-        21,
-    );
+    let gz = gzip(&hex("cb4b2d2e494dd14d2c4acec82c4bd5cd4dcd4d4a2d0200"), 21);
     assert_eq!(inspect_bytes(gz, &no_signature), None);
     let tar = {
         let mut bytes = tar_member(b"tool/run.sh", b"nested exec payload");
@@ -165,7 +160,12 @@ fn nested_signature_match_is_malicious() {
 
 #[test]
 fn traversal_and_absolute_member_paths_are_rejected() {
-    for name in [&b"../etc/passwd"[..], b"/etc/passwd", b"dir/../image", b"a\\b"] {
+    for name in [
+        &b"../etc/passwd"[..],
+        b"/etc/passwd",
+        b"dir/../image",
+        b"a\\b",
+    ] {
         let archive = zip(0, name, b"x", 1);
         let finding = inspect_bytes(archive, &no_signature).expect("finding");
         assert_eq!(
@@ -197,7 +197,9 @@ fn depth_and_entry_budgets_are_enforced() {
         archive = zip(0, b"layer.zip", &archive, archive.len() as u32);
     }
     assert_eq!(
-        inspect_bytes(archive, &no_signature).expect("finding").reason,
+        inspect_bytes(archive, &no_signature)
+            .expect("finding")
+            .reason,
         "nested-archive-depth"
     );
 }
@@ -218,7 +220,9 @@ fn entry_budget_is_enforced_before_the_directory_is_read() {
     archive.extend_from_slice(&0u32.to_le_bytes());
     archive.extend_from_slice(&0u16.to_le_bytes());
     assert_eq!(
-        inspect_bytes(archive, &no_signature).expect("finding").reason,
+        inspect_bytes(archive, &no_signature)
+            .expect("finding")
+            .reason,
         "nested-archive-entry-limit"
     );
 }

@@ -268,6 +268,12 @@ func (cp *controlPlane) startRuntime() {
 			srv.handleKineticDecisions(generated)
 		})
 	}
+	if l7Engine != nil {
+		l7Engine.SetHTTPBlockSink(func(clientIP, method, path string, score int, findings []L7Finding, now time.Time) {
+			generated := srv.kinetic.IngestL7HTTPBlock(clientIP, method, path, score, findings, now)
+			srv.handleKineticDecisions(generated)
+		})
+	}
 	// GeDefense 6.1.0: attach the module A-D engines (web posture, worker guard,
 	// TLS sensor, LPE guard). Each engine polls the persisted namespace on its own
 	// tick, so a disabled module performs no kernel or host action at all.

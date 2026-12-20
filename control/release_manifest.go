@@ -323,16 +323,25 @@ func validateReleaseEnvelope(envelope ReleaseManifestEnvelope, allowABUpgrade bo
 	if envelope.CreatedAt.IsZero() {
 		return errors.New("release manifest timestamp is missing")
 	}
+	isABUpgrade := allowABUpgrade && isABBundleArtifactSet(envelope.Artifacts)
 	expectedToolchains := expectedReleaseToolchains()
 	if len(envelope.Toolchains) != len(expectedToolchains) {
 		return errors.New("release manifest toolchain set is incomplete")
 	}
 	for name, expected := range expectedToolchains {
-		if envelope.Toolchains[name] != expected {
+		actual, ok := envelope.Toolchains[name]
+		if !ok {
+			return fmt.Errorf("release manifest toolchain mismatch: %s", name)
+		}
+		if isABUpgrade {
+			if !updater.ToolchainSatisfiesMinimum(name, actual, expected) {
+				return fmt.Errorf("release manifest toolchain mismatch: %s", name)
+			}
+		} else if actual != expected {
 			return fmt.Errorf("release manifest toolchain mismatch: %s", name)
 		}
 	}
-	if allowABUpgrade && isABBundleArtifactSet(envelope.Artifacts) {
+	if isABUpgrade {
 		if _, err := updater.ParseVersion(envelope.Version); err != nil {
 			return errors.New("release manifest version is invalid")
 		}

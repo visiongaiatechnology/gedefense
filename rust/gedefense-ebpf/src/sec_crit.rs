@@ -91,8 +91,7 @@ pub(crate) const SEC_CRIT_KIND_PERSIST_CRIT: u8 = 1;
 
 /// Independent high-priority evidence ring (256 KiB = 4096 queued records).
 #[map]
-pub(crate) static SEC_CRIT_EVENTS: RingBuf =
-    RingBuf::with_byte_size(SEC_CRIT_EVENT_RING_BYTES, 0);
+pub(crate) static SEC_CRIT_EVENTS: RingBuf = RingBuf::with_byte_size(SEC_CRIT_EVENT_RING_BYTES, 0);
 /// Armed word: epoch low 32 bits | armed bit 32 | magic 40..47 | ABI 48..55.
 #[map]
 pub(crate) static SEC_CRIT_STATE: Array<u64> = Array::with_max_entries(1, 0);
@@ -374,7 +373,8 @@ pub(crate) fn telemetry_current_cgroup_id() -> u64 {
 #[inline(always)]
 pub(crate) fn telemetry_note_suppressed(_class: u8) {
     bump_counter(SEC_CRIT_COUNTER_SUPPRESSED);
-    if let Some(counter) = TELEMETRY_FLOOD_SUPPRESSED.get_ptr_mut(TELEMETRY_FLOOD_SUPPRESSED_INDEX) {
+    if let Some(counter) = TELEMETRY_FLOOD_SUPPRESSED.get_ptr_mut(TELEMETRY_FLOOD_SUPPRESSED_INDEX)
+    {
         // SAFETY: per-CPU array index 0 is owned by this CPU for this update.
         unsafe { *counter = (*counter).wrapping_add(1) };
     }

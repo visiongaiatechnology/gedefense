@@ -153,7 +153,12 @@ mod tests {
 
     #[test]
     fn fatal_signal_set_is_exact() {
-        for signal in [WORKER_SIGNAL_ILL, WORKER_SIGNAL_ABRT, WORKER_SIGNAL_BUS, WORKER_SIGNAL_SEGV] {
+        for signal in [
+            WORKER_SIGNAL_ILL,
+            WORKER_SIGNAL_ABRT,
+            WORKER_SIGNAL_BUS,
+            WORKER_SIGNAL_SEGV,
+        ] {
             assert!(worker_signal_is_fatal(signal));
         }
         for signal in [0, 1, 9, 15, 19, 31] {
@@ -202,7 +207,11 @@ mod tests {
         // The pre-6.1.0 comparison `protocol == 21` matched an AF_INET socket
         // whose protocol argument equals 21 - not an RDS socket at all - and
         // missed the real AF_RDS socket above. Both directions are locked here.
-        assert!(!cell_lsm_socket_create_denied(CELL_LSM_DENY_RDS, AF_INET, 21));
+        assert!(!cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_RDS,
+            AF_INET,
+            21
+        ));
         // Without the policy bit the family is allowed (default-open policy).
         assert!(!cell_lsm_socket_create_denied(0, AF_RDS, 0));
         // The RDS bit only covers AF_RDS, never an unrelated family.
@@ -213,19 +222,55 @@ mod tests {
 
     #[test]
     fn family_and_protocol_bits_match_exactly() {
-        assert!(cell_lsm_socket_create_denied(CELL_LSM_DENY_AF_PACKET, AF_PACKET, 0));
-        assert!(cell_lsm_socket_create_denied(CELL_LSM_DENY_AF_TIPC, AF_TIPC, 0));
-        assert!(cell_lsm_socket_create_denied(CELL_LSM_DENY_AF_VSOCK, AF_VSOCK, 0));
+        assert!(cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_AF_PACKET,
+            AF_PACKET,
+            0
+        ));
+        assert!(cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_AF_TIPC,
+            AF_TIPC,
+            0
+        ));
+        assert!(cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_AF_VSOCK,
+            AF_VSOCK,
+            0
+        ));
         // SCTP/DCCP are AF_INET sockets with their protocol value.
-        assert!(cell_lsm_socket_create_denied(CELL_LSM_DENY_SCTP, AF_INET, IPPROTO_SCTP));
-        assert!(cell_lsm_socket_create_denied(CELL_LSM_DENY_DCCP, AF_INET, IPPROTO_DCCP));
+        assert!(cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_SCTP,
+            AF_INET,
+            IPPROTO_SCTP
+        ));
+        assert!(cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_DCCP,
+            AF_INET,
+            IPPROTO_DCCP
+        ));
         // Wrong family/protocol pairing never denies.
-        assert!(!cell_lsm_socket_create_denied(CELL_LSM_DENY_AF_PACKET, AF_INET, 0));
-        assert!(!cell_lsm_socket_create_denied(CELL_LSM_DENY_SCTP, AF_INET, IPPROTO_DCCP));
-        assert!(!cell_lsm_socket_create_denied(CELL_LSM_DENY_DCCP, AF_INET, IPPROTO_SCTP));
+        assert!(!cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_AF_PACKET,
+            AF_INET,
+            0
+        ));
+        assert!(!cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_SCTP,
+            AF_INET,
+            IPPROTO_DCCP
+        ));
+        assert!(!cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_DCCP,
+            AF_INET,
+            IPPROTO_SCTP
+        ));
         // Every 6.1.0 bit set still denies the RDS family; the NON_UNIX bit 0
         // stays owned by the caller and is not evaluated by this predicate.
-        assert!(cell_lsm_socket_create_denied(CELL_LSM_DENY_ALL_KNOWN, AF_RDS, 0));
+        assert!(cell_lsm_socket_create_denied(
+            CELL_LSM_DENY_ALL_KNOWN,
+            AF_RDS,
+            0
+        ));
         assert!(!cell_lsm_socket_create_denied(0x01, AF_INET, 0));
     }
 }

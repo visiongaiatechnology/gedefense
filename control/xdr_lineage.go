@@ -37,6 +37,10 @@ func (e *XDREngine) Run(ctx context.Context) {
 	// Kernel-observed deception canaries: fanotify events become incidents and
 	// reversible responses without any manual API call.
 	StartCanarySensor(ctx, e.core, e.deception, e.state)
+	// S20: bounded syslog saturation/timestamp-skew watcher. It is read-only and
+	// independent of the XDR worker queues; a missing syslog file yields no
+	// telemetry rather than a fake clean result.
+	go e.runSyslogGuard(ctx, defaultSyslogPath)
 
 	// The StyX policy syncer owns its own retry/epoch loop. Driving it from a
 	// sensor tick would let a slow core delay event processing; it also has to work

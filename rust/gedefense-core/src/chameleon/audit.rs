@@ -63,7 +63,11 @@ pub(super) fn write_audit_mapping(
     let file_name = path
         .file_name()
         .ok_or("chameleon audit path has no file name")?;
-    let temp_name = format!(".{}.{}.tmp", file_name.to_string_lossy(), std::process::id());
+    let temp_name = format!(
+        ".{}.{}.tmp",
+        file_name.to_string_lossy(),
+        std::process::id()
+    );
     let temp_path = path.with_file_name(temp_name);
     let write_result = (|| -> Result<(), BoxError> {
         use std::io::Write as _;

@@ -18,8 +18,10 @@ const (
 	KernelProbeKindProtocol      uint8 = 2
 	KernelProbeKindCredOpenat    uint8 = 3
 	KernelProbeKindSymlink       uint8 = 4
-	KernelProbeActionDeny        uint8 = 1
-	KernelProbeActionAudit       uint8 = 2
+	// S21: repeated read of a user-space credential/honey filename (observe).
+	KernelProbeKindLowSlowOpen uint8 = 5
+	KernelProbeActionDeny      uint8 = 1
+	KernelProbeActionAudit     uint8 = 2
 )
 
 type CoreExecArgvEvent struct {
@@ -237,7 +239,7 @@ func parseCoreKernelProbeEvents(response string) ([]CoreKernelProbeEvent, error)
 			kindErr != nil || actionErr != nil || codeErr != nil ||
 			commErr != nil || detErr != nil ||
 			ts == 0 || pid <= 0 ||
-			kind == 0 || kind > uint64(KernelProbeKindSymlink) ||
+			kind == 0 || kind > uint64(KernelProbeKindLowSlowOpen) ||
 			(action != uint64(KernelProbeActionDeny) && action != uint64(KernelProbeActionAudit)) ||
 			len(comm) > 16 || len(detail) > 20 ||
 			strings.ContainsRune(string(comm), '\x00') ||

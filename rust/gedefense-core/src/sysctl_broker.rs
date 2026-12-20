@@ -455,7 +455,10 @@ pub(crate) fn renameat2_names(
     Ok(())
 }
 
-pub(crate) fn compare_set_hardening_file(expected: &str, desired: &str) -> Result<String, BoxError> {
+pub(crate) fn compare_set_hardening_file(
+    expected: &str,
+    desired: &str,
+) -> Result<String, BoxError> {
     compare_set_hardening_file_in(&hardening_directory(), expected, desired)
 }
 
@@ -576,7 +579,9 @@ pub(crate) fn compare_set_hardening_file_in(
 // assignments. Used by the boot-time self-healing pass, which re-asserts the
 // persisted intent after systemd-sysctl so later-sorting 99-* files cannot
 // silently override GeDefense values.
-pub(crate) fn parse_hardening_assignments(content: &str) -> Result<Vec<(String, String)>, BoxError> {
+pub(crate) fn parse_hardening_assignments(
+    content: &str,
+) -> Result<Vec<(String, String)>, BoxError> {
     let mut assignments: Vec<(String, String)> = Vec::new();
     for line in content.lines() {
         let line = line.trim();
@@ -748,10 +753,9 @@ pub(crate) fn sysctl_spec(key: &str) -> Option<(&'static str, &'static [&'static
         "net.ipv4.conf.all.log_martians" => {
             Some(("/proc/sys/net/ipv4/conf/all/log_martians", &["0", "1"]))
         }
-        "net.ipv4.conf.default.log_martians" => Some((
-            "/proc/sys/net/ipv4/conf/default/log_martians",
-            &["0", "1"],
-        )),
+        "net.ipv4.conf.default.log_martians" => {
+            Some(("/proc/sys/net/ipv4/conf/default/log_martians", &["0", "1"]))
+        }
         "net.ipv4.icmp_echo_ignore_broadcasts" => Some((
             "/proc/sys/net/ipv4/icmp_echo_ignore_broadcasts",
             &["0", "1"],
@@ -767,7 +771,9 @@ pub(crate) fn sysctl_spec(key: &str) -> Option<(&'static str, &'static [&'static
         // that can be read back before the first apply.
         "kernel.sysrq" => Some((
             "/proc/sys/kernel/sysrq",
-            &["0", "1", "2", "4", "8", "16", "32", "64", "128", "176", "244", "438"],
+            &[
+                "0", "1", "2", "4", "8", "16", "32", "64", "128", "176", "244", "438",
+            ],
         )),
         "kernel.perf_event_paranoid" => Some((
             "/proc/sys/kernel/perf_event_paranoid",
@@ -776,12 +782,12 @@ pub(crate) fn sysctl_spec(key: &str) -> Option<(&'static str, &'static [&'static
             // distribution actually reports before compare-set runs.
             &["-1", "0", "1", "2", "3", "4"],
         )),
-        "dev.tty.ldisc_autoload" => {
-            Some(("/proc/sys/dev/tty/ldisc_autoload", &["0", "1"]))
-        }
+        "dev.tty.ldisc_autoload" => Some(("/proc/sys/dev/tty/ldisc_autoload", &["0", "1"])),
         "vm.swappiness" => Some((
             "/proc/sys/vm/swappiness",
-            &["0", "1", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100"],
+            &[
+                "0", "1", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100",
+            ],
         )),
         "net.ipv6.conf.all.disable_ipv6" => {
             Some(("/proc/sys/net/ipv6/conf/all/disable_ipv6", &["0", "1"]))
@@ -806,7 +812,11 @@ pub(crate) fn read_sysctl_value(key: &str) -> Result<String, BoxError> {
     Ok(value.to_owned())
 }
 
-pub(crate) fn compare_set_sysctl(key: &str, expected: &str, desired: &str) -> Result<String, BoxError> {
+pub(crate) fn compare_set_sysctl(
+    key: &str,
+    expected: &str,
+    desired: &str,
+) -> Result<String, BoxError> {
     let (path, allowed) = sysctl_spec(key).ok_or("sysctl key is not allowlisted")?;
     if !allowed.contains(&expected) || !allowed.contains(&desired) {
         return Err("sysctl value is outside its typed domain".into());

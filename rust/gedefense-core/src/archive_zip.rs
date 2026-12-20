@@ -60,7 +60,9 @@ pub(crate) fn inspect<R: Read + Seek>(
     }
     let directory_start = directory_offset as u64;
     if directory_start + directory_size as u64 > size {
-        return Err(ArchiveError::Malformed("zip central directory outside file"));
+        return Err(ArchiveError::Malformed(
+            "zip central directory outside file",
+        ));
     }
     let mut directory = vec![0u8; directory_size as usize];
     reader

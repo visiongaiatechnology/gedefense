@@ -47,9 +47,7 @@ pub(super) fn patch_object(bytes: &[u8], salt: &[u8; 32]) -> Result<PatchedObjec
         }
     }
     if strtab_indices.len() != 1 {
-        return Err(
-            "chameleon object patch: exactly one symbol string table is supported".into(),
-        );
+        return Err("chameleon object patch: exactly one symbol string table is supported".into());
     }
     let strtab_index = *strtab_indices.iter().next().expect("checked non-empty");
     let strtab = &sections[strtab_index];
@@ -75,8 +73,8 @@ pub(super) fn patch_object(bytes: &[u8], salt: &[u8; 32]) -> Result<PatchedObjec
             if name_offset == 0 {
                 continue;
             }
-            let name =
-                string_at(table, name_offset).ok_or("chameleon object patch: invalid section name")?;
+            let name = string_at(table, name_offset)
+                .ok_or("chameleon object patch: invalid section name")?;
             if name.is_empty() {
                 continue;
             }
@@ -217,14 +215,12 @@ pub(super) fn patch_object(bytes: &[u8], salt: &[u8; 32]) -> Result<PatchedObjec
             section.file_start
         };
         let entry_offset = new_section_start + symbol.entry_offset;
-        let neutral_offset = appended_offset
-            .get(&symbol.public_name)
-            .ok_or_else(|| {
-                format!(
-                    "chameleon object patch: no neutral offset for {}",
-                    symbol.public_name
-                )
-            })?;
+        let neutral_offset = appended_offset.get(&symbol.public_name).ok_or_else(|| {
+            format!(
+                "chameleon object patch: no neutral offset for {}",
+                symbol.public_name
+            )
+        })?;
         let new_name_offset = (strtab.file_size + neutral_offset) as u32;
         patched[entry_offset..entry_offset + 4].copy_from_slice(&new_name_offset.to_le_bytes());
         renamed += 1;
@@ -263,7 +259,10 @@ pub(super) fn patch_object(bytes: &[u8], salt: &[u8; 32]) -> Result<PatchedObjec
         if original.name.is_empty() {
             continue;
         }
-        if !patched_sections.iter().any(|section| section.name == original.name) {
+        if !patched_sections
+            .iter()
+            .any(|section| section.name == original.name)
+        {
             return Err(format!(
                 "chameleon object patch: section name {} was altered",
                 original.name
@@ -281,9 +280,7 @@ pub(super) fn patch_object(bytes: &[u8], salt: &[u8; 32]) -> Result<PatchedObjec
             if patched[new_header + field..new_header + field + width]
                 != bytes[old_header + field..old_header + field + width]
             {
-                return Err(
-                    "chameleon object patch: section header invariant was altered".into(),
-                );
+                return Err("chameleon object patch: section header invariant was altered".into());
             }
         }
     }

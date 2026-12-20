@@ -3,7 +3,9 @@
 //! `bpf_probe_read_kernel` at a core-published offset; an unknown or faulting
 //! slot is a counted read failure, never a guessed read.
 
-use aya_ebpf::{helpers::bpf_probe_read_kernel_str_bytes, programs::TracePointContext, EbpfContext};
+use aya_ebpf::{
+    helpers::bpf_probe_read_kernel_str_bytes, programs::TracePointContext, EbpfContext,
+};
 use gedefense_common::{
     kernel_hook_state_armed, KERNEL_HOOK_DETAIL_BYTES, KERNEL_HOOK_MAX_RECORD_OFFSET,
     KERNEL_HOOK_OFFSET_MODULE_LOAD_NAME,
@@ -77,7 +79,10 @@ pub(crate) fn read_payload_u8(ctx: &TracePointContext, slot: u32) -> Option<u8> 
 /// Bounded by [`KERNEL_HOOK_MAX_RECORD_OFFSET`]; a fault or an unknown layout is
 /// a counted read failure, never a guessed read.
 #[inline(always)]
-pub(crate) fn read_module_name(ctx: &TracePointContext, detail: &mut [u8; KERNEL_HOOK_DETAIL_BYTES]) -> usize {
+pub(crate) fn read_module_name(
+    ctx: &TracePointContext,
+    detail: &mut [u8; KERNEL_HOOK_DETAIL_BYTES],
+) -> usize {
     let Some(data_loc) = read_payload_u32(ctx, KERNEL_HOOK_OFFSET_MODULE_LOAD_NAME) else {
         return 0;
     };

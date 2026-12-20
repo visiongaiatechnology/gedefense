@@ -15,10 +15,10 @@ use crate::{ArmMode, LoadedPhase, LockdownShared, LockdownStateLoad, UeventPolic
 use gedefense_common::{
     decode_lockdown_word, LockdownEvent, LOCKDOWN_FLAG_DROP_ALL, LOCKDOWN_OUTCOME_APPLIED,
     LOCKDOWN_OUTCOME_FAILED, LOCKDOWN_OUTCOME_PARTIAL, LOCKDOWN_OUTCOME_SKIPPED,
-    LOCKDOWN_OUTCOME_UNSUPPORTED, LOCKDOWN_PHASE_BROKERS, LOCKDOWN_PHASE_CELLS,
-    LOCKDOWN_PHASE_DM, LOCKDOWN_PHASE_HARDENING, LOCKDOWN_PHASE_INTENT, LOCKDOWN_PHASE_NET,
-    LOCKDOWN_PHASE_SESSIONS, LOCKDOWN_PHASE_TB, LOCKDOWN_PHASE_USB, LOCKDOWN_REASON_POLICY,
-    LOCKDOWN_SOURCE_MANUAL, LOCKDOWN_SOURCE_POLICY,
+    LOCKDOWN_OUTCOME_UNSUPPORTED, LOCKDOWN_PHASE_BROKERS, LOCKDOWN_PHASE_CELLS, LOCKDOWN_PHASE_DM,
+    LOCKDOWN_PHASE_HARDENING, LOCKDOWN_PHASE_INTENT, LOCKDOWN_PHASE_NET, LOCKDOWN_PHASE_SESSIONS,
+    LOCKDOWN_PHASE_TB, LOCKDOWN_PHASE_USB, LOCKDOWN_REASON_POLICY, LOCKDOWN_SOURCE_MANUAL,
+    LOCKDOWN_SOURCE_POLICY,
 };
 use std::{
     fs,
@@ -126,7 +126,12 @@ impl LockdownCore {
         let epoch = new_epoch(0)?;
         let shared = Arc::new(LockdownShared::new(
             word,
-            UeventPolicy { arm: ArmMode::Unlocked, auto_network_drop: false, allow_loopback: true, epoch },
+            UeventPolicy {
+                arm: ArmMode::Unlocked,
+                auto_network_drop: false,
+                allow_loopback: true,
+                epoch,
+            },
         ));
         Ok(Self {
             config,
@@ -143,11 +148,21 @@ impl LockdownCore {
         })
     }
 
-    pub(crate) fn version(&self) -> &'static str { VERSION }
-    pub(crate) fn epoch(&self) -> u32 { self.epoch }
-    pub(crate) fn arm_mode(&self) -> ArmMode { self.arm_mode }
-    pub(crate) fn policy_flags(&self) -> u8 { self.policy }
-    pub(crate) fn phase_outcome(&self, phase: u8) -> u8 { self.phases[phase as usize] }
+    pub(crate) fn version(&self) -> &'static str {
+        VERSION
+    }
+    pub(crate) fn epoch(&self) -> u32 {
+        self.epoch
+    }
+    pub(crate) fn arm_mode(&self) -> ArmMode {
+        self.arm_mode
+    }
+    pub(crate) fn policy_flags(&self) -> u8 {
+        self.policy
+    }
+    pub(crate) fn phase_outcome(&self, phase: u8) -> u8 {
+        self.phases[phase as usize]
+    }
     pub(crate) fn state_text(&self) -> &'static str {
         if self.degraded {
             "degraded"
@@ -159,7 +174,9 @@ impl LockdownCore {
             }
         }
     }
-    pub(crate) fn ping_suffix(&self) -> String { format!("+lockdown:{}", self.state_text()) }
+    pub(crate) fn ping_suffix(&self) -> String {
+        format!("+lockdown:{}", self.state_text())
+    }
     #[allow(dead_code)] // §6.4 honest status string, reported through health/phase
     pub(crate) fn broker_status(&self) -> &'static str {
         if self.brokers.frozen_count() > 0 {
@@ -169,12 +186,24 @@ impl LockdownCore {
         }
     }
     /// §5 STATUS `flags`: the verified kernel state word, 0 if unreadable.
-    pub(crate) fn word_flags(&self) -> u8 { self.shared.word_flags(self.epoch) }
-    pub(crate) fn take_events(&self, max: usize) -> (u64, Vec<LockdownEvent>) { self.shared.take_events(max) }
-    pub(crate) fn uevent_counters(&self) -> (u64, u64, u64) { self.shared.uevent_counters() }
-    pub(crate) fn broker_frozen(&self) -> u64 { self.brokers.frozen_count() }
-    pub(crate) fn net_counters(&self) -> Result<(u64, u64), String> { self.net.net_counters() }
-    pub(crate) fn state_file(&self) -> &Path { &self.config.state_file }
+    pub(crate) fn word_flags(&self) -> u8 {
+        self.shared.word_flags(self.epoch)
+    }
+    pub(crate) fn take_events(&self, max: usize) -> (u64, Vec<LockdownEvent>) {
+        self.shared.take_events(max)
+    }
+    pub(crate) fn uevent_counters(&self) -> (u64, u64, u64) {
+        self.shared.uevent_counters()
+    }
+    pub(crate) fn broker_frozen(&self) -> u64 {
+        self.brokers.frozen_count()
+    }
+    pub(crate) fn net_counters(&self) -> Result<(u64, u64), String> {
+        self.net.net_counters()
+    }
+    pub(crate) fn state_file(&self) -> &Path {
+        &self.config.state_file
+    }
     fn phase_result(outcome: u8, why: &'static str) -> PhaseOutcome {
         match outcome {
             LOCKDOWN_OUTCOME_APPLIED => PhaseOutcome::Applied,
@@ -185,13 +214,24 @@ impl LockdownCore {
     }
 
     /// §5 ARM: arms the policy without triggering enforcement (§6).
-    pub(crate) fn arm(&mut self, mode: ArmMode, reason: u8, flags: u8) -> Result<ArmOutcome, String> {
+    pub(crate) fn arm(
+        &mut self,
+        mode: ArmMode,
+        reason: u8,
+        flags: u8,
+    ) -> Result<ArmOutcome, String> {
         if flags & !POLICY_FLAGS_KNOWN != 0 {
             return Err("unknown lockdown policy flag".into());
         }
         if self.latch == Latch::Active {
             // ARM never touches an active latch; only CLEAR/PHASE may change it.
-            self.emit(LOCKDOWN_SOURCE_MANUAL, reason, LOCKDOWN_PHASE_INTENT, LOCKDOWN_OUTCOME_APPLIED, 0);
+            self.emit(
+                LOCKDOWN_SOURCE_MANUAL,
+                reason,
+                LOCKDOWN_PHASE_INTENT,
+                LOCKDOWN_OUTCOME_APPLIED,
+                0,
+            );
             return Ok(ArmOutcome::Unchanged(self.epoch));
         }
         let unchanged = self.latch == Latch::Armed && self.arm_mode == mode && self.policy == flags;
@@ -209,17 +249,34 @@ impl LockdownCore {
         }
         self.sync_policy();
         if self.ensure_monitor().is_err() {
-            self.emit(LOCKDOWN_SOURCE_MANUAL, reason, LOCKDOWN_PHASE_USB, LOCKDOWN_OUTCOME_UNSUPPORTED, 0);
+            self.emit(
+                LOCKDOWN_SOURCE_MANUAL,
+                reason,
+                LOCKDOWN_PHASE_USB,
+                LOCKDOWN_OUTCOME_UNSUPPORTED,
+                0,
+            );
         }
         self.persist();
-        self.emit(LOCKDOWN_SOURCE_MANUAL, reason, LOCKDOWN_PHASE_INTENT, LOCKDOWN_OUTCOME_APPLIED, 0);
-        Ok(if unchanged { ArmOutcome::Unchanged(self.epoch) } else { ArmOutcome::Armed(self.epoch) })
+        self.emit(
+            LOCKDOWN_SOURCE_MANUAL,
+            reason,
+            LOCKDOWN_PHASE_INTENT,
+            LOCKDOWN_OUTCOME_APPLIED,
+            0,
+        );
+        Ok(if unchanged {
+            ArmOutcome::Unchanged(self.epoch)
+        } else {
+            ArmOutcome::Armed(self.epoch)
+        })
     }
 
     /// §5 SET_MODE: changes only the arm mode, never triggers.
     pub(crate) fn set_mode(&mut self, mode: ArmMode) -> Result<(), String> {
         if self.latch == Latch::Off {
-            self.write_word_verified(LOCKDOWN_STATE_ARMED, 0).map_err(str::to_owned)?;
+            self.write_word_verified(LOCKDOWN_STATE_ARMED, 0)
+                .map_err(str::to_owned)?;
             self.latch = Latch::Armed;
         }
         self.arm_mode = mode;
@@ -261,11 +318,29 @@ impl LockdownCore {
         self.phases = [0; PHASE_COUNT];
         self.sync_policy();
         self.phases[LOCKDOWN_PHASE_INTENT as usize] = LOCKDOWN_OUTCOME_APPLIED;
-        self.emit(source, reason, LOCKDOWN_PHASE_INTENT, LOCKDOWN_OUTCOME_APPLIED, 0);
+        self.emit(
+            source,
+            reason,
+            LOCKDOWN_PHASE_INTENT,
+            LOCKDOWN_OUTCOME_APPLIED,
+            0,
+        );
         if self.ensure_monitor().is_err() {
-            self.emit(source, reason, LOCKDOWN_PHASE_USB, LOCKDOWN_OUTCOME_UNSUPPORTED, 0);
+            self.emit(
+                source,
+                reason,
+                LOCKDOWN_PHASE_USB,
+                LOCKDOWN_OUTCOME_UNSUPPORTED,
+                0,
+            );
         }
-        for phase in [LOCKDOWN_PHASE_NET, LOCKDOWN_PHASE_USB, LOCKDOWN_PHASE_TB, LOCKDOWN_PHASE_HARDENING, LOCKDOWN_PHASE_BROKERS] {
+        for phase in [
+            LOCKDOWN_PHASE_NET,
+            LOCKDOWN_PHASE_USB,
+            LOCKDOWN_PHASE_TB,
+            LOCKDOWN_PHASE_HARDENING,
+            LOCKDOWN_PHASE_BROKERS,
+        ] {
             let enabled = match phase {
                 LOCKDOWN_PHASE_HARDENING => self.policy & POLICY_HARDENING_APPLY != 0,
                 LOCKDOWN_PHASE_BROKERS => self.policy & POLICY_FREEZE_BROKERS != 0,
@@ -285,10 +360,22 @@ impl LockdownCore {
         // USB/TB/hardening flags must land in the word once their phase applied.
         if let Err(error) = self.refresh_word() {
             self.degraded = true;
-            self.emit(source, reason, LOCKDOWN_PHASE_NET, LOCKDOWN_OUTCOME_PARTIAL, error.len() as u64);
+            self.emit(
+                source,
+                reason,
+                LOCKDOWN_PHASE_NET,
+                LOCKDOWN_OUTCOME_PARTIAL,
+                error.len() as u64,
+            );
         }
         self.phases[LOCKDOWN_PHASE_CELLS as usize] = DELEGATED;
-        self.emit(source, reason, LOCKDOWN_PHASE_CELLS, LOCKDOWN_OUTCOME_SKIPPED, 0);
+        self.emit(
+            source,
+            reason,
+            LOCKDOWN_PHASE_CELLS,
+            LOCKDOWN_OUTCOME_SKIPPED,
+            0,
+        );
         for phase in [LOCKDOWN_PHASE_SESSIONS, LOCKDOWN_PHASE_DM] {
             self.phases[phase as usize] = LOCKDOWN_OUTCOME_UNSUPPORTED;
             self.emit(source, reason, phase, LOCKDOWN_OUTCOME_UNSUPPORTED, 0);
@@ -299,7 +386,11 @@ impl LockdownCore {
     }
 
     /// §5 CLEAR: epoch compare-set, then reversible release and word OFF.
-    pub(crate) fn clear(&mut self, expected_epoch: u32, reason: u8) -> Result<ClearOutcome, String> {
+    pub(crate) fn clear(
+        &mut self,
+        expected_epoch: u32,
+        reason: u8,
+    ) -> Result<ClearOutcome, String> {
         if expected_epoch != self.epoch {
             return Err("lockdown epoch mismatch".into());
         }
@@ -309,18 +400,28 @@ impl LockdownCore {
         self.stop_monitor();
         let mut release_failed = false;
         // Partial phases may already have blocked/frozen entries: release them.
-        if matches!(self.phases[LOCKDOWN_PHASE_USB as usize], LOCKDOWN_OUTCOME_APPLIED | LOCKDOWN_OUTCOME_PARTIAL) {
+        if matches!(
+            self.phases[LOCKDOWN_PHASE_USB as usize],
+            LOCKDOWN_OUTCOME_APPLIED | LOCKDOWN_OUTCOME_PARTIAL
+        ) {
             release_failed |= self.usb_release(false).0 != LOCKDOWN_OUTCOME_APPLIED;
         }
-        if matches!(self.phases[LOCKDOWN_PHASE_TB as usize], LOCKDOWN_OUTCOME_APPLIED | LOCKDOWN_OUTCOME_PARTIAL) {
+        if matches!(
+            self.phases[LOCKDOWN_PHASE_TB as usize],
+            LOCKDOWN_OUTCOME_APPLIED | LOCKDOWN_OUTCOME_PARTIAL
+        ) {
             release_failed |= self.usb_release(true).0 != LOCKDOWN_OUTCOME_APPLIED;
         }
-        if matches!(self.phases[LOCKDOWN_PHASE_BROKERS as usize], LOCKDOWN_OUTCOME_APPLIED | LOCKDOWN_OUTCOME_PARTIAL) {
+        if matches!(
+            self.phases[LOCKDOWN_PHASE_BROKERS as usize],
+            LOCKDOWN_OUTCOME_APPLIED | LOCKDOWN_OUTCOME_PARTIAL
+        ) {
             release_failed |= self.broker_release().0 == LOCKDOWN_OUTCOME_FAILED;
         }
         // Kernel enforcement ends before the latch is released; a failed write
         // stays an error and leaves the stored latch untouched.
-        self.write_word_verified(LOCKDOWN_STATE_OFF, 0).map_err(str::to_owned)?;
+        self.write_word_verified(LOCKDOWN_STATE_OFF, 0)
+            .map_err(str::to_owned)?;
         // The kernel word is off and verified: the hotplug auto-drop is gone.
         self.shared.clear_auto_drop();
         self.latch = Latch::Off;
@@ -332,7 +433,13 @@ impl LockdownCore {
             self.degraded = true;
             self.persist();
         }
-        self.emit(LOCKDOWN_SOURCE_MANUAL, reason, LOCKDOWN_PHASE_INTENT, LOCKDOWN_OUTCOME_APPLIED, 0);
+        self.emit(
+            LOCKDOWN_SOURCE_MANUAL,
+            reason,
+            LOCKDOWN_PHASE_INTENT,
+            LOCKDOWN_OUTCOME_APPLIED,
+            0,
+        );
         Ok(ClearOutcome::Cleared)
     }
 
@@ -342,11 +449,13 @@ impl LockdownCore {
             return Err("unknown lockdown phase".into());
         }
         if phase == LOCKDOWN_PHASE_INTENT || phase == LOCKDOWN_PHASE_CELLS {
-            return Ok(PhaseOutcome::Unsupported(if phase == LOCKDOWN_PHASE_CELLS {
-                "delegated-to-control"
-            } else {
-                "not-an-operator-phase"
-            }));
+            return Ok(PhaseOutcome::Unsupported(
+                if phase == LOCKDOWN_PHASE_CELLS {
+                    "delegated-to-control"
+                } else {
+                    "not-an-operator-phase"
+                },
+            ));
         }
         if phase == LOCKDOWN_PHASE_SESSIONS {
             return Ok(PhaseOutcome::Unsupported(REASON_SESSIONS));
@@ -378,7 +487,13 @@ impl LockdownCore {
         } else {
             self.degraded = true;
         }
-        self.emit(LOCKDOWN_SOURCE_MANUAL, LOCKDOWN_REASON_POLICY, phase, outcome, 0);
+        self.emit(
+            LOCKDOWN_SOURCE_MANUAL,
+            LOCKDOWN_REASON_POLICY,
+            phase,
+            outcome,
+            0,
+        );
         self.persist();
         Ok(Self::phase_result(outcome, why))
     }
@@ -405,7 +520,13 @@ impl LockdownCore {
             self.phases[phase as usize] = 0;
             let _ = self.refresh_word();
         }
-        self.emit(LOCKDOWN_SOURCE_MANUAL, LOCKDOWN_REASON_POLICY, phase, outcome, 0);
+        self.emit(
+            LOCKDOWN_SOURCE_MANUAL,
+            LOCKDOWN_REASON_POLICY,
+            phase,
+            outcome,
+            0,
+        );
         self.persist();
         Self::phase_result(outcome, why)
     }
@@ -424,7 +545,13 @@ impl LockdownCore {
                 self.degraded = true;
                 self.latch = Latch::Active;
                 self.sync_policy();
-                self.emit(LOCKDOWN_SOURCE_POLICY, LOCKDOWN_REASON_POLICY, LOCKDOWN_PHASE_INTENT, LOCKDOWN_OUTCOME_FAILED, 0);
+                self.emit(
+                    LOCKDOWN_SOURCE_POLICY,
+                    LOCKDOWN_REASON_POLICY,
+                    LOCKDOWN_PHASE_INTENT,
+                    LOCKDOWN_OUTCOME_FAILED,
+                    0,
+                );
                 Ok("degraded".to_owned())
             }
             LockdownStateLoad::Valid(state) => {
@@ -444,13 +571,21 @@ impl LockdownCore {
                 }) {
                     self.shared.mark_auto_drop();
                 }
-                let active = persisted.iter().any(|phase| *phase != LOCKDOWN_PHASE_INTENT);
+                let active = persisted
+                    .iter()
+                    .any(|phase| *phase != LOCKDOWN_PHASE_INTENT);
                 self.latch = if active { Latch::Active } else { Latch::Armed };
                 self.sync_policy();
                 if active {
                     // Re-apply in contract order and claim only verified phases:
                     // the flag bits never run ahead of the kernel read-back.
-                    for phase in [LOCKDOWN_PHASE_NET, LOCKDOWN_PHASE_USB, LOCKDOWN_PHASE_TB, LOCKDOWN_PHASE_HARDENING, LOCKDOWN_PHASE_BROKERS] {
+                    for phase in [
+                        LOCKDOWN_PHASE_NET,
+                        LOCKDOWN_PHASE_USB,
+                        LOCKDOWN_PHASE_TB,
+                        LOCKDOWN_PHASE_HARDENING,
+                        LOCKDOWN_PHASE_BROKERS,
+                    ] {
                         if !persisted.contains(&phase) {
                             continue;
                         }
@@ -461,10 +596,18 @@ impl LockdownCore {
                             self.degraded = true;
                             eprintln!("lockdown re-arm: phase {phase} outcome {outcome}; latched degraded");
                         }
-                        self.emit(LOCKDOWN_SOURCE_POLICY, LOCKDOWN_REASON_POLICY, phase, outcome, 0);
+                        self.emit(
+                            LOCKDOWN_SOURCE_POLICY,
+                            LOCKDOWN_REASON_POLICY,
+                            phase,
+                            outcome,
+                            0,
+                        );
                         if let Err(error) = self.refresh_word() {
                             self.degraded = true;
-                            eprintln!("lockdown re-arm: word verify failed ({error}); latched degraded");
+                            eprintln!(
+                                "lockdown re-arm: word verify failed ({error}); latched degraded"
+                            );
                         }
                     }
                 }
@@ -494,7 +637,10 @@ impl LockdownCore {
     /// Persisted applied-phase list for `epoch|mode|flags|phases|ts`.
     pub(crate) fn applied_phases(&self) -> Vec<LoadedPhase> {
         (0..PHASE_COUNT as u8)
-            .filter(|phase| *phase != LOCKDOWN_PHASE_INTENT && self.phases[*phase as usize] == LOCKDOWN_OUTCOME_APPLIED)
+            .filter(|phase| {
+                *phase != LOCKDOWN_PHASE_INTENT
+                    && self.phases[*phase as usize] == LOCKDOWN_OUTCOME_APPLIED
+            })
             .map(|phase| LoadedPhase { phase })
             .collect()
     }
@@ -511,5 +657,9 @@ fn new_epoch(previous: u32) -> Result<u32, String> {
             return Ok(epoch);
         }
     }
-    Ok(if previous == u32::MAX { 1 } else { previous.saturating_add(1) })
+    Ok(if previous == u32::MAX {
+        1
+    } else {
+        previous.saturating_add(1)
+    })
 }

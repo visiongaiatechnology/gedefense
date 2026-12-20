@@ -39,6 +39,23 @@ export function renderSlots(slots) {
   setText('updatesSlotsSource', sourceLabel);
 }
 
+function asObject(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function statusLabel(status) {
+  switch (String(status || '').toLowerCase()) {
+    case 'staged': return t('updates.statusStaged');
+    case 'rejected': return t('updates.statusRejected');
+    case 'verified': return t('updates.statusVerified');
+    case 'applied':
+    case 'finalized': return t('updates.statusApplied');
+    case 'rolled_back': return t('updates.statusRolledBack');
+    case 'failed': return t('updates.statusFailed');
+    default: return t('updates.statusUnknown');
+  }
+}
+
 export function renderLastResult(result) {
   const data = asObject(result);
   if (!Object.keys(data).length) {

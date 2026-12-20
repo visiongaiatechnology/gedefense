@@ -14,9 +14,8 @@ use gedefense_common::{
     LOCKDOWN_FLAG_DROP_ALL, LOCKDOWN_FLAG_HARDENING_APPLIED, LOCKDOWN_FLAG_TB_LOCKED,
     LOCKDOWN_FLAG_USB_LOCKED, LOCKDOWN_MODE_ARMED, LOCKDOWN_OUTCOME_APPLIED,
     LOCKDOWN_OUTCOME_FAILED, LOCKDOWN_OUTCOME_SKIPPED, LOCKDOWN_PHASE_HARDENING,
-    LOCKDOWN_PHASE_NET, LOCKDOWN_PHASE_TB, LOCKDOWN_PHASE_USB,
-    LOCKDOWN_REASON_POLICY, LOCKDOWN_REASON_TB_UNKNOWN, LOCKDOWN_REASON_USB_UNKNOWN,
-    LOCKDOWN_SOURCE_UEVENT,
+    LOCKDOWN_PHASE_NET, LOCKDOWN_PHASE_TB, LOCKDOWN_PHASE_USB, LOCKDOWN_REASON_POLICY,
+    LOCKDOWN_REASON_TB_UNKNOWN, LOCKDOWN_REASON_USB_UNKNOWN, LOCKDOWN_SOURCE_UEVENT,
 };
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -59,9 +58,9 @@ fn valid_devpath(devpath: &str) -> bool {
         && devpath.len() <= 512
         && devpath.starts_with('/')
         && !devpath.contains("..")
-        && devpath
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'_' | b'-' | b':'))
+        && devpath.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'.' | b'_' | b'-' | b':')
+        })
 }
 
 /// Parses the raw netlink kobject payload (no `nlmsghdr`): `action@devpath\0`
@@ -81,7 +80,9 @@ pub(crate) fn parse_message(bytes: &[u8]) -> Option<UeventMessage> {
     };
     let mut subsystem = None;
     for token in tokens {
-        let Some((key, value)) = token.split_once('=') else { continue };
+        let Some((key, value)) = token.split_once('=') else {
+            continue;
+        };
         match key {
             "SUBSYSTEM" => subsystem = Some(value),
             "DEVPATH" => devpath = value,
@@ -96,12 +97,19 @@ pub(crate) fn parse_message(bytes: &[u8]) -> Option<UeventMessage> {
     if !valid_devpath(devpath) {
         return None;
     }
-    Some(UeventMessage { action, subsystem, devpath: devpath.to_owned() })
+    Some(UeventMessage {
+        action,
+        subsystem,
+        devpath: devpath.to_owned(),
+    })
 }
 
 /// Interface uevents (`1-1:1.0`) are not device policy targets.
 fn is_interface(devpath: &str) -> bool {
-    devpath.rsplit('/').next().is_some_and(|last| last.contains(':'))
+    devpath
+        .rsplit('/')
+        .next()
+        .is_some_and(|last| last.contains(':'))
 }
 
 /// One poll result; the trait makes the loop testable without root.
@@ -126,14 +134,24 @@ impl NetlinkSource {
     pub(crate) fn open() -> Result<Self, String> {
         // SAFETY: socket() with constant, documented domain/type/protocol.
         let fd = unsafe {
-            libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::NETLINK_KOBJECT_UEVENT)
+            libc::socket(
+                libc::AF_NETLINK,
+                libc::SOCK_RAW | libc::SOCK_CLOEXEC,
+                libc::NETLINK_KOBJECT_UEVENT,
+            )
         };
         if fd < 0 {
-            return Err(format!("netlink socket: {}", std::io::Error::last_os_error()));
+            return Err(format!(
+                "netlink socket: {}",
+                std::io::Error::last_os_error()
+            ));
         }
         let source = Self { fd };
         let rcvbuf: libc::c_int = UEVENT_RCVBUF;
-        let timeout = libc::timeval { tv_sec: 0, tv_usec: UEVENT_TIMEOUT_MS * 1000 };
+        let timeout = libc::timeval {
+            tv_sec: 0,
+            tv_usec: UEVENT_TIMEOUT_MS * 1000,
+        };
         // Best-effort socket tuning; a refusal keeps the bounded receive path.
         unsafe {
             libc::setsockopt(
@@ -229,13 +247,31 @@ fn rescan(shared: &LockdownShared, usb_paths: &lockdown_usb::UsbPaths) {
     let tb = lockdown_usb::apply_tb(usb_paths);
     shared.add_usb_blocks(usb.blocked);
     shared.add_tb_blocks(tb.blocked);
-    shared.emit(policy.epoch, LOCKDOWN_SOURCE_UEVENT, LOCKDOWN_REASON_POLICY, LOCKDOWN_PHASE_USB, usb.outcome, u64::from(usb.blocked));
+    shared.emit(
+        policy.epoch,
+        LOCKDOWN_SOURCE_UEVENT,
+        LOCKDOWN_REASON_POLICY,
+        LOCKDOWN_PHASE_USB,
+        usb.outcome,
+        u64::from(usb.blocked),
+    );
     if tb.blocked > 0 || tb.outcome == LOCKDOWN_OUTCOME_APPLIED {
-        shared.emit(policy.epoch, LOCKDOWN_SOURCE_UEVENT, LOCKDOWN_REASON_TB_UNKNOWN, LOCKDOWN_PHASE_TB, tb.outcome, u64::from(tb.blocked));
+        shared.emit(
+            policy.epoch,
+            LOCKDOWN_SOURCE_UEVENT,
+            LOCKDOWN_REASON_TB_UNKNOWN,
+            LOCKDOWN_PHASE_TB,
+            tb.outcome,
+            u64::from(tb.blocked),
+        );
     }
 }
 
-fn handle_message(shared: &LockdownShared, usb_paths: &lockdown_usb::UsbPaths, message: &UeventMessage) {
+fn handle_message(
+    shared: &LockdownShared,
+    usb_paths: &lockdown_usb::UsbPaths,
+    message: &UeventMessage,
+) {
     if message.action != UeventAction::Add {
         return;
     }
@@ -260,7 +296,14 @@ fn handle_message(shared: &LockdownShared, usb_paths: &lockdown_usb::UsbPaths, m
         UeventSubsystem::Thunderbolt => (LOCKDOWN_REASON_TB_UNKNOWN, LOCKDOWN_PHASE_TB),
     };
     if policy.arm == ArmMode::Unlocked {
-        shared.emit(policy.epoch, LOCKDOWN_SOURCE_UEVENT, reason, phase, LOCKDOWN_OUTCOME_SKIPPED, 6);
+        shared.emit(
+            policy.epoch,
+            LOCKDOWN_SOURCE_UEVENT,
+            reason,
+            phase,
+            LOCKDOWN_OUTCOME_SKIPPED,
+            6,
+        );
         return;
     }
     let (outcome, detail, blocked) = match message.subsystem {
@@ -268,14 +311,20 @@ fn handle_message(shared: &LockdownShared, usb_paths: &lockdown_usb::UsbPaths, m
             Ok(lockdown_usb::DevicePolicy::Block) => (LOCKDOWN_OUTCOME_APPLIED, 3, true),
             Ok(lockdown_usb::DevicePolicy::PowerOnly) => (LOCKDOWN_OUTCOME_SKIPPED, 1, false),
             Ok(lockdown_usb::DevicePolicy::Console) => (LOCKDOWN_OUTCOME_SKIPPED, 2, false),
-            Err("not-present") | Err("no-authorized-attribute") => (LOCKDOWN_OUTCOME_SKIPPED, 4, false),
+            Err("not-present") | Err("no-authorized-attribute") => {
+                (LOCKDOWN_OUTCOME_SKIPPED, 4, false)
+            }
             Err(_) => (LOCKDOWN_OUTCOME_FAILED, 5, false),
         },
-        UeventSubsystem::Thunderbolt => match lockdown_usb::apply_tb_device(usb_paths, &message.devpath) {
-            Ok(()) => (LOCKDOWN_OUTCOME_APPLIED, 3, true),
-            Err("not-present") | Err("no-authorized-attribute") => (LOCKDOWN_OUTCOME_SKIPPED, 4, false),
-            Err(_) => (LOCKDOWN_OUTCOME_FAILED, 5, false),
-        },
+        UeventSubsystem::Thunderbolt => {
+            match lockdown_usb::apply_tb_device(usb_paths, &message.devpath) {
+                Ok(()) => (LOCKDOWN_OUTCOME_APPLIED, 3, true),
+                Err("not-present") | Err("no-authorized-attribute") => {
+                    (LOCKDOWN_OUTCOME_SKIPPED, 4, false)
+                }
+                Err(_) => (LOCKDOWN_OUTCOME_FAILED, 5, false),
+            }
+        }
     };
     if blocked {
         match message.subsystem {
@@ -283,14 +332,33 @@ fn handle_message(shared: &LockdownShared, usb_paths: &lockdown_usb::UsbPaths, m
             UeventSubsystem::Thunderbolt => shared.add_tb_blocks(1),
         }
         if shared.auto_network_drop().is_err() {
-            shared.emit(shared.policy().epoch, LOCKDOWN_SOURCE_UEVENT, LOCKDOWN_REASON_POLICY, LOCKDOWN_PHASE_NET, LOCKDOWN_OUTCOME_FAILED, 5);
+            shared.emit(
+                shared.policy().epoch,
+                LOCKDOWN_SOURCE_UEVENT,
+                LOCKDOWN_REASON_POLICY,
+                LOCKDOWN_PHASE_NET,
+                LOCKDOWN_OUTCOME_FAILED,
+                5,
+            );
         }
     }
-    shared.emit(policy.epoch, LOCKDOWN_SOURCE_UEVENT, reason, phase, outcome, detail);
+    shared.emit(
+        policy.epoch,
+        LOCKDOWN_SOURCE_UEVENT,
+        reason,
+        phase,
+        outcome,
+        detail,
+    );
 }
 
 /// Drains a source until stopped or closed. Public for the fake-source test.
-pub(crate) fn run(source: &mut dyn UeventSource, shared: &LockdownShared, usb_paths: &lockdown_usb::UsbPaths, stop: &AtomicBool) {
+pub(crate) fn run(
+    source: &mut dyn UeventSource,
+    shared: &LockdownShared,
+    usb_paths: &lockdown_usb::UsbPaths,
+    stop: &AtomicBool,
+) {
     while !stop.load(Ordering::Relaxed) {
         match source.next() {
             Poll::Timeout => {}
@@ -313,7 +381,11 @@ pub(crate) struct Monitor {
 }
 
 impl Monitor {
-    fn spawn(source: Box<dyn UeventSource + Send>, shared: Arc<LockdownShared>, usb_paths: lockdown_usb::UsbPaths) -> Result<Self, String> {
+    fn spawn(
+        source: Box<dyn UeventSource + Send>,
+        shared: Arc<LockdownShared>,
+        usb_paths: lockdown_usb::UsbPaths,
+    ) -> Result<Self, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let thread_stop = Arc::clone(&stop);
         let join = std::thread::Builder::new()
@@ -323,7 +395,10 @@ impl Monitor {
                 run(source.as_mut(), &shared, &usb_paths, &thread_stop);
             })
             .map_err(|_| "uevent-thread-spawn-failed".to_owned())?;
-        Ok(Self { stop, join: Some(join) })
+        Ok(Self {
+            stop,
+            join: Some(join),
+        })
     }
 
     pub(crate) fn stop(&mut self) {
@@ -336,13 +411,20 @@ impl Monitor {
 
 /// Starts the real kobject-uevent monitor (§2). `Err` means the capability is
 /// missing; the caller reports it honestly as degraded.
-pub(crate) fn start(shared: Arc<LockdownShared>, usb_paths: lockdown_usb::UsbPaths) -> Result<Monitor, String> {
+pub(crate) fn start(
+    shared: Arc<LockdownShared>,
+    usb_paths: lockdown_usb::UsbPaths,
+) -> Result<Monitor, String> {
     Monitor::spawn(Box::new(NetlinkSource::open()?), shared, usb_paths)
 }
 
 /// Starts a monitor from an injected source (tests, no root required).
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn start_with_source(source: Box<dyn UeventSource + Send>, shared: Arc<LockdownShared>, usb_paths: lockdown_usb::UsbPaths) -> Result<Monitor, String> {
+pub(crate) fn start_with_source(
+    source: Box<dyn UeventSource + Send>,
+    shared: Arc<LockdownShared>,
+    usb_paths: lockdown_usb::UsbPaths,
+) -> Result<Monitor, String> {
     Monitor::spawn(source, shared, usb_paths)
 }
 
@@ -353,7 +435,8 @@ pub(crate) fn start_with_source(source: Box<dyn UeventSource + Send>, shared: Ar
 impl crate::lockdown::LockdownCore {
     /// Emits one lifecycle event with the current epoch (§5 wire source).
     pub(crate) fn emit(&self, source: u8, reason: u8, phase: u8, outcome: u8, detail: u64) {
-        self.shared.emit(self.epoch, source, reason, phase, outcome, detail);
+        self.shared
+            .emit(self.epoch, source, reason, phase, outcome, detail);
     }
 
     /// Publishes the arm policy/epoch the monitor acts on.
@@ -393,9 +476,23 @@ impl crate::lockdown::LockdownCore {
     /// Writes one §3 state word and verifies it with an array read-back.
     pub(crate) fn write_word_verified(&self, mode: u8, flags: u8) -> Result<(), &'static str> {
         let word = encode_lockdown_word(self.epoch, mode, flags);
-        self.shared.word.write(word).map_err(|_| "state-map-write-failed")?;
-        match decode_lockdown_word(self.shared.word.read().map_err(|_| "state-map-read-failed")?) {
-            Some(decoded) if decoded.epoch == self.epoch && decoded.mode == mode && decoded.flags == flags => Ok(()),
+        self.shared
+            .word
+            .write(word)
+            .map_err(|_| "state-map-write-failed")?;
+        match decode_lockdown_word(
+            self.shared
+                .word
+                .read()
+                .map_err(|_| "state-map-read-failed")?,
+        ) {
+            Some(decoded)
+                if decoded.epoch == self.epoch
+                    && decoded.mode == mode
+                    && decoded.flags == flags =>
+            {
+                Ok(())
+            }
             _ => Err("state-map-readback-mismatch"),
         }
     }
@@ -451,23 +548,38 @@ mod tests {
     use super::*;
 
     fn raw(devpath: &str, subsystem: &str, action: &str) -> Vec<u8> {
-        format!("{action}@{devpath}\0ACTION={action}\0SUBSYSTEM={subsystem}\0DEVPATH={devpath}\0").into_bytes()
+        format!("{action}@{devpath}\0ACTION={action}\0SUBSYSTEM={subsystem}\0DEVPATH={devpath}\0")
+            .into_bytes()
     }
 
     #[test]
     fn parser_reads_closed_fields_and_rejects_garbage() {
-        let message = parse_message(&raw("/devices/pci0000:00/usb1/1-2", "usb", "add")).expect("usb add");
+        let message =
+            parse_message(&raw("/devices/pci0000:00/usb1/1-2", "usb", "add")).expect("usb add");
         assert_eq!(message.action, UeventAction::Add);
         assert_eq!(message.subsystem, UeventSubsystem::Usb);
         assert_eq!(message.devpath, "/devices/pci0000:00/usb1/1-2");
-        let tb = parse_message(&raw("/devices/pci0000:00/0000:00:0d.2/domain0/0-1", "thunderbolt", "add")).expect("tb add");
+        let tb = parse_message(&raw(
+            "/devices/pci0000:00/0000:00:0d.2/domain0/0-1",
+            "thunderbolt",
+            "add",
+        ))
+        .expect("tb add");
         assert_eq!(tb.subsystem, UeventSubsystem::Thunderbolt);
-        assert_eq!(parse_message(&raw("/devices/x", "usb", "remove")).map(|m| m.action), Some(UeventAction::Remove));
+        assert_eq!(
+            parse_message(&raw("/devices/x", "usb", "remove")).map(|m| m.action),
+            Some(UeventAction::Remove)
+        );
         assert!(parse_message(b"").is_none());
         // Without a DEVPATH key the first token's path is authoritative.
-        assert_eq!(parse_message(b"add@/devices/x\0SUBSYSTEM=usb\0").map(|m| m.devpath), Some("/devices/x".to_owned()));
+        assert_eq!(
+            parse_message(b"add@/devices/x\0SUBSYSTEM=usb\0").map(|m| m.devpath),
+            Some("/devices/x".to_owned())
+        );
         assert!(parse_message(b"add@/devices/x\0SUBSYSTEM=net\0DEVPATH=/devices/x\0").is_none());
-        assert!(parse_message(b"add@/devices/../x\0SUBSYSTEM=usb\0DEVPATH=/devices/../x\0").is_none());
+        assert!(
+            parse_message(b"add@/devices/../x\0SUBSYSTEM=usb\0DEVPATH=/devices/../x\0").is_none()
+        );
         assert!(parse_message(&[0xff, 0xfe, 0, 0]).is_none());
         assert!(is_interface("/devices/pci0000:00/usb1/1-2/1-2:1.0"));
         assert!(!is_interface("/devices/pci0000:00/usb1/1-2"));
@@ -480,24 +592,35 @@ mod tests {
         let paths = lockdown_usb::UsbPaths::new(root.join("sys"));
         let shared = crate::LockdownShared::new(
             Arc::new(crate::tests::MemoryWordStore::new()),
-            crate::UeventPolicy { arm: ArmMode::Locked, auto_network_drop: false, allow_loopback: true, epoch: 7 },
+            crate::UeventPolicy {
+                arm: ArmMode::Locked,
+                auto_network_drop: false,
+                allow_loopback: true,
+                epoch: 7,
+            },
         );
         // Class-00 parent with a late mass-storage interface: the interface
         // uevent has to resolve and block the parent device.
         let parent = root.join("sys/devices/pci0000:00/usb1/1-9");
         fs::create_dir_all(&parent).expect("parent device dir");
-        for (name, value) in
-            [("bDeviceClass", "00"), ("bNumInterfaces", "01"), ("bNumConfigurations", "01"), ("authorized", "1")]
-        {
+        for (name, value) in [
+            ("bDeviceClass", "00"),
+            ("bNumInterfaces", "01"),
+            ("bNumConfigurations", "01"),
+            ("authorized", "1"),
+        ] {
             fs::write(parent.join(name), format!("{value}\n")).expect(name);
         }
         let interface = parent.join("1-9:1.0");
         fs::create_dir_all(&interface).expect("interface dir");
         fs::write(interface.join("bInterfaceClass"), "08\n").expect("interface class");
-        let message = parse_message(&raw("/devices/pci0000:00/usb1/1-9/1-9:1.0", "usb", "add")).expect("interface add");
+        let message = parse_message(&raw("/devices/pci0000:00/usb1/1-9/1-9:1.0", "usb", "add"))
+            .expect("interface add");
         handle_message(&shared, &paths, &message);
         assert_eq!(
-            fs::read_to_string(parent.join("authorized")).unwrap().trim(),
+            fs::read_to_string(parent.join("authorized"))
+                .unwrap()
+                .trim(),
             "0",
             "late storage interface must deauthorize the parent"
         );
@@ -510,19 +633,35 @@ mod tests {
         // complete and the parent policy is Console, not Block.
         let console = root.join("sys/devices/pci0000:00/usb1/1-10");
         fs::create_dir_all(&console).expect("console device dir");
-        for (name, value) in
-            [("bDeviceClass", "03"), ("bNumInterfaces", "01"), ("bNumConfigurations", "01"), ("authorized", "1")]
-        {
+        for (name, value) in [
+            ("bDeviceClass", "03"),
+            ("bNumInterfaces", "01"),
+            ("bNumConfigurations", "01"),
+            ("authorized", "1"),
+        ] {
             fs::write(console.join(name), format!("{value}\n")).expect(name);
         }
         let console_interface = console.join("1-10:1.0");
         fs::create_dir_all(&console_interface).expect("console interface dir");
-        fs::write(console_interface.join("bInterfaceClass"), "03\n").expect("console interface class");
-        let console_message = parse_message(&raw("/devices/pci0000:00/usb1/1-10/1-10:1.0", "usb", "add")).expect("console iface add");
+        fs::write(console_interface.join("bInterfaceClass"), "03\n")
+            .expect("console interface class");
+        let console_message =
+            parse_message(&raw("/devices/pci0000:00/usb1/1-10/1-10:1.0", "usb", "add"))
+                .expect("console iface add");
         handle_message(&shared, &paths, &console_message);
-        assert_eq!(fs::read_to_string(console.join("authorized")).unwrap().trim(), "1");
+        assert_eq!(
+            fs::read_to_string(console.join("authorized"))
+                .unwrap()
+                .trim(),
+            "1"
+        );
         // Non-add actions on an interface are still ignored (not a policy trigger).
-        let remove = parse_message(&raw("/devices/pci0000:00/usb1/1-9/1-9:1.0", "usb", "remove")).expect("interface remove");
+        let remove = parse_message(&raw(
+            "/devices/pci0000:00/usb1/1-9/1-9:1.0",
+            "usb",
+            "remove",
+        ))
+        .expect("interface remove");
         handle_message(&shared, &paths, &remove);
         assert_eq!(shared.uevent_counters(), (2, 1, 0));
     }
@@ -539,7 +678,8 @@ mod tests {
             Arc::new(crate::tests::MemoryWordStore::new()),
             crate::UeventPolicy::default(),
         );
-        let monitor = start(Arc::new(shared), lockdown_usb::UsbPaths::system()).expect("netlink monitor");
+        let monitor =
+            start(Arc::new(shared), lockdown_usb::UsbPaths::system()).expect("netlink monitor");
         drop(monitor);
     }
 }

@@ -148,7 +148,10 @@ mod tests {
                 false,
             )
             .expect_err("post-rotation overwrite must still fail closed");
-        assert!(conflict.to_string().contains("different identity"), "{conflict}");
+        assert!(
+            conflict.to_string().contains("different identity"),
+            "{conflict}"
+        );
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -318,7 +321,10 @@ mod tests {
         let _ = child.kill();
         let _ = child.wait();
         let uid = attributed.expect("probe process UID could not be attributed");
-        assert_eq!(uid, target_uid, "attribution must follow /proc/<pid>/status");
+        assert_eq!(
+            uid, target_uid,
+            "attribution must follow /proc/<pid>/status"
+        );
         assert_ne!(uid, CANARY_UID_UNKNOWN);
         if target_uid != 0 {
             assert_ne!(uid, 0, "a non-root accessor must not be attributed as root");

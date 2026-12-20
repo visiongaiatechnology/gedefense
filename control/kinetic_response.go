@@ -19,6 +19,7 @@ var (
 	ErrResponseNotReady     = errors.New("action rejected: kinetic active response is not safely enabled")
 	ErrAutoContainDisabled  = errors.New("action rejected: automatic containment is disabled for target scope")
 	ErrKernelStateDivergent = errors.New("kernel containment state may be divergent")
+	ErrAlreadyEnforced      = errors.New("action skipped: target is already actively enforced at comparable or longer TTL")
 )
 
 // NetworkDecision models a proposed network containment action.
@@ -165,6 +166,21 @@ func (r *KineticResponseEngine) UpdateAllowlist(allowlist []string) {
 			}
 		}
 	}
+}
+
+// ClearTargetReputation resets exponential backoff strike history for a target
+// after an explicit operator unban (BUG-01 / v6.4.5).
+func (r *KineticResponseEngine) ClearTargetReputation(target string) {
+	if r == nil {
+		return
+	}
+	normalized, err := normalizeTarget(target)
+	if err != nil {
+		return
+	}
+	r.mu.Lock()
+	delete(r.reputation, normalized)
+	r.mu.Unlock()
 }
 
 // IsAllowlistProtected verifies if target overlaps with any allowlisted network (Rule 7 & Point 46).
@@ -340,6 +356,15 @@ func (r *KineticResponseEngine) ExecuteDecision(decision NetworkDecision) (Block
 	enforceInKernel := mode == "block" && decision.SuggestedAction == "block"
 
 	previous, hadPrevious := r.state.BlockByTarget(normalizedTarget)
+	// OBS-01 (v6.4.5): avoid redundant policy writes and inflated ban counters when
+	// a target is already actively enforced in the kernel by Kinetic and the new
+	// expiry does not meaningfully extend the ban window (e.g. already at maxTTL).
+	if hadPrevious && previous.Source == "kinetic" && (!enforceInKernel || previous.Enforced) {
+		proposedExpiry := now.Add(ttl)
+		if !proposedExpiry.After(previous.ExpiresAt.Add(5 * time.Minute)) {
+			return previous, ErrAlreadyEnforced
+		}
+	}
 
 	// Apply block to State
 	maxBlocks := r.cfg.Defense.MaxBlockEntries

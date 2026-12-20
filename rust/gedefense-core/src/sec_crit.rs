@@ -1,4 +1,4 @@
-﻿//! V6.3.0 AP-9 (S12) â€” high-priority security evidence drain (`SEC_CRIT_*`).
+//! V6.3.0 AP-9 (S12) â€” high-priority security evidence drain (`SEC_CRIT_*`).
 //!
 //! Core-side owner of the two-class telemetry contract implemented by
 //! `rust/gedefense-ebpf/src/sec_crit.rs`:
@@ -83,7 +83,8 @@ pub(crate) struct SecCritCore {
     /// its contents are kernel-owned; the core never enumerates it. The field
     /// keeps the map handle alive for the lifetime of the core like every
     /// other mandatory map.
-    _buckets: AyaHashMap<MapData, [u8; SEC_CRIT_BUCKET_KEY_BYTES], [u8; SEC_CRIT_BUCKET_VALUE_BYTES]>,
+    _buckets:
+        AyaHashMap<MapData, [u8; SEC_CRIT_BUCKET_KEY_BYTES], [u8; SEC_CRIT_BUCKET_VALUE_BYTES]>,
     /// Random per-boot epoch rendered into the state word's low 32 bits.
     epoch: u64,
     enabled: bool,

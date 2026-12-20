@@ -289,7 +289,10 @@ mod tests {
                 let mut event = sample();
                 event.source = source;
                 event.action = action;
-                assert_eq!(decode_sec_crit_event(&encode_sec_crit_event(&event)), Some(event));
+                assert_eq!(
+                    decode_sec_crit_event(&encode_sec_crit_event(&event)),
+                    Some(event)
+                );
             }
         }
     }

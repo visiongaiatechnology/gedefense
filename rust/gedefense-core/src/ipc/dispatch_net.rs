@@ -453,7 +453,9 @@ pub(crate) fn dispatch(core: &mut KernelCore, parts: &[&str]) -> Result<Option<S
         ["ADD", target] => core.add(target).map(|_| "added".into()),
         ["DEL", target] => core.del(target).map(|_| "deleted".into()),
         ["CONTAIN_ADD", target] => core.contain_add(target).map(|_| "contained".into()),
-        ["CONTAIN_DEL", target] => core.contain_del(target).map(|_| "containment deleted".into()),
+        ["CONTAIN_DEL", target] => core
+            .contain_del(target)
+            .map(|_| "containment deleted".into()),
         ["ALLOW_ADD", target] => core.allow_add(target).map(|_| "allowlisted".into()),
         ["ALLOW_DEL", target] => core
             .allow_del(target)

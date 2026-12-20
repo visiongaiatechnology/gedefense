@@ -18,9 +18,9 @@
 mod exec_inode;
 mod layout;
 mod parser;
-mod titan;
 #[cfg(test)]
 mod tests;
+mod titan;
 
 pub(crate) use self::exec_inode::*;
 pub(crate) use self::layout::*;

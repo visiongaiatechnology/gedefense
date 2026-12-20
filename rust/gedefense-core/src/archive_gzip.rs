@@ -6,8 +6,8 @@
 //! (so `payload.tar.gz` is unwrapped to `payload.tar` and inspected as TAR).
 //! Trailing bytes that are not another GZIP member are fail-closed malformed.
 
-use crate::archive_scan::{ArchiveError, Finding, Inspector};
 use crate::archive_deflate::{inflate, DeflateError};
+use crate::archive_scan::{ArchiveError, Finding, Inspector};
 use std::io::{Read, Seek, SeekFrom};
 
 const GZIP_MAGIC: &[u8; 2] = b"\x1f\x8b";

@@ -11,14 +11,18 @@ use std::sync::Arc;
 pub const ABI: &str = "cell-runtime-v1";
 #[allow(dead_code)]
 pub const KEY_LEN: usize = 32;
-pub const DEFAULT_CELL_UID: u32 = 65534; pub const DEFAULT_CELL_GID: u32 = 65534;
+pub const DEFAULT_CELL_UID: u32 = 65534;
+pub const DEFAULT_CELL_GID: u32 = 65534;
 /// Hard admission cap for concurrent cells (spec §3: ≤64).
 pub const MAX_ACTIVE_CELLS: usize = 64;
 pub const HARD_MAX_INPUT_BYTES: u64 = 8 * 1024 * 1024;
 pub const HARD_MAX_EXPORT_BYTES: u64 = 2 * 1024 * 1024;
-pub const MIN_TTL_SECONDS: u64 = 5; pub const MAX_TTL_SECONDS: u64 = 3600;
-pub const MAX_ARGV: usize = 32; pub const MAX_ENV_ALLOW: usize = 16;
-pub const MAX_RETAINED_EXPORTS: usize = 16; pub const MAX_PROFILE_ID_LEN: usize = 64;
+pub const MIN_TTL_SECONDS: u64 = 5;
+pub const MAX_TTL_SECONDS: u64 = 3600;
+pub const MAX_ARGV: usize = 32;
+pub const MAX_ENV_ALLOW: usize = 16;
+pub const MAX_RETAINED_EXPORTS: usize = 16;
+pub const MAX_PROFILE_ID_LEN: usize = 64;
 
 pub type ProfileId = String;
 
@@ -86,7 +90,11 @@ impl Profile {
             && (1..=HARD_MAX_INPUT_BYTES).contains(&self.max_input_bytes)
             && (1..=HARD_MAX_EXPORT_BYTES).contains(&self.max_export_bytes)
             && (MIN_TTL_SECONDS..=MAX_TTL_SECONDS).contains(&self.ttl_max_seconds);
-        if ok { Ok(()) } else { Err(ErrorCode::ProfileInvalid) }
+        if ok {
+            Ok(())
+        } else {
+            Err(ErrorCode::ProfileInvalid)
+        }
     }
 }
 
@@ -101,14 +109,20 @@ pub struct InputMeta {
 
 impl InputMeta {
     pub fn validate(&self, max_input_bytes: u64) -> Result<(), ErrorCode> {
-        if !is_hex(&self.token, 32) || !is_hex(&self.sha256, 64) || self.size == 0
-            || self.size > max_input_bytes || self.size > HARD_MAX_INPUT_BYTES {
+        if !is_hex(&self.token, 32)
+            || !is_hex(&self.sha256, 64)
+            || self.size == 0
+            || self.size > max_input_bytes
+            || self.size > HARD_MAX_INPUT_BYTES
+        {
             return Err(ErrorCode::InputInvalid);
         }
         Ok(())
     }
     /// The only accepted staging file name for this token.
-    pub fn file_name(&self) -> String { format!("{}.bin", self.token) }
+    pub fn file_name(&self) -> String {
+        format!("{}.bin", self.token)
+    }
 }
 
 /// Client-supplied resource caps, clamped against profile/wire hard caps.
@@ -122,12 +136,25 @@ pub struct Limits {
 
 impl Limits {
     pub fn new(ttl_seconds: u64, max_rss_bytes: u64, max_pids: u64, max_export_bytes: u64) -> Self {
-        Limits { ttl_seconds, max_rss_bytes, max_pids, max_export_bytes }
+        Limits {
+            ttl_seconds,
+            max_rss_bytes,
+            max_pids,
+            max_export_bytes,
+        }
     }
     /// Clamp against profile + hard caps; never widens a client request.
-    pub fn clamp_for(profile: &Profile, ttl_seconds: u64, max_rss_bytes: u64, max_pids: u64) -> Self {
+    pub fn clamp_for(
+        profile: &Profile,
+        ttl_seconds: u64,
+        max_rss_bytes: u64,
+        max_pids: u64,
+    ) -> Self {
         Limits {
-            ttl_seconds: ttl_seconds.clamp(MIN_TTL_SECONDS, profile.ttl_max_seconds.min(MAX_TTL_SECONDS)),
+            ttl_seconds: ttl_seconds.clamp(
+                MIN_TTL_SECONDS,
+                profile.ttl_max_seconds.min(MAX_TTL_SECONDS),
+            ),
             max_rss_bytes: max_rss_bytes.clamp(16 * 1024 * 1024, 4 * 1024 * 1024 * 1024),
             max_pids: max_pids.clamp(4, 256),
             max_export_bytes: profile.max_export_bytes.min(HARD_MAX_EXPORT_BYTES),
@@ -135,9 +162,15 @@ impl Limits {
     }
     pub fn validate(&self) -> Result<(), ErrorCode> {
         let ok = (MIN_TTL_SECONDS..=MAX_TTL_SECONDS).contains(&self.ttl_seconds)
-            && self.max_rss_bytes > 0 && self.max_pids > 0
-            && self.max_export_bytes > 0 && self.max_export_bytes <= HARD_MAX_EXPORT_BYTES;
-        if ok { Ok(()) } else { Err(ErrorCode::BadRequest) }
+            && self.max_rss_bytes > 0
+            && self.max_pids > 0
+            && self.max_export_bytes > 0
+            && self.max_export_bytes <= HARD_MAX_EXPORT_BYTES;
+        if ok {
+            Ok(())
+        } else {
+            Err(ErrorCode::BadRequest)
+        }
     }
 }
 
@@ -195,29 +228,50 @@ pub struct CellHandle {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExportMeta { pub size: u64, pub sha256: String, pub kind: String }
+pub struct ExportMeta {
+    pub size: u64,
+    pub sha256: String,
+    pub kind: String,
+}
 
 /// Lifecycle state machine (spec §6). `Requested`/`Spawned` document the full
 /// transition sequence; `create` reports `Isolated` only after a successful spawn.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CellState { Requested, Spawned, Isolated, Expiring, Burning, Burned, Failed }
+pub enum CellState {
+    Requested,
+    Spawned,
+    Isolated,
+    Expiring,
+    Burning,
+    Burned,
+    Failed,
+}
 
 impl CellState {
     pub fn as_str(self) -> &'static str {
         match self {
-            CellState::Requested => "requested", CellState::Spawned => "spawned",
-            CellState::Isolated => "isolated", CellState::Expiring => "expiring",
-            CellState::Burning => "burning", CellState::Burned => "burned",
+            CellState::Requested => "requested",
+            CellState::Spawned => "spawned",
+            CellState::Isolated => "isolated",
+            CellState::Expiring => "expiring",
+            CellState::Burning => "burning",
+            CellState::Burned => "burned",
             CellState::Failed => "failed",
         }
     }
     pub fn from_str(s: &str) -> Option<CellState> {
         use CellState::*;
-        [Requested, Spawned, Isolated, Expiring, Burning, Burned, Failed]
-            .iter().copied().find(|c| c.as_str() == s)
+        [
+            Requested, Spawned, Isolated, Expiring, Burning, Burned, Failed,
+        ]
+        .iter()
+        .copied()
+        .find(|c| c.as_str() == s)
     }
-    pub fn is_terminal(self) -> bool { matches!(self, CellState::Burned | CellState::Failed) }
+    pub fn is_terminal(self) -> bool {
+        matches!(self, CellState::Burned | CellState::Failed)
+    }
 }
 
 /// Public status record (`CELL_LIST`/reconciliation).
@@ -255,39 +309,73 @@ pub struct BurnLedgerEntry {
 }
 
 const LEDGER_FIELDS: [&str; 10] = [
-    "ts", "uuid", "generation", "cgroup_id", "profile", "reason", "export_size", "export_sha256",
-    "evidence_id", "kind",
+    "ts",
+    "uuid",
+    "generation",
+    "cgroup_id",
+    "profile",
+    "reason",
+    "export_size",
+    "export_sha256",
+    "evidence_id",
+    "kind",
 ];
 
 impl BurnLedgerEntry {
     /// Serialize as one bounded line, values sanitized to payload-safe chars.
     pub fn to_line(&self) -> String {
         let values = [
-            self.ts.to_string(), token_or_dash(&self.uuid), self.generation.to_string(),
-            self.cgroup_id.to_string(), token_or_dash(&self.profile), token_or_dash(&self.reason),
-            self.export_size.to_string(), token_or_dash(&self.export_sha256),
-            token_or_dash(&self.evidence_id), token_or_dash(&self.kind),
+            self.ts.to_string(),
+            token_or_dash(&self.uuid),
+            self.generation.to_string(),
+            self.cgroup_id.to_string(),
+            token_or_dash(&self.profile),
+            token_or_dash(&self.reason),
+            self.export_size.to_string(),
+            token_or_dash(&self.export_sha256),
+            token_or_dash(&self.evidence_id),
+            token_or_dash(&self.kind),
         ];
-        let body: Vec<String> = LEDGER_FIELDS.iter().zip(values).map(|(k, v)| format!("{}={}", k, v)).collect();
+        let body: Vec<String> = LEDGER_FIELDS
+            .iter()
+            .zip(values)
+            .map(|(k, v)| format!("{}={}", k, v))
+            .collect();
         format!("{}\n", body.join("\u{1f}"))
     }
 
     /// Parse one ledger line (reconciliation tests).
     pub fn from_line(line: &str) -> Option<BurnLedgerEntry> {
         let parts: Vec<&str> = line.trim_end_matches('\n').split('\u{1f}').collect();
-        if parts.len() != LEDGER_FIELDS.len() { return None; }
+        if parts.len() != LEDGER_FIELDS.len() {
+            return None;
+        }
         let mut vals: Vec<&str> = Vec::with_capacity(parts.len());
         for (part, expected) in parts.iter().zip(LEDGER_FIELDS) {
             let (k, v) = part.split_once('=')?;
-            if k != expected { return None; }
+            if k != expected {
+                return None;
+            }
             vals.push(v);
         }
-        let s = |v: &str| if v == "-" { String::new() } else { v.to_string() };
+        let s = |v: &str| {
+            if v == "-" {
+                String::new()
+            } else {
+                v.to_string()
+            }
+        };
         Some(BurnLedgerEntry {
-            ts: vals[0].parse().ok()?, uuid: s(vals[1]), generation: vals[2].parse().ok()?,
-            cgroup_id: vals[3].parse().ok()?, profile: s(vals[4]), reason: s(vals[5]),
-            export_size: vals[6].parse().ok()?, export_sha256: s(vals[7]),
-            evidence_id: s(vals[8]), kind: s(vals[9]),
+            ts: vals[0].parse().ok()?,
+            uuid: s(vals[1]),
+            generation: vals[2].parse().ok()?,
+            cgroup_id: vals[3].parse().ok()?,
+            profile: s(vals[4]),
+            reason: s(vals[5]),
+            export_size: vals[6].parse().ok()?,
+            export_sha256: s(vals[7]),
+            evidence_id: s(vals[8]),
+            kind: s(vals[9]),
         })
     }
 }
@@ -304,18 +392,34 @@ pub struct Health {
 
 impl Health {
     pub fn healthy(active_cells: usize, burned_total: u64, started_at: u64) -> Self {
-        Health { state: "ok".into(), active_cells, burned_total, last_error: None, started_at }
+        Health {
+            state: "ok".into(),
+            active_cells,
+            burned_total,
+            last_error: None,
+            started_at,
+        }
     }
     pub fn degraded(last_error: &str, burned_total: u64, started_at: u64) -> Self {
-        Health { state: "degraded".into(), active_cells: 0, burned_total,
-            last_error: Some(token_or_dash(last_error)), started_at }
+        Health {
+            state: "degraded".into(),
+            active_cells: 0,
+            burned_total,
+            last_error: Some(token_or_dash(last_error)),
+            started_at,
+        }
     }
     pub fn payload_fields(&self) -> Vec<(&'static str, String)> {
         vec![
-            ("state", self.state.clone()), ("active_cells", self.active_cells.to_string()),
+            ("state", self.state.clone()),
+            ("active_cells", self.active_cells.to_string()),
             ("burned_total", self.burned_total.to_string()),
-            ("last_error", self.last_error.clone().unwrap_or_else(|| "none".into())),
-            ("started_at", self.started_at.to_string()), ("abi", ABI.to_string()),
+            (
+                "last_error",
+                self.last_error.clone().unwrap_or_else(|| "none".into()),
+            ),
+            ("started_at", self.started_at.to_string()),
+            ("abi", ABI.to_string()),
         ]
     }
 }
@@ -335,11 +439,14 @@ pub struct Capabilities {
 impl Capabilities {
     pub fn payload_fields(&self) -> Vec<(&'static str, String)> {
         vec![
-            ("abi", ABI.to_string()), ("sandbox", self.sandbox.to_string()),
-            ("profiles", self.profiles.join(",")), ("max_concurrent", self.max_concurrent.to_string()),
+            ("abi", ABI.to_string()),
+            ("sandbox", self.sandbox.to_string()),
+            ("profiles", self.profiles.join(",")),
+            ("max_concurrent", self.max_concurrent.to_string()),
             ("input_bytes", self.max_input_bytes.to_string()),
             ("export_bytes", self.max_export_bytes.to_string()),
-            ("ttl_max", self.ttl_max_seconds.to_string()), ("bpf_lsm", self.bpf_lsm.clone()),
+            ("ttl_max", self.ttl_max_seconds.to_string()),
+            ("bpf_lsm", self.bpf_lsm.clone()),
         ]
     }
 }
@@ -356,64 +463,105 @@ pub fn is_payload_value(s: &str) -> bool {
 }
 
 fn is_profile_id(s: &str) -> bool {
-    !s.is_empty() && s.len() <= MAX_PROFILE_ID_LEN
-        && s.bytes().all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
+    !s.is_empty()
+        && s.len() <= MAX_PROFILE_ID_LEN
+        && s.bytes()
+            .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b'-'))
 }
 
 fn is_argv_value(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 1024 && !s.bytes().any(|b| b == 0 || b == b'\n' || b == b'\r' || b == 0x1f)
+    !s.is_empty()
+        && s.len() <= 1024
+        && !s
+            .bytes()
+            .any(|b| b == 0 || b == b'\n' || b == b'\r' || b == 0x1f)
 }
 
 fn is_env_name(s: &str) -> bool {
-    let syntax_ok = !s.is_empty() && s.len() <= 64
-        && s.bytes().all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_'));
+    let syntax_ok = !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| matches!(b, b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_'));
     if !syntax_ok || s.starts_with("LD_") {
         return false;
     }
     !matches!(
         s,
-        "GCONV_PATH" | "GETCONF_DIR" | "HOSTALIASES" | "LOCALDOMAIN" | "LOCPATH"
-            | "MALLOC_TRACE" | "MALLOC_CHECK_" | "NLSPATH" | "RESOLV_HOST_CONF"
-            | "RES_OPTIONS" | "IFS" | "ENV" | "BASH_ENV"
+        "GCONV_PATH"
+            | "GETCONF_DIR"
+            | "HOSTALIASES"
+            | "LOCALDOMAIN"
+            | "LOCPATH"
+            | "MALLOC_TRACE"
+            | "MALLOC_CHECK_"
+            | "NLSPATH"
+            | "RESOLV_HOST_CONF"
+            | "RES_OPTIONS"
+            | "IFS"
+            | "ENV"
+            | "BASH_ENV"
     )
 }
 
 /// Ledger/sanitized-string helper: keep payload-safe chars, replace the rest.
 pub fn token_or_dash(s: &str) -> String {
-    let mut out: String = s.bytes().take(256)
+    let mut out: String = s
+        .bytes()
+        .take(256)
         .filter_map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b':' | b'/' | b'+' | b'-' => Some(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b':' | b'/' | b'+' | b'-' => {
+                Some(b as char)
+            }
             _ => Some('-'),
-        }).collect();
-    if out.is_empty() { out.push('-'); }
+        })
+        .collect();
+    if out.is_empty() {
+        out.push('-');
+    }
     out
 }
 
 /// Helper capabilities (Unit `CapabilityBoundingSet`, spec §4.9; `CAP_CHOWN` for staging/export ownership).
 pub const REQUIRED_CAPABILITIES: [(&str, u32); 6] = [
-    ("CAP_SYS_ADMIN", 21), ("CAP_SETUID", 7), ("CAP_SETGID", 6),
-    ("CAP_KILL", 5), ("CAP_SYS_RESOURCE", 24), ("CAP_CHOWN", 0),
+    ("CAP_SYS_ADMIN", 21),
+    ("CAP_SETUID", 7),
+    ("CAP_SETGID", 6),
+    ("CAP_KILL", 5),
+    ("CAP_SYS_RESOURCE", 24),
+    ("CAP_CHOWN", 0),
 ];
 
-pub fn required_capabilities() -> &'static [(&'static str, u32)] { &REQUIRED_CAPABILITIES }
+pub fn required_capabilities() -> &'static [(&'static str, u32)] {
+    &REQUIRED_CAPABILITIES
+}
 
 /// Effective capability mask from `/proc/self/status` (`CapEff:` hex, unprivileged).
 pub fn cap_effective() -> Result<u64, ErrorCode> {
     let status = std::fs::read_to_string("/proc/self/status").map_err(|_| ErrorCode::Internal)?;
-    let line = status.lines().find(|l| l.starts_with("CapEff:")).ok_or(ErrorCode::Internal)?;
+    let line = status
+        .lines()
+        .find(|l| l.starts_with("CapEff:"))
+        .ok_or(ErrorCode::Internal)?;
     let hex = line.split_whitespace().nth(1).ok_or(ErrorCode::Internal)?;
     u64::from_str_radix(hex, 16).map_err(|_| ErrorCode::Internal)
 }
 
 /// Pure decoder: required capability names missing from an effective mask.
 pub fn missing_capabilities(cap_eff: u64) -> Vec<&'static str> {
-    REQUIRED_CAPABILITIES.iter().filter(|(_, bit)| cap_eff & (1u64 << bit) == 0)
-        .map(|(name, _)| *name).collect()
+    REQUIRED_CAPABILITIES
+        .iter()
+        .filter(|(_, bit)| cap_eff & (1u64 << bit) == 0)
+        .map(|(name, _)| *name)
+        .collect()
 }
 
 /// Fail-closed capability self-check for service start and `--check`.
 pub fn check_required_capabilities() -> Result<(), ErrorCode> {
-    if missing_capabilities(cap_effective()?).is_empty() { Ok(()) } else { Err(ErrorCode::SandboxUnavailable) }
+    if missing_capabilities(cap_effective()?).is_empty() {
+        Ok(())
+    } else {
+        Err(ErrorCode::SandboxUnavailable)
+    }
 }
 
 #[cfg(test)]
@@ -421,16 +569,28 @@ pub mod test_support {
     use std::path::{Path, PathBuf};
 
     /// Minimal RAII temp directory (no external crate is available offline).
-    pub struct TempDir { pub path: PathBuf }
+    pub struct TempDir {
+        pub path: PathBuf,
+    }
 
     impl TempDir {
         pub fn new(tag: &str) -> Option<TempDir> {
-            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-            let path = std::env::temp_dir().join(format!("gd-cell-{}-{}-{}", tag, std::process::id(), nanos));
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "gd-cell-{}-{}-{}",
+                tag,
+                std::process::id(),
+                nanos
+            ));
             std::fs::create_dir_all(&path).ok()?;
             Some(TempDir { path })
         }
-        pub fn child(&self, name: &str) -> PathBuf { self.path.join(name) }
+        pub fn child(&self, name: &str) -> PathBuf {
+            self.path.join(name)
+        }
         pub fn write(&self, name: &str, data: &[u8]) -> Option<PathBuf> {
             let p = self.child(name);
             std::fs::write(&p, data).ok()?;
@@ -439,10 +599,14 @@ pub mod test_support {
     }
 
     impl Drop for TempDir {
-        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.path); }
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
     }
 
-    pub fn exists(p: &Path) -> bool { p.exists() }
+    pub fn exists(p: &Path) -> bool {
+        p.exists()
+    }
 }
 
 #[cfg(test)]

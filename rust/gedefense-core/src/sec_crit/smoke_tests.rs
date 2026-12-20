@@ -53,12 +53,7 @@ fn s12_real_kernel_high_priority_ring_smoke() {
         "syscalls",
         "sys_enter_execve",
     );
-    let exec_flush = attach_tracepoint(
-        &mut ebpf,
-        "gedefense_exec",
-        "sched",
-        "sched_process_exec",
-    );
+    let exec_flush = attach_tracepoint(&mut ebpf, "gedefense_exec", "sched", "sched_process_exec");
     let helper_kprobe = attach_helper_kprobe(&mut ebpf);
     eprintln!(
         "S12 smoke attach: exec_enter={exec_enter} exec_flush={exec_flush} helper_kprobe={helper_kprobe}"
@@ -91,7 +86,11 @@ fn s12_real_kernel_high_priority_ring_smoke() {
                 let mut guard_state: AyaArray<MapData, u64> =
                     AyaArray::try_from(map).expect("BPF_GUARD_STATE map type");
                 guard_state
-                    .set(0, gedefense_common::bpf_guard_state_word(0x5ec0_1e11, true), 0)
+                    .set(
+                        0,
+                        gedefense_common::bpf_guard_state_word(0x5ec0_1e11, true),
+                        0,
+                    )
                     .expect("BPF_GUARD_STATE arm");
                 true
             }
@@ -101,9 +100,7 @@ fn s12_real_kernel_high_priority_ring_smoke() {
             }
         }
     } else {
-        eprintln!(
-            "S12 smoke: check_helper_call kprobe unavailable; critical half NOT_TESTED"
-        );
+        eprintln!("S12 smoke: check_helper_call kprobe unavailable; critical half NOT_TESTED");
         false
     };
 
@@ -153,10 +150,7 @@ fn s12_real_kernel_high_priority_ring_smoke() {
         suppressed > 0,
         "the exec flood must be throttled by the token bucket (suppressed={suppressed})"
     );
-    let records = drained
-        .split_once('|')
-        .map(|(_, rest)| rest)
-        .unwrap_or("");
+    let records = drained.split_once('|').map(|(_, rest)| rest).unwrap_or("");
     let has_critical = records.split(',').any(|record| {
         let fields: Vec<&str> = record.split(':').collect();
         fields.len() == 12 && fields[1] == "2"
@@ -194,12 +188,7 @@ fn s12_real_kernel_high_priority_ring_smoke() {
 
 // ------------------------------------------------------------- smoke helpers
 
-fn attach_tracepoint(
-    ebpf: &mut Ebpf,
-    program_name: &str,
-    category: &str,
-    event: &str,
-) -> bool {
+fn attach_tracepoint(ebpf: &mut Ebpf, program_name: &str, category: &str, event: &str) -> bool {
     let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(program_name)) else {
         eprintln!("S12 smoke: program {program_name} missing");
         return false;
@@ -243,7 +232,9 @@ fn attach_helper_kprobe(ebpf: &mut Ebpf) -> bool {
     if candidates.is_empty() {
         candidates.push("check_helper_call".to_owned());
     }
-    let Some(program) = ebpf.program_mut(&crate::chameleon::program_name("gedefense_check_helper_call")) else {
+    let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(
+        "gedefense_check_helper_call",
+    )) else {
         eprintln!("S12 smoke: program gedefense_check_helper_call missing");
         return false;
     };
@@ -256,9 +247,9 @@ fn attach_helper_kprobe(ebpf: &mut Ebpf) -> bool {
                     eprintln!("S12 smoke: check_helper_call kprobe attached to {symbol}");
                     return Ok(());
                 }
-                Err(error) => eprintln!(
-                    "S12 smoke: kprobe attach to {symbol} failed ({error}); trying next"
-                ),
+                Err(error) => {
+                    eprintln!("S12 smoke: kprobe attach to {symbol} failed ({error}); trying next")
+                }
             }
         }
         Err("no check_helper_call symbol candidate attached".into())

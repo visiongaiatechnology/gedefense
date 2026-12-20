@@ -8,10 +8,7 @@ use std::{
     io::{Read, Write},
     os::{
         fd::AsRawFd,
-        unix::{
-            ffi::OsStrExt,
-            fs::OpenOptionsExt,
-        },
+        unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     },
 };
 

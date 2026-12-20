@@ -1,6 +1,4 @@
-use gedefense_common::{
-    dns_capture_tail_len, DNS_CAPTURE_FLAG_SUBDOMAIN_TRUNCATED,
-};
+use gedefense_common::{dns_capture_tail_len, DNS_CAPTURE_FLAG_SUBDOMAIN_TRUNCATED};
 
 use super::*;
 use gedefense_common::{
@@ -23,11 +21,7 @@ fn wire_name(labels: &[&[u8]]) -> Vec<u8> {
 }
 
 /// Builds the kernel producer shape for one name.
-fn event_for(
-    labels: &[&[u8]],
-    qtype: u16,
-    comm: [u8; DNS_CAPTURE_COMM_BYTES],
-) -> DnsCaptureEvent {
+fn event_for(labels: &[&[u8]], qtype: u16, comm: [u8; DNS_CAPTURE_COMM_BYTES]) -> DnsCaptureEvent {
     let wire = wire_name(labels);
     let wire_len = wire.len();
     let fqdn_len = (wire_len - 2) as u8;
@@ -143,9 +137,8 @@ fn event_text_record_has_eight_bounded_fields() {
     // Worst-case 16-record batch fits the documented payload budget.
     let max_record = "18446744073709551615:4294967295:4294967295:4294967295:65535:0011223344556677:00112233445566778899aabbccddeeff0011223344556677:62";
     assert_eq!(max_record.split(':').count(), 8);
-    let worst_batch = max_record.len() * DNS_CAPTURE_MAX_EVENTS_PER_DRAIN
-        + DNS_CAPTURE_MAX_EVENTS_PER_DRAIN
-        + 24;
+    let worst_batch =
+        max_record.len() * DNS_CAPTURE_MAX_EVENTS_PER_DRAIN + DNS_CAPTURE_MAX_EVENTS_PER_DRAIN + 24;
     assert!(worst_batch <= DNS_CAPTURE_MAX_DRAIN_PAYLOAD_BYTES);
     assert!(DNS_CAPTURE_EVENT_WIRE_BYTES >= 64);
 }

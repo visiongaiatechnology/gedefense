@@ -4,7 +4,9 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-use super::policy::{MAX_PENDING_RANSOM_RECORDS, MAX_RANSOM_EVENTS_PER_RESPONSE, MAX_RANSOM_PAYLOAD_BYTES};
+use super::policy::{
+    MAX_PENDING_RANSOM_RECORDS, MAX_RANSOM_EVENTS_PER_RESPONSE, MAX_RANSOM_PAYLOAD_BYTES,
+};
 
 #[derive(Default)]
 pub(crate) struct RansomQueue {
@@ -35,13 +37,17 @@ impl RansomQueue {
             };
             // Reserve room for "<dropped>|" prefix and comma separator inside 2048 B.
             let separator = usize::from(!records.is_empty());
-            if total_bytes.saturating_add(separator).saturating_add(front.len())
+            if total_bytes
+                .saturating_add(separator)
+                .saturating_add(front.len())
                 > MAX_RANSOM_PAYLOAD_BYTES.saturating_sub(32)
             {
                 break;
             }
             if let Some(record) = self.records.pop_front() {
-                total_bytes = total_bytes.saturating_add(separator).saturating_add(record.len());
+                total_bytes = total_bytes
+                    .saturating_add(separator)
+                    .saturating_add(record.len());
                 records.push(record);
             }
         }
@@ -57,5 +63,7 @@ impl RansomQueue {
 }
 
 pub(crate) fn lock_queue(queue: &Mutex<RansomQueue>) -> std::sync::MutexGuard<'_, RansomQueue> {
-    queue.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    queue
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

@@ -204,7 +204,10 @@ impl CanaryBroker {
         let _ = self.persist_manifest();
     }
 
-    pub(super) fn resolve_in_roots(&self, path: &Path) -> Result<(PathBuf, Vec<OsString>), BoxError> {
+    pub(super) fn resolve_in_roots(
+        &self,
+        path: &Path,
+    ) -> Result<(PathBuf, Vec<OsString>), BoxError> {
         let mut best: Option<(usize, PathBuf, Vec<OsString>)> = None;
         for root in self.roots.iter() {
             if !path.starts_with(root) || path == root {

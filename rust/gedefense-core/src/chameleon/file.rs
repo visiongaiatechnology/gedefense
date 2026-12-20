@@ -13,7 +13,11 @@ use std::{
 /// Reads a bounded regular file without following a final symlink and enforces
 /// the documented owner/mode policy: the reader must be root or the file owner,
 /// and the file may not be group/world writable.
-pub(super) fn read_plain_file(path: &Path, max_bytes: usize, label: &str) -> Result<Vec<u8>, BoxError> {
+pub(super) fn read_plain_file(
+    path: &Path,
+    max_bytes: usize,
+    label: &str,
+) -> Result<Vec<u8>, BoxError> {
     let metadata =
         fs::symlink_metadata(path).map_err(|error| format!("{label} is unavailable: {error}"))?;
     if metadata.file_type().is_symlink() {

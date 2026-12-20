@@ -1,6 +1,33 @@
 # Release Notes
 
-## 6.4.1 — 2026-12-06 — GeDefense Compliance Readiness (NIS2 / BSIG / ISO 27001 / BSI) & Botnet-/Protokollierungs-Hotfix *(Current release)*
+## 6.4.5 — 2026-12-20 — Kumulatives Release seit `6.4.3` (Kinetic/L7/IPC-Fixes, A/B-Updater-Fix, Go 1.27.5 & Anti-Spyware `S20`/`S21`) *(Current release)*
+
+**`6.4.5` ist das aktuelle Public-Beta-Release auf Basis von `6.4.3`.** Da die interne Zwischenversion `6.4.4` nicht auf GitHub veröffentlicht wurde, enthält dieses Release **alle Änderungen von `6.4.3` bis `6.4.5`** gebündelt.
+
+> **Wichtiger Upgrade-Hinweis (`<= 6.4.3` → `6.4.5`):** Bestehende Installationen bis einschließlich `6.4.3` müssen **einmalig über `VGT_GeDefense_V6_6.4.5_OneClick.run`** aktualisiert werden. Erst ab `6.4.4`/`6.4.5` ist der reparierte Web-UI-/A/B-Offline-Updater nutzbar (Behebung von `manifest toolchain mismatch` gegen `go1.27.4`, fehlendem `updates/incoming`-Staging `HTTP 503` und `ReferenceError` in `updates-render.js`).
+
+### Highlights (`6.4.3` → `6.4.5`)
+- **Kinetic Unban Reset (`BUG-01`):** `DELETE /api/v1/blocks/{id}` löscht neben dem Kernel-Block auch Kinetic-Sliding-Windows, L7-Blockfenster und Backoff-Reputation der entsperrten IP/CIDR.
+- **HTTP L7 WAF → Kinetic Strikes (`BUG-02`):** Durchgesetzte HTTP-`403`-WAF-Blocks (ohne `429`) speisen `KineticEngine.IngestL7HTTPBlock`, erhöhen `l7_strikes_total` (`L7.HTTP.WAF_BLOCK`) und eskalieren Wiederholungstäter (`>= 5` in `5m`, `L7.HTTP.REPEATED_BLOCK`).
+- **Core-IPC Singleton-Lock & CLI-Guard (`BUG-04` / `CHAIN-001`):** `gedefense-core` prüft CLI-Flags (`--help`/`-h`/`--version`, striktes Reject unbekannter Flags) vor dem Start und hält ein exklusives `flock(2)` auf `<socket>.lock`, sodass kein CLI-Aufruf einen laufenden `core.sock` mehr entfernt.
+- **API- & Kinetic-Hygiene (`BUG-05`, `OBS-01`):** `PUT /api/v1/settings` verweist bei Modulfeldern klar auf `PUT /api/v1/settings/{module}`; `KineticResponseEngine.ExecuteDecision` dedupliziert bereits mit vergleichbarer/maximaler TTL erzwungene Blocks (`ErrAlreadyEnforced`).
+- **A/B-Offline-Updater, Provisioning & `#updates`-UI (aus `6.4.4`):** Toolchain-Prüfung als Mindestversion (`>= expected`) statt exakter Gleichheit (`go`, `node`, `rust`, `rust-ebpf`, `bpf-linker`); `updates/incoming` & `updates-control` (`0700`); `asObject()`/`statusLabel()` in `control/web/updates/updates-render.js`.
+- **Anti-Spyware `S20` & `S21` (aus `6.4.4`):** Low-and-Slow-Credential-/Honey-Read-Taint (`LOW_SLOW_TAINT`, `LruHashMap` `4.096` / `120 s` TTL, `KERNEL_PROBE_KIND_LOW_SLOW_OPEN = 5`, `XDR.S21.LOWSLOW_BEACON`) sowie read-only `O_NOFOLLOW`-Syslog-Saturation-/Timestamp-Skew-Watcher (`XDR.S20.LOG_SATURATION` / `xdr.log_saturation_skew`).
+- **Toolchain:** Go-Release-Floor einheitlich auf **`go1.27.5`** angehoben.
+
+### Verifizierte Artefakte (`6.4.5`, Commit `5197f7d`)
+- `VGT_GeDefense_V6_6.4.5_OneClick.run` — `SHA256: cb9903015943249fd7c88157238f688879f145b7d4a067e104f83adc2ae56315`
+- `VGT_GeDefense_V6_6.4.5_Source.zip` — `SHA256: f041faee1357bb7fd5bec2eb18a2024a389f4b0767747b3994dca98d657a5dc5`
+- Release-Key-Pin (Slot 0): `a9f1c59cab4bd6520b0435ac686bc26a28ad6373666f64f1b7abca1d6446986f`
+
+### Live-Verifikation & Ehrlich `NOT_TESTED`
+- **Live-Server (`2026-12-20`, VGT-Produktivserver):** Upgrade `6.4.4` → `6.4.5`, 6/6 Pflichtchecks PASS (`phase=enforce`, `kernel_policy_state=verified-enforce`, `titan-exec:untrusted`, `attached=0x47f verify_errors=0`, `xdr startup baseline check: checked=5 mismatched=0 tampered=0`, `xdr-baseline.json` 3/3 SHA-256-Match, `gedefense-updater 6.4.5`, `525` aktive Blöcke erhalten).
+- **Noch `NOT_TESTED`:** Neuer vollständiger HardRed-`1.3`-Lauf für `6.4.5` (aktuelle Benchmark-Werte stammen aus `6.4.3`), Live-Web-UI-Upload eines `>= 6.4.5`-A/B-Bundles gegen das reparierte `>=`-Toolchain-Gate sowie Live-`enforce`-`403`-Probe für `BUG-02` auf der Labor-VM (Unit-/Race-Test PASS).
+- **Follow-up `6.4.6`:** Wartungserkennung für nächtliche `unattended-upgrades`/`dpkg`-Läufe unter `ransom_sensor` (ein unter `6.4.4` per `SIGSTOP` pausierter `dpkg`-Lauf wurde im Wartungsfenster per `SIGCONT` sauber beendet) sowie CLI-Wartungsfenster für gepinntes `titan_exec`.
+
+Vollständiges Detail-Changelog: [`CHANGELOG.md`](CHANGELOG.md).
+
+## 6.4.1 — 2026-12-06 — GeDefense Compliance Readiness (NIS2 / BSIG / ISO 27001 / BSI) & Botnet-/Protokollierungs-Hotfix
 
 **`6.4.1` ist das EU/DE-Compliance-Readiness-Release und zugleich der aus der Live-Analyse vom 2026-12-06 vorgezogene P0-Hotfix** gegen synchrone Krypto-/Disk-Überlast durch Botnet-/Scan-Traffic. Es baut auf `6.4.0` (Post-Quantum-Kryptografie + nativer A/B-Offline-Updater) auf; Track A (`6.3.2`) und `6.4.0` bleiben vollständig enthalten.
 
@@ -108,7 +135,7 @@ Details: [`docs/V6.4.1-RELEASE.md`](docs/V6.4.1-RELEASE.md) · Plan: [`docs/V6.4
 
 ## 6.3.0 — 2026-11-26 — GeDefense Vasili Edition (Anti-Spyware `AP-0`–`AP-9`, Kernel Resilience, Refactoring & HardRed 1.3 Validation)
 
-**6.3.0 is the current Anti-Spyware, eBPF Rootkit-Defense, and Architectural Refactoring release.** Building on `6.2.1`, it introduces the ten coordinated Anti-Spyware & Kernel-Resilience planes (`AP-0`–`AP-9`), executes the 5-wave clean structural modularization across Go control/gateway, WebUI, Rust core/eBPF, and 10-stage security audits, and adds post-release stability fixes (`cross_view` 15-char `BPF_OBJ_NAME_LEN` matching, `persistenceBenignRootProcRead` non-attach procfs status triage, multi-CPU `sec_crit` SMP skew tolerance, dynamic local-host `StyX` mask exclusion, and pooled PHP-FPM panel worker isolation). Full specification: [`docs/ANTISPYWARE.md`](docs/ANTISPYWARE.md) · Benchmark dossier: [`benchmarks/vgt-hardred-6.3.0/`](benchmarks/vgt-hardred-6.3.0/).
+**6.3.0 is the current Anti-Spyware, eBPF Rootkit-Defense, and Architectural Refactoring release.** Building on `6.2.1`, it introduces the ten coordinated Anti-Spyware & Kernel-Resilience planes (`AP-0`–`AP-9`), executes the 5-wave clean structural modularization across Go control/gateway, WebUI, Rust core/eBPF, and 10-stage security audits, and adds post-release stability fixes (`cross_view` 15-char `BPF_OBJ_NAME_LEN` matching, `persistenceBenignRootProcRead` non-attach procfs status triage, multi-CPU `sec_crit` SMP skew tolerance, dynamic local-host `StyX` mask exclusion, and pooled PHP-FPM panel worker isolation). Full specification: [`docs/ANTISPYWARE.md`](docs/ANTISPYWARE.md) · Benchmark dossier: [`benchmarks/vgt-hardred-6.3.0/`](benchmarks/vgt-hardred-6.4.3/).
 
 > **VGT Benchmark Validation (`6.3.0`):** Measured with the VGT-owned, reproducible **[VGT HardRed](https://github.com/visiongaiatechnology/redhard)** harness (not an external third-party certification): **HardRed 1.2 Standard Security Benchmark** **`94.95 / 100 · PASS`** (`96.73` Efficacy · `100.0` FP-Resilience vs. `6.2.1` `94.73`), **ARES 1.2** Design **`86.90`** / Runtime **`96.68`** / Adaptive **`93.46`** / Self-Protection **`90.00`**, and **HardRed 1.3 + Anti-Spyware (`S16`–`S20`)** **`90.09 / 100 · PASS`** (`100.0%` Det TPR / `75.0%` Prev TPR / `0.0%` Protection-FPR across all domains; ARES 1.3 `86.90 / 96.52 / 87.70`, `54/54` chains interrupted).
 

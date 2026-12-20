@@ -165,7 +165,10 @@ pub const fn cross_view_kind_domain_valid(domain: u8, kind: u8) -> bool {
         CROSS_VIEW_DOMAIN_PIN_VIEW => kind == CROSS_VIEW_KIND_PIN_MISMATCH,
         CROSS_VIEW_DOMAIN_NETLINK_FILTER => kind == CROSS_VIEW_KIND_RAW_TAP_FILTER,
         CROSS_VIEW_DOMAIN_MAP_NAME_VIEW => {
-            matches!(kind, CROSS_VIEW_KIND_HIDDEN_PROG | CROSS_VIEW_KIND_HIDDEN_MAP)
+            matches!(
+                kind,
+                CROSS_VIEW_KIND_HIDDEN_PROG | CROSS_VIEW_KIND_HIDDEN_MAP
+            )
         }
         _ => false,
     }

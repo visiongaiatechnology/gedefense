@@ -26,12 +26,16 @@ pub(crate) enum DevicePolicy {
 pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= MAX_NAME_BYTES
-        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'))
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-' | b':'))
 }
 
 fn read_trimmed(dir: &Path, name: &str) -> Option<String> {
     let value = fs::read_to_string(dir.join(name)).ok()?;
-    (value.len() <= 32).then(|| value.trim().to_owned()).filter(|value| !value.is_empty())
+    (value.len() <= 32)
+        .then(|| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
 }
 fn parse_class(value: &str) -> Option<u8> {
     u8::from_str_radix(value.trim_start_matches("0x"), 16).ok()
@@ -42,7 +46,9 @@ fn parse_u32(value: &str) -> Option<u32> {
 
 /// Subdirectories of a USB device that expose `bInterfaceClass` (bounded).
 fn interfaces(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(dir) else { return Vec::new() };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
     let mut found = Vec::new();
     for entry in entries.flatten() {
         if found.len() >= MAX_USB_ENTRIES {
@@ -68,8 +74,10 @@ fn is_power_only(
     num_interfaces: Option<u32>,
     ifaces: &[PathBuf],
 ) -> bool {
+    #[rustfmt::skip]
     let Some(count) = num_interfaces else { return false };
-    let configurations = read_trimmed(dir, "bNumConfigurations").and_then(|value| parse_u32(&value));
+    let configurations =
+        read_trimmed(dir, "bNumConfigurations").and_then(|value| parse_u32(&value));
     if !matches!(configurations, Some(0) | Some(1))
         || device_class != Some(0)
         || count > 1
@@ -103,11 +111,17 @@ pub(crate) fn classify(dir: &Path) -> DevicePolicy {
         !ifaces.is_empty() && num_interfaces.is_some_and(|count| count as usize == ifaces.len());
     let hid_only_interfaces = interfaces_complete
         && device_class == Some(0)
-        && ifaces.iter().all(|interface| interface_class(interface) == Some(CLASS_HID));
+        && ifaces
+            .iter()
+            .all(|interface| interface_class(interface) == Some(CLASS_HID));
     let pure_device_console = interfaces_complete
         && match device_class {
-            Some(CLASS_HID) => ifaces.iter().all(|interface| interface_class(interface) == Some(CLASS_HID)),
-            Some(CLASS_HUB) => ifaces.iter().all(|interface| interface_class(interface) == Some(CLASS_HUB)),
+            Some(CLASS_HID) => ifaces
+                .iter()
+                .all(|interface| interface_class(interface) == Some(CLASS_HID)),
+            Some(CLASS_HUB) => ifaces
+                .iter()
+                .all(|interface| interface_class(interface) == Some(CLASS_HUB)),
             _ => false,
         };
     if pure_device_console || hid_only_interfaces {

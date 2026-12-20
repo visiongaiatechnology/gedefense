@@ -10,7 +10,8 @@ pub const BTF_HEADER_BYTES: usize = 24;
 
 // §4.1 `TITAN_EXEC_OFFSETS` index enum; the eBPF side reads these indices.
 pub const TITAN_EXEC_OFFSETS_TABLE_LEN: usize = 48;
-pub const OFF_MAGIC: usize = 0; pub const OFF_ABI: usize = 1;
+pub const OFF_MAGIC: usize = 0;
+pub const OFF_ABI: usize = 1;
 pub const OFF_BPRM_FILE: usize = 2;
 pub const OFF_FILE_F_INODE: usize = 3;
 pub const OFF_INODE_I_INO: usize = 4;

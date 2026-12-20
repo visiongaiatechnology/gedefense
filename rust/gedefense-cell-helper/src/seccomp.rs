@@ -108,7 +108,12 @@ pub const EXTRA_DENY: &[(libc::c_long, &str)] = &[
 ];
 
 fn stmt(code: libc::c_ushort, k: u32) -> libc::sock_filter {
-    libc::sock_filter { code, jt: 0, jf: 0, k }
+    libc::sock_filter {
+        code,
+        jt: 0,
+        jf: 0,
+        k,
+    }
 }
 
 fn jump(code: libc::c_ushort, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
@@ -158,12 +163,21 @@ pub fn install_program(prog: &[libc::sock_filter]) -> Result<(), ErrorCode> {
     if prog.is_empty() || prog.len() > MAX_INSNS {
         return Err(ErrorCode::SandboxUnavailable);
     }
-    let mut fprog = libc::sock_fprog { len: prog.len() as libc::c_ushort, filter: prog.as_ptr() as *mut libc::sock_filter };
+    let mut fprog = libc::sock_fprog {
+        len: prog.len() as libc::c_ushort,
+        filter: prog.as_ptr() as *mut libc::sock_filter,
+    };
     unsafe {
         if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
             return Err(ErrorCode::SandboxUnavailable);
         }
-        if libc::syscall(libc::SYS_seccomp, SECCOMP_SET_MODE_FILTER, 0, &mut fprog as *mut libc::sock_fprog) != 0 {
+        if libc::syscall(
+            libc::SYS_seccomp,
+            SECCOMP_SET_MODE_FILTER,
+            0,
+            &mut fprog as *mut libc::sock_fprog,
+        ) != 0
+        {
             return Err(ErrorCode::SandboxUnavailable);
         }
     }
@@ -196,11 +210,19 @@ mod tests {
                     pc += 1;
                 }
                 JMP_JEQ_K => {
-                    let skip = if a == ins.k { ins.jt as usize } else { ins.jf as usize };
+                    let skip = if a == ins.k {
+                        ins.jt as usize
+                    } else {
+                        ins.jf as usize
+                    };
                     pc += 1 + skip;
                 }
                 JMP_JSET_K => {
-                    let skip = if a & ins.k != 0 { ins.jt as usize } else { ins.jf as usize };
+                    let skip = if a & ins.k != 0 {
+                        ins.jt as usize
+                    } else {
+                        ins.jf as usize
+                    };
                     pc += 1 + skip;
                 }
                 RET_K => return ins.k,
@@ -224,7 +246,11 @@ mod tests {
         assert_eq!(a.len(), expected);
         assert!(a.len() <= 512 && a.len() < MAX_INSNS);
         // every jump target must stay inside the program (u8 range is fine).
-        assert!(a.len() < 256, "short jumps only; program too large: {}", a.len());
+        assert!(
+            a.len() < 256,
+            "short jumps only; program too large: {}",
+            a.len()
+        );
     }
 
     #[test]
@@ -233,7 +259,10 @@ mod tests {
         assert_eq!(p[0].k, OFF_ARCH);
         assert_eq!(p[2].k, RET_KILL_PROCESS);
         assert_eq!(eval(&p, AUDIT_ARCH_X86_64, libc::SYS_read as u32, 0), ALLOW);
-        assert_eq!(eval(&p, 0xC000_00B7, libc::SYS_read as u32, 0), RET_KILL_PROCESS); // aarch64 ABI
+        assert_eq!(
+            eval(&p, 0xC000_00B7, libc::SYS_read as u32, 0),
+            RET_KILL_PROCESS
+        ); // aarch64 ABI
         assert_eq!(eval(&p, 0, libc::SYS_read as u32, 0), RET_KILL_PROCESS);
     }
 
@@ -242,10 +271,18 @@ mod tests {
         let p = build_program().unwrap();
         assert!(DENY.len() >= 29);
         for &(nr, name) in DENY {
-            assert_eq!(eval(&p, AUDIT_ARCH_X86_64, nr as u32, 0), EPERM, "not denied: {name}");
+            assert_eq!(
+                eval(&p, AUDIT_ARCH_X86_64, nr as u32, 0),
+                EPERM,
+                "not denied: {name}"
+            );
         }
         for &(nr, name) in EXTRA_DENY {
-            assert_eq!(eval(&p, AUDIT_ARCH_X86_64, nr as u32, 0), EPERM, "not denied: {name}");
+            assert_eq!(
+                eval(&p, AUDIT_ARCH_X86_64, nr as u32, 0),
+                EPERM,
+                "not denied: {name}"
+            );
         }
         let mut seen = std::collections::HashSet::new();
         for &(nr, _) in DENY.iter().chain(EXTRA_DENY.iter()) {
@@ -266,7 +303,10 @@ mod tests {
         let p = build_program().unwrap();
         // The x32 guard is instruction [4], directly after `LD nr` and before
         // the first deny rule (which starts at [6]).
-        assert_eq!((p[3].k, p[4].code, p[4].k), (OFF_NR, JMP_JSET_K, X32_SYSCALL_BIT));
+        assert_eq!(
+            (p[3].k, p[4].code, p[4].k),
+            (OFF_NR, JMP_JSET_K, X32_SYSCALL_BIT)
+        );
         let x32 = |nr: libc::c_long| nr as u32 | X32_SYSCALL_BIT;
         // x32 variants of deny-listed and socket-pinned syscalls are refused,
         // even with an AF_UNIX domain argument that the 64-bit path allows.
@@ -288,15 +328,53 @@ mod tests {
         // the AF_INET socket variants stay refused regardless of args[0].
         assert_eq!(eval(&p, AUDIT_ARCH_X86_64, x32(libc::SYS_read), 0), EPERM);
         assert_eq!(eval(&p, AUDIT_ARCH_X86_64, x32(libc::SYS_openat), 0), EPERM);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, x32(libc::SYS_socket), libc::AF_INET as u64), EPERM);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, x32(libc::SYS_socketpair), libc::AF_INET as u64), EPERM);
+        assert_eq!(
+            eval(
+                &p,
+                AUDIT_ARCH_X86_64,
+                x32(libc::SYS_socket),
+                libc::AF_INET as u64
+            ),
+            EPERM
+        );
+        assert_eq!(
+            eval(
+                &p,
+                AUDIT_ARCH_X86_64,
+                x32(libc::SYS_socketpair),
+                libc::AF_INET as u64
+            ),
+            EPERM
+        );
         // Normal x86_64 numbers keep their exact previous behaviour.
         assert_eq!(eval(&p, AUDIT_ARCH_X86_64, libc::SYS_read as u32, 0), ALLOW);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, libc::SYS_socket as u32, libc::AF_UNIX as u64), ALLOW);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, libc::SYS_socket as u32, libc::AF_INET as u64), EPERM);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, libc::SYS_ptrace as u32, 0), EPERM);
+        assert_eq!(
+            eval(
+                &p,
+                AUDIT_ARCH_X86_64,
+                libc::SYS_socket as u32,
+                libc::AF_UNIX as u64
+            ),
+            ALLOW
+        );
+        assert_eq!(
+            eval(
+                &p,
+                AUDIT_ARCH_X86_64,
+                libc::SYS_socket as u32,
+                libc::AF_INET as u64
+            ),
+            EPERM
+        );
+        assert_eq!(
+            eval(&p, AUDIT_ARCH_X86_64, libc::SYS_ptrace as u32, 0),
+            EPERM
+        );
         // A foreign ABI is still killed before the x32 guard runs.
-        assert_eq!(eval(&p, 0xC000_00B7, x32(libc::SYS_read), 0), RET_KILL_PROCESS);
+        assert_eq!(
+            eval(&p, 0xC000_00B7, x32(libc::SYS_read), 0),
+            RET_KILL_PROCESS
+        );
     }
 
     #[test]
@@ -304,24 +382,66 @@ mod tests {
         let p = build_program().unwrap();
         let sock = libc::SYS_socket as u32;
         let pair = libc::SYS_socketpair as u32;
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, sock, libc::AF_UNIX as u64), ALLOW);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, sock, libc::AF_INET as u64), EPERM);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, sock, libc::AF_INET6 as u64), EPERM);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, sock, libc::AF_NETLINK as u64), EPERM);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, pair, libc::AF_UNIX as u64), ALLOW);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, pair, libc::AF_INET as u64), EPERM);
+        assert_eq!(
+            eval(&p, AUDIT_ARCH_X86_64, sock, libc::AF_UNIX as u64),
+            ALLOW
+        );
+        assert_eq!(
+            eval(&p, AUDIT_ARCH_X86_64, sock, libc::AF_INET as u64),
+            EPERM
+        );
+        assert_eq!(
+            eval(&p, AUDIT_ARCH_X86_64, sock, libc::AF_INET6 as u64),
+            EPERM
+        );
+        assert_eq!(
+            eval(&p, AUDIT_ARCH_X86_64, sock, libc::AF_NETLINK as u64),
+            EPERM
+        );
+        assert_eq!(
+            eval(&p, AUDIT_ARCH_X86_64, pair, libc::AF_UNIX as u64),
+            ALLOW
+        );
+        assert_eq!(
+            eval(&p, AUDIT_ARCH_X86_64, pair, libc::AF_INET as u64),
+            EPERM
+        );
         // high garbage in args[0] must not confuse the 32-bit domain load.
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, sock, 0xdead_beef_0000_0001), ALLOW);
-        assert_eq!(eval(&p, AUDIT_ARCH_X86_64, sock, 0xdead_beef_0000_0002), EPERM);
+        assert_eq!(
+            eval(&p, AUDIT_ARCH_X86_64, sock, 0xdead_beef_0000_0001),
+            ALLOW
+        );
+        assert_eq!(
+            eval(&p, AUDIT_ARCH_X86_64, sock, 0xdead_beef_0000_0002),
+            EPERM
+        );
     }
 
     #[test]
     fn benign_syscalls_stay_allowed_but_fork_family_is_not() {
         let p = build_program().unwrap();
-        for nr in [libc::SYS_read, libc::SYS_write, libc::SYS_openat, libc::SYS_execve, libc::SYS_connect, libc::SYS_bind, libc::SYS_wait4, libc::SYS_exit_group] {
-            assert_eq!(eval(&p, AUDIT_ARCH_X86_64, nr as u32, 0), ALLOW, "over-blocked {nr}");
+        for nr in [
+            libc::SYS_read,
+            libc::SYS_write,
+            libc::SYS_openat,
+            libc::SYS_execve,
+            libc::SYS_connect,
+            libc::SYS_bind,
+            libc::SYS_wait4,
+            libc::SYS_exit_group,
+        ] {
+            assert_eq!(
+                eval(&p, AUDIT_ARCH_X86_64, nr as u32, 0),
+                ALLOW,
+                "over-blocked {nr}"
+            );
         }
-        for nr in [libc::SYS_fork, libc::SYS_vfork, libc::SYS_clone, libc::SYS_clone3] {
+        for nr in [
+            libc::SYS_fork,
+            libc::SYS_vfork,
+            libc::SYS_clone,
+            libc::SYS_clone3,
+        ] {
             assert_eq!(eval(&p, AUDIT_ARCH_X86_64, nr as u32, 0), EPERM);
         }
     }
@@ -338,7 +458,12 @@ mod tests {
                 if install().is_err() {
                     libc::_exit(11);
                 }
-                let denied = libc::ptrace(libc::PTRACE_TRACEME, 0, std::ptr::null_mut::<libc::c_void>(), std::ptr::null_mut::<libc::c_void>()) == -1
+                let denied = libc::ptrace(
+                    libc::PTRACE_TRACEME,
+                    0,
+                    std::ptr::null_mut::<libc::c_void>(),
+                    std::ptr::null_mut::<libc::c_void>(),
+                ) == -1
                     && std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM);
                 let allowed = libc::getpid() > 0;
                 let byte = [denied as u8, allowed as u8];

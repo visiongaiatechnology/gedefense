@@ -25,9 +25,9 @@
 
 mod manifest;
 mod probes;
-mod watcher;
 #[cfg(test)]
 mod tests;
+mod watcher;
 
 use self::probes::*;
 use self::watcher::*;

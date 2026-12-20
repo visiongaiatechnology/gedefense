@@ -49,9 +49,8 @@ impl VmlinuxBtf {
         // §4.1 ABI 2: struct dentry carries the bounded ancestor walk used by
         // the UNTRUSTED exec mode (world-writable drop path detection).
         let dentry = self.struct_by_name("dentry")?;
-        let byte = |root: u32, path: &[&str]| -> Result<u32, String> {
-            Ok(self.field_ref(root, path)?.0)
-        };
+        let byte =
+            |root: u32, path: &[&str]| -> Result<u32, String> { Ok(self.field_ref(root, path)?.0) };
         // §4.1 ctime-Layout-Vertrag: modern kernels split the timestamp into
         // `i_ctime_sec` (8 B) + `i_ctime_nsec` (4 B); older ones keep a
         // timespec64. Both publish SEC_OFF, NSEC_OFF and NSEC_WIDTH; a missing

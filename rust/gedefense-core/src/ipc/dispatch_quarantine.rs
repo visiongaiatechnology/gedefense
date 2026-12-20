@@ -15,7 +15,10 @@ pub(crate) fn parse_quarantine_identity(token: &str) -> Result<FileIdentity, Box
 // component-wise with openat(O_NOFOLLOW) as a safe fallback: every component
 // is opened relative to the already validated parent descriptor and symbolic
 // links are refused at every step.
-pub(crate) fn open_componentwise(path: &std::path::Path, final_flags: i32) -> Result<std::fs::File, BoxError> {
+pub(crate) fn open_componentwise(
+    path: &std::path::Path,
+    final_flags: i32,
+) -> Result<std::fs::File, BoxError> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     let mut components = path.components();
     let anchor = match components.next() {
@@ -116,9 +119,7 @@ pub(crate) fn dispatch(
         ["CANARY_REMOVE", path] => canary.remove_token(path),
         ["CANARY_EVENTS"] => canary.take_events(),
         ["CANARY_STATUS"] => Ok(canary.status()),
-        ["MALWARE_INODE_LOCK", dev, ino, ttl] => {
-            core.exec_inode.lock_malware_inode(dev, ino, ttl)
-        }
+        ["MALWARE_INODE_LOCK", dev, ino, ttl] => core.exec_inode.lock_malware_inode(dev, ino, ttl),
         ["MALWARE_INODE_UNLOCK", dev, ino] => core.exec_inode.unlock_malware_inode(dev, ino),
         ["MALWARE_INODE_STATUS"] => Ok(core.exec_inode.malware_lock_status()),
         _ => return Ok(None),

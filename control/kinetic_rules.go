@@ -273,6 +273,30 @@ func NewKineticRuleRegistry() *KineticRuleRegistry {
 			Summary:         "Client completed multiple TLS handshakes with zero subsequent HTTP requests",
 			DefaultTTL:      24 * time.Hour,
 		},
+		{
+			ID:              "L7.HTTP.WAF_BLOCK",
+			Layer:           LayerApplicationL7,
+			Category:        "web_attack",
+			Severity:        "high",
+			DefaultScore:    70,
+			ContainEligible: false,
+			BlockEligible:   false,
+			SignalSource:    "l7_http_waf",
+			Summary:         "HTTP request blocked by inline L7 WAF policy",
+			DefaultTTL:      0,
+		},
+		{
+			ID:              "L7.HTTP.REPEATED_BLOCK",
+			Layer:           LayerApplicationL7,
+			Category:        "web_attack",
+			Severity:        "high",
+			DefaultScore:    95,
+			ContainEligible: true,
+			BlockEligible:   true,
+			SignalSource:    "l7_http_waf",
+			Summary:         "Repeated HTTP L7 WAF blocks crossed the Kinetic escalation threshold",
+			DefaultTTL:      24 * time.Hour,
+		},
 	}
 
 	for _, d := range defs {

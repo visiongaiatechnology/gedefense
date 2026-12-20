@@ -6,26 +6,99 @@
 
 use crate::btf_offsets::{ExecInodeOffsets, TitanExecOffsets};
 
-pub(crate) fn validate_offsets(offsets: &TitanExecOffsets) -> Result<(), String> {let fields = [
-        ("linux_binprm.file", offsets.bprm_file_off, 8, offsets.bprm_size),
-        ("file.f_inode", offsets.file_f_inode_off, 8, offsets.file_size),
-        ("inode.i_ino", offsets.inode_i_ino_off, 8, offsets.inode_size),
+pub(crate) fn validate_offsets(offsets: &TitanExecOffsets) -> Result<(), String> {
+    let fields = [
+        (
+            "linux_binprm.file",
+            offsets.bprm_file_off,
+            8,
+            offsets.bprm_size,
+        ),
+        (
+            "file.f_inode",
+            offsets.file_f_inode_off,
+            8,
+            offsets.file_size,
+        ),
+        (
+            "inode.i_ino",
+            offsets.inode_i_ino_off,
+            8,
+            offsets.inode_size,
+        ),
         ("inode.i_sb", offsets.inode_i_sb_off, 8, offsets.inode_size),
-        ("inode.i_nlink", offsets.inode_i_nlink_off, 4, offsets.inode_size),
-        ("inode.i_mode", offsets.inode_i_mode_off, 2, offsets.inode_size),
-        ("inode.i_generation", offsets.inode_i_generation_off, 4, offsets.inode_size),
-        ("super_block.s_dev", offsets.super_s_dev_off, 4, offsets.super_size),
-        ("super_block.s_magic", offsets.super_s_magic_off, 8, offsets.super_size),
-        ("inode.i_ctime_sec", offsets.inode_i_ctime_sec_off, 8, offsets.inode_size),
+        (
+            "inode.i_nlink",
+            offsets.inode_i_nlink_off,
+            4,
+            offsets.inode_size,
+        ),
+        (
+            "inode.i_mode",
+            offsets.inode_i_mode_off,
+            2,
+            offsets.inode_size,
+        ),
+        (
+            "inode.i_generation",
+            offsets.inode_i_generation_off,
+            4,
+            offsets.inode_size,
+        ),
+        (
+            "super_block.s_dev",
+            offsets.super_s_dev_off,
+            4,
+            offsets.super_size,
+        ),
+        (
+            "super_block.s_magic",
+            offsets.super_s_magic_off,
+            8,
+            offsets.super_size,
+        ),
+        (
+            "inode.i_ctime_sec",
+            offsets.inode_i_ctime_sec_off,
+            8,
+            offsets.inode_size,
+        ),
         // §4.1 ABI 2 (UNTRUSTED mode facts).
-        ("linux_binprm.filename", offsets.bprm_filename_off, 8, offsets.bprm_size),
-        ("inode.i_uid", offsets.inode_i_uid_off, 4, offsets.inode_size),
-        ("file.f_path.dentry", offsets.file_f_path_dentry_off, 8, offsets.file_size),
-        ("dentry.d_parent", offsets.dentry_d_parent_off, 8, offsets.dentry_size),
-        ("dentry.d_inode", offsets.dentry_d_inode_off, 8, offsets.dentry_size),
+        (
+            "linux_binprm.filename",
+            offsets.bprm_filename_off,
+            8,
+            offsets.bprm_size,
+        ),
+        (
+            "inode.i_uid",
+            offsets.inode_i_uid_off,
+            4,
+            offsets.inode_size,
+        ),
+        (
+            "file.f_path.dentry",
+            offsets.file_f_path_dentry_off,
+            8,
+            offsets.file_size,
+        ),
+        (
+            "dentry.d_parent",
+            offsets.dentry_d_parent_off,
+            8,
+            offsets.dentry_size,
+        ),
+        (
+            "dentry.d_inode",
+            offsets.dentry_d_inode_off,
+            8,
+            offsets.dentry_size,
+        ),
     ];
     for (label, offset, width, size) in fields {
-        let end = offset.checked_add(width).ok_or_else(|| format!("{label}: offset overflows"))?;
+        let end = offset
+            .checked_add(width)
+            .ok_or_else(|| format!("{label}: offset overflows"))?;
         if end > size {
             return Err(format!("{label}: {offset}+{width} exceeds size {size}"));
         }
@@ -43,10 +116,16 @@ pub(crate) fn validate_offsets(offsets: &TitanExecOffsets) -> Result<(), String>
     // §4.1: bprm_check_security carries the binprm only, mmap_file has 3..=5
     // (6.18/7.0: 4) arguments; retval slot and indices follow from the arity.
     if offsets.bprm_nargs != 1 {
-        return Err(format!("bpf_lsm_bprm_check_security has {} args, expected 1", offsets.bprm_nargs));
+        return Err(format!(
+            "bpf_lsm_bprm_check_security has {} args, expected 1",
+            offsets.bprm_nargs
+        ));
     }
     if !(3..=5).contains(&offsets.mmap_nargs) {
-        return Err(format!("bpf_lsm_mmap_file has {} args, expected 3..=5", offsets.mmap_nargs));
+        return Err(format!(
+            "bpf_lsm_mmap_file has {} args, expected 3..=5",
+            offsets.mmap_nargs
+        ));
     }
     if offsets.mmap_file_arg_idx != 0
         || offsets.mmap_prot_arg_idx + 2 != offsets.mmap_nargs
@@ -56,10 +135,15 @@ pub(crate) fn validate_offsets(offsets: &TitanExecOffsets) -> Result<(), String>
     {
         return Err("Titan exec hook argument indices are inconsistent".to_owned());
     }
-    if [offsets.inode_size, offsets.file_size, offsets.bprm_size, offsets.super_size,
-        offsets.dentry_size]
-        .iter()
-        .any(|size| *size == 0 || *size > 64 * 1024)
+    if [
+        offsets.inode_size,
+        offsets.file_size,
+        offsets.bprm_size,
+        offsets.super_size,
+        offsets.dentry_size,
+    ]
+    .iter()
+    .any(|size| *size == 0 || *size > 64 * 1024)
     {
         return Err("Titan exec struct size is zero or implausible".to_owned());
     }
@@ -76,12 +160,48 @@ pub(crate) fn validate_offsets(offsets: &TitanExecOffsets) -> Result<(), String>
 pub(crate) fn validate_exec_inode_offsets(offsets: &ExecInodeOffsets) -> Result<(), String> {
     // (label, offset, width, struct size, required alignment)
     let fields = [
-        ("task_struct.mm", offsets.task_mm_off, 8u32, offsets.task_size, 8u32),
-        ("mm_struct.exe_file", offsets.mm_exe_file_off, 8, offsets.mm_size, 8),
-        ("file.f_inode", offsets.file_f_inode_off, 8, offsets.file_size, 8),
-        ("inode.i_ino", offsets.inode_i_ino_off, 8, offsets.inode_size, 8),
-        ("inode.i_sb", offsets.inode_i_sb_off, 8, offsets.inode_size, 8),
-        ("super_block.s_dev", offsets.super_s_dev_off, 4, offsets.super_size, 4),
+        (
+            "task_struct.mm",
+            offsets.task_mm_off,
+            8u32,
+            offsets.task_size,
+            8u32,
+        ),
+        (
+            "mm_struct.exe_file",
+            offsets.mm_exe_file_off,
+            8,
+            offsets.mm_size,
+            8,
+        ),
+        (
+            "file.f_inode",
+            offsets.file_f_inode_off,
+            8,
+            offsets.file_size,
+            8,
+        ),
+        (
+            "inode.i_ino",
+            offsets.inode_i_ino_off,
+            8,
+            offsets.inode_size,
+            8,
+        ),
+        (
+            "inode.i_sb",
+            offsets.inode_i_sb_off,
+            8,
+            offsets.inode_size,
+            8,
+        ),
+        (
+            "super_block.s_dev",
+            offsets.super_s_dev_off,
+            4,
+            offsets.super_size,
+            4,
+        ),
     ];
     for (label, offset, width, size, alignment) in fields {
         if offset == 0 {

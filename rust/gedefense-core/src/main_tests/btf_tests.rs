@@ -173,7 +173,13 @@ fn titan_btf_fixture(spec: &TitanBtfSpec) -> Vec<u8> {
     );
     let i_nlink = fixture.name("i_nlink");
     let alternate = fixture.name("__i_nlink");
-    let anonymous_union = fixture.record("", true, false, 4, &[(i_nlink, u32t, 0), (alternate, u32t, 0)]);
+    let anonymous_union = fixture.record(
+        "",
+        true,
+        false,
+        4,
+        &[(i_nlink, u32t, 0), (alternate, u32t, 0)],
+    );
     let i_uid = fixture.name("i_uid");
     let d_parent = fixture.name("d_parent");
     let d_inode = fixture.name("d_inode");
@@ -246,7 +252,10 @@ fn titan_btf_fixture(spec: &TitanBtfSpec) -> Vec<u8> {
         false,
         false,
         spec.bprm_size,
-        &[(bprm_file, pointer, 64 * 8), (bprm_filename, pointer, 8 * 8)],
+        &[
+            (bprm_file, pointer, 64 * 8),
+            (bprm_filename, pointer, 8 * 8),
+        ],
     );
     if !spec.drop_super {
         let s_dev = fixture.name("s_dev");
@@ -280,8 +289,7 @@ fn titan_btf_golden_offsets_resolve_for_6_18_and_7_0() {
             inode_size,
             ..Default::default()
         };
-        let offsets =
-            resolve_titan_btf(titan_btf_fixture(&spec)).expect(label);
+        let offsets = resolve_titan_btf(titan_btf_fixture(&spec)).expect(label);
         let resolved = [
             (offsets.bprm_file_off, 64),
             (offsets.file_f_inode_off, 32),
@@ -319,15 +327,36 @@ fn titan_btf_golden_offsets_resolve_for_6_18_and_7_0() {
         assert!(titan_exec_offsets_match_ebpf_slots(&offsets), "{label}");
         let table = encode_titan_exec_offsets_table(&offsets);
         assert_eq!(table.len(), btf_offsets::TITAN_EXEC_OFFSETS_TABLE_LEN);
-        assert_eq!(table[btf_offsets::OFF_MAGIC], gedefense_common::TITAN_EXEC_OFFSETS_MAGIC);
-        assert_eq!(table[btf_offsets::OFF_ABI], gedefense_common::TITAN_EXEC_OFFSETS_ABI);
+        assert_eq!(
+            table[btf_offsets::OFF_MAGIC],
+            gedefense_common::TITAN_EXEC_OFFSETS_MAGIC
+        );
+        assert_eq!(
+            table[btf_offsets::OFF_ABI],
+            gedefense_common::TITAN_EXEC_OFFSETS_ABI
+        );
         assert_eq!(table[btf_offsets::OFF_BPRM_FILE], 64);
         assert_eq!(table[btf_offsets::OFF_FILE_F_INODE], 32);
-        assert_eq!(table[btf_offsets::OFF_TMPFS_MAGIC], btf_offsets::TMPFS_MAGIC);
-        assert_eq!(table[btf_offsets::OFF_DEVTMPFS_MAGIC], btf_offsets::DEVTMPFS_MAGIC);
-        assert_eq!(table[btf_offsets::OFF_PROC_MAGIC], btf_offsets::PROC_SUPER_MAGIC);
-        assert_eq!(table[btf_offsets::OFF_SYSFS_MAGIC], btf_offsets::SYSFS_MAGIC);
-        assert_eq!(table[btf_offsets::OFF_OVERLAY_MAGIC], btf_offsets::OVERLAYFS_SUPER_MAGIC);
+        assert_eq!(
+            table[btf_offsets::OFF_TMPFS_MAGIC],
+            btf_offsets::TMPFS_MAGIC
+        );
+        assert_eq!(
+            table[btf_offsets::OFF_DEVTMPFS_MAGIC],
+            btf_offsets::DEVTMPFS_MAGIC
+        );
+        assert_eq!(
+            table[btf_offsets::OFF_PROC_MAGIC],
+            btf_offsets::PROC_SUPER_MAGIC
+        );
+        assert_eq!(
+            table[btf_offsets::OFF_SYSFS_MAGIC],
+            btf_offsets::SYSFS_MAGIC
+        );
+        assert_eq!(
+            table[btf_offsets::OFF_OVERLAY_MAGIC],
+            btf_offsets::OVERLAYFS_SUPER_MAGIC
+        );
         assert_eq!(table[btf_offsets::OFF_BPRM_NARGS], 1);
         assert_eq!(table[btf_offsets::OFF_MMAP_NARGS], 4);
         assert_eq!(table[btf_offsets::OFF_MMAP_PROT_ARG], 2);
@@ -401,7 +430,10 @@ fn titan_btf_split_ctime_layout_publishes_the_nsec_width() {
             ..Default::default()
         },
     ] {
-        assert!(resolve_titan_btf(titan_btf_fixture(&spec)).is_err(), "{spec:?}");
+        assert!(
+            resolve_titan_btf(titan_btf_fixture(&spec)).is_err(),
+            "{spec:?}"
+        );
     }
 }
 
@@ -425,8 +457,7 @@ fn titan_btf_live_vmlinux_resolves_all_offsets() {
     assert!(offsets.inode_i_ctime_nsec_off > offsets.inode_i_ctime_sec_off);
     assert!(offsets.inode_i_ctime_sec_off + 8 <= offsets.inode_size);
     assert!(
-        offsets.inode_i_ctime_nsec_off + offsets.inode_i_ctime_nsec_width
-            <= offsets.inode_size
+        offsets.inode_i_ctime_nsec_off + offsets.inode_i_ctime_nsec_width <= offsets.inode_size
     );
     // §4.1 ABI 2 (UNTRUSTED): every new field must fit its real struct.
     assert!(offsets.inode_i_uid_off + 4 <= offsets.inode_size);
@@ -470,13 +501,55 @@ fn titan_btf_rejects_broken_headers_truncation_and_implausible_layouts() {
         assert!(resolve_titan_btf(data).is_err(), "{label}");
     }
     let broken_layouts = [
-        ("offset beyond inode", TitanBtfSpec { inode_size: 100, ..Default::default() }),
-        ("missing i_ino", TitanBtfSpec { drop_ino: true, ..Default::default() }),
-        ("missing super_block", TitanBtfSpec { drop_super: true, ..Default::default() }),
-        ("ambiguous inode", TitanBtfSpec { duplicate_inode: true, ..Default::default() }),
-        ("bprm arity 2", TitanBtfSpec { bprm_nargs: 2, ..Default::default() }),
-        ("mmap arity 2", TitanBtfSpec { mmap_nargs: 2, ..Default::default() }),
-        ("mmap arity 6", TitanBtfSpec { mmap_nargs: 6, ..Default::default() }),
+        (
+            "offset beyond inode",
+            TitanBtfSpec {
+                inode_size: 100,
+                ..Default::default()
+            },
+        ),
+        (
+            "missing i_ino",
+            TitanBtfSpec {
+                drop_ino: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "missing super_block",
+            TitanBtfSpec {
+                drop_super: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "ambiguous inode",
+            TitanBtfSpec {
+                duplicate_inode: true,
+                ..Default::default()
+            },
+        ),
+        (
+            "bprm arity 2",
+            TitanBtfSpec {
+                bprm_nargs: 2,
+                ..Default::default()
+            },
+        ),
+        (
+            "mmap arity 2",
+            TitanBtfSpec {
+                mmap_nargs: 2,
+                ..Default::default()
+            },
+        ),
+        (
+            "mmap arity 6",
+            TitanBtfSpec {
+                mmap_nargs: 6,
+                ..Default::default()
+            },
+        ),
     ];
     for (label, spec) in broken_layouts {
         assert!(
@@ -491,9 +564,11 @@ fn titan_btf_rejects_broken_headers_truncation_and_implausible_layouts() {
             mmap_nargs: arity,
             ..Default::default()
         };
-        let offsets = resolve_titan_btf(titan_btf_fixture(&spec))
-            .expect("arity is plausible");
-        assert!(!titan_exec_offsets_match_ebpf_slots(&offsets), "arity {arity}");
+        let offsets = resolve_titan_btf(titan_btf_fixture(&spec)).expect("arity is plausible");
+        assert!(
+            !titan_exec_offsets_match_ebpf_slots(&offsets),
+            "arity {arity}"
+        );
     }
 }
 
@@ -526,11 +601,15 @@ fn titan_btf_from_path_is_bounded_and_strict() {
         .resolve_titan_exec()
         .expect("resolve fixture file");
     assert_eq!(offsets.inode_i_nlink_off, 72);
-    assert!(btf_offsets::VmlinuxBtf::from_path(&directory.join("absent").to_string_lossy())
-        .is_err());
+    assert!(
+        btf_offsets::VmlinuxBtf::from_path(&directory.join("absent").to_string_lossy()).is_err()
+    );
     let oversized = directory.join("oversized.btf");
-    fs::write(&oversized, vec![0u8; btf_offsets::MAX_VMLINUX_BTF_BYTES + 1])
-        .expect("write oversized fixture");
+    fs::write(
+        &oversized,
+        vec![0u8; btf_offsets::MAX_VMLINUX_BTF_BYTES + 1],
+    )
+    .expect("write oversized fixture");
     assert!(btf_offsets::VmlinuxBtf::from_path(&oversized.to_string_lossy()).is_err());
     fs::remove_dir_all(directory).expect("cleanup");
 }

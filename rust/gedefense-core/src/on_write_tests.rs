@@ -12,7 +12,6 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-
 const MIB: u64 = 1024 * 1024;
 
 #[test]
@@ -121,7 +120,10 @@ fn path_filter_is_component_exact() {
     let roots = vec![PathBuf::from("/tmp"), PathBuf::from("/var/www")];
     assert!(path_is_below_any(Path::new("/tmp"), &roots));
     assert!(path_is_below_any(Path::new("/tmp/payload"), &roots));
-    assert!(path_is_below_any(Path::new("/var/www/uploads/a.php"), &roots));
+    assert!(path_is_below_any(
+        Path::new("/var/www/uploads/a.php"),
+        &roots
+    ));
     assert!(!path_is_below_any(Path::new("/tmp2/payload"), &roots));
     assert!(!path_is_below_any(Path::new("/var/www2/a"), &roots));
     assert!(!path_is_below_any(Path::new("/etc/passwd"), &roots));
@@ -139,7 +141,10 @@ fn trusted_prefixes_cover_system_and_vault_trees() {
         "/var/lib/dpkg/status",
         "/proc/self/status",
     ] {
-        assert!(path_is_trusted(Path::new(trusted)), "not trusted: {trusted}");
+        assert!(
+            path_is_trusted(Path::new(trusted)),
+            "not trusted: {trusted}"
+        );
     }
     for untrusted in [
         "/tmp/payload",

@@ -41,17 +41,16 @@ use aya_ebpf::{
 use gedefense_common::{
     decode_exec_inode_key, exec_inode_key, kernel_s_dev_to_stat_u32, ExecInodeEvent,
     EXEC_INODE_ACTION_DENIED_UNTRUSTED, EXEC_INODE_ACTION_FALLBACK_COMM,
-    EXEC_INODE_ACTION_OBSERVED_MISMATCH, EXEC_INODE_ALLOW_CRED_READ,
-    EXEC_INODE_ALLOW_RANSOM_FULL, EXEC_INODE_ALLOW_RANSOM_POOL_META, EXEC_INODE_EVENT_RING_BYTES,
-    EXEC_INODE_EVENT_WIRE_BYTES, EXEC_INODE_FLAGS_ALL, EXEC_INODE_MAX_STRUCT_SIZE,
-    EXEC_INODE_OFF_ABI, EXEC_INODE_OFF_FILE_F_INODE, EXEC_INODE_OFF_INODE_I_INO,
-    EXEC_INODE_OFF_INODE_I_SB, EXEC_INODE_OFF_MAGIC, EXEC_INODE_OFF_MM_EXE_FILE,
-    EXEC_INODE_OFF_MM_SIZE, EXEC_INODE_OFF_SUPER_S_DEV, EXEC_INODE_OFF_TASK_MM,
-    EXEC_INODE_OFF_TASK_SIZE,
-    EXEC_INODE_OFFSETS_ABI, EXEC_INODE_OFFSETS_MAGIC, EXEC_INODE_OFFSETS_TABLE_LEN,
+    EXEC_INODE_ACTION_OBSERVED_MISMATCH, EXEC_INODE_ALLOW_CRED_READ, EXEC_INODE_ALLOW_RANSOM_FULL,
+    EXEC_INODE_ALLOW_RANSOM_POOL_META, EXEC_INODE_EVENT_RING_BYTES, EXEC_INODE_EVENT_WIRE_BYTES,
+    EXEC_INODE_FLAGS_ALL, EXEC_INODE_MAX_STRUCT_SIZE, EXEC_INODE_OFFSETS_ABI,
+    EXEC_INODE_OFFSETS_MAGIC, EXEC_INODE_OFFSETS_TABLE_LEN, EXEC_INODE_OFF_ABI,
+    EXEC_INODE_OFF_FILE_F_INODE, EXEC_INODE_OFF_INODE_I_INO, EXEC_INODE_OFF_INODE_I_SB,
+    EXEC_INODE_OFF_MAGIC, EXEC_INODE_OFF_MM_EXE_FILE, EXEC_INODE_OFF_MM_SIZE,
+    EXEC_INODE_OFF_SUPER_S_DEV, EXEC_INODE_OFF_TASK_MM, EXEC_INODE_OFF_TASK_SIZE,
     EXEC_INODE_STATE_ABI, EXEC_INODE_STATE_ABI_SHIFT, EXEC_INODE_STATE_ARMED_SHIFT,
     EXEC_INODE_STATE_BYTE_MASK, EXEC_INODE_STATE_MAGIC, EXEC_INODE_STATE_MAGIC_SHIFT,
-    EXEC_INODE_TTL_MAP_ENTRIES, EXEC_INODE_TRUST_MAP_ENTRIES,
+    EXEC_INODE_TRUST_MAP_ENTRIES, EXEC_INODE_TTL_MAP_ENTRIES,
 };
 
 /// Index of the single gate state word in `EXEC_INODE_STATE`.
@@ -91,8 +90,7 @@ pub(crate) static EXEC_INODE_ALLOWED: PerCpuArray<u64> = PerCpuArray::with_max_e
 #[map]
 pub(crate) static EXEC_INODE_DENIED: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
 #[map]
-pub(crate) static EXEC_INODE_EVENTS_EMITTED: PerCpuArray<u64> =
-    PerCpuArray::with_max_entries(1, 0);
+pub(crate) static EXEC_INODE_EVENTS_EMITTED: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
 #[map]
 pub(crate) static EXEC_INODE_RING_DROPS: PerCpuArray<u64> = PerCpuArray::with_max_entries(1, 0);
 /// Per-CPU count of comm-fallback decisions. The fallback event is emitted at
@@ -448,12 +446,7 @@ pub(crate) fn emit_exec_inode_fallback_once(comm: &[u8; 16]) {
             let first = unsafe { *value } == 0;
             unsafe { *value = (*value).wrapping_add(1) };
             if first {
-                emit_exec_inode_event(
-                    &empty_identity,
-                    0,
-                    EXEC_INODE_ACTION_FALLBACK_COMM,
-                    comm,
-                );
+                emit_exec_inode_event(&empty_identity, 0, EXEC_INODE_ACTION_FALLBACK_COMM, comm);
             }
         }
         // If the counter map is absent (foreign object) emit once anyway: the

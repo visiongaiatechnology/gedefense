@@ -244,12 +244,7 @@ impl CanaryBroker {
     }
 
     pub(crate) fn record_event(&self, event: CanaryEvent) {
-        if event
-            .path
-            .file_name()
-            .and_then(|name| name.to_str())
-            == Some(SELF_TEST_DECOY_NAME)
-        {
+        if event.path.file_name().and_then(|name| name.to_str()) == Some(SELF_TEST_DECOY_NAME) {
             if let Ok(mut hits) = self.self_test_hits.lock() {
                 if hits.len() >= MAX_SELF_TEST_HITS {
                     hits.pop_front();

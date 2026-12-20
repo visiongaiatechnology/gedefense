@@ -125,7 +125,8 @@ pub(crate) use ipc::dispatch_lockdown::{
 };
 pub(crate) use ipc::dispatch_quarantine::{open_componentwise, open_componentwise_from};
 use ipc::server::{
-    bind_secure_runtime_socket, handle_connection, load_auth_key, load_secret_key, ReplayGuard,
+    acquire_socket_lock, bind_secure_runtime_socket, handle_connection, load_auth_key,
+    load_secret_key, ReplayGuard,
 };
 pub(crate) use kernel_core::{KernelCore, TitanExecGate};
 use sysctl_broker::reassert_persisted_hardening;
@@ -148,6 +149,76 @@ fn multi_arg(name: &str) -> Vec<String> {
 fn flag(name: &str) -> bool {
     let expected = format!("--{name}");
     env::args().any(|value| value == expected)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CliMode {
+    Run,
+    Version,
+    Help,
+}
+
+const CORE_VALUE_FLAGS: &[&str] = &[
+    "--interface=",
+    "--bpf-object=",
+    "--socket=",
+    "--scan-socket=",
+    "--auth-key=",
+    "--storage-key=",
+    "--quarantine-dir=",
+    "--control-user=",
+    "--malware-hashes=",
+    "--lockdown-state=",
+    "--bpf-pin-root=",
+    "--chameleon-manifest=",
+    "--on-write-watch-root=",
+    "--canary-root=",
+];
+
+const CORE_BOOL_FLAGS: &[&str] = &["--require-bpf-lsm"];
+
+/// Validates command-line arguments strictly before touching sockets, BPF pins
+/// or kernel state (BUG-04 / v6.4.5). Unknown flags and `--help`/`-h` never
+/// fall through into daemon startup.
+pub(crate) fn validate_cli_args(args: &[String]) -> Result<CliMode, String> {
+    for raw in args {
+        if raw == "--help" || raw == "-h" || raw == "-help" {
+            return Ok(CliMode::Help);
+        }
+        if raw == "--version" || raw == "-version" {
+            return Ok(CliMode::Version);
+        }
+        let known_bool = CORE_BOOL_FLAGS.iter().any(|allowed| *allowed == raw);
+        let known_value = CORE_VALUE_FLAGS.iter().any(|prefix| raw.starts_with(prefix));
+        if !known_bool && !known_value {
+            return Err(format!("unknown gedefense-core flag: {raw} (use --help)"));
+        }
+    }
+    Ok(CliMode::Run)
+}
+
+fn core_usage_text() -> &'static str {
+    "Usage: gedefense-core [OPTIONS]
+     
+     Options:
+       --version                     Print version and exit
+       --help, -h                    Print this help and exit
+       --interface=<iface|auto>      Network interface for XDP attach
+       --bpf-object=<path>           eBPF ELF object path
+       --require-bpf-lsm             Fail closed if BPF LSM is unavailable
+       --socket=<path>               Control-plane VGT4 IPC Unix socket
+       --scan-socket=<path>          Peer-bound user scan Unix socket
+       --auth-key=<path>             Control-plane IPC HMAC key file
+       --storage-key=<path>          Quarantine storage master key file
+       --quarantine-dir=<path>       Quarantine object store directory
+       --control-user=<user>         Control-plane service account
+       --malware-hashes=<path>       SHA-256 malware hash list
+       --lockdown-state=<path>       Persisted emergency lockdown state file
+       --bpf-pin-root=<path>         bpffs pin root directory
+       --chameleon-manifest=<path>   Optional Chameleon install manifest
+       --on-write-watch-root=<path>  Repeatable on-write quarantine watch root
+       --canary-root=<path>          Repeatable deception canary root
+"
 }
 
 fn valid_interface_name(name: &str) -> bool {
@@ -214,9 +285,20 @@ fn detect_interface(requested: &str) -> Result<String, BoxError> {
 }
 
 fn main() -> Result<(), BoxError> {
-    if env::args().any(|value| value == "--version" || value == "-version") {
-        println!("{}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
+    let cli_args: Vec<String> = env::args().skip(1).collect();
+    match validate_cli_args(&cli_args) {
+        Ok(CliMode::Version) => {
+            println!("{}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        Ok(CliMode::Help) => {
+            print!("{}", core_usage_text());
+            return Ok(());
+        }
+        Ok(CliMode::Run) => {}
+        Err(message) => {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, message).into());
+        }
     }
     eprintln!("GeDefense core startup phase=interface-detection");
     let iface = detect_interface(&arg("interface", "auto"))
@@ -247,6 +329,11 @@ fn main() -> Result<(), BoxError> {
     // public identity; a manifest is only ever provided by an installation that
     // explicitly opted in.
     let chameleon_manifest = arg("chameleon-manifest", "");
+    // BUG-04 (v6.4.5): acquire the singleton IPC lock before touching either the
+    // scan socket or the control socket so a second invocation can never unlink
+    // the live socket inode of a running gedefense-core daemon.
+    let _core_socket_lock = acquire_socket_lock(Path::new(&socket))
+        .map_err(|error| std::io::Error::other(format!("IPC singleton lock: {error}")))?;
     eprintln!("GeDefense core startup phase=control-identity");
     let (control_uid, control_gid) = lookup_identity(&control_user)
         .map_err(|error| std::io::Error::other(format!("control identity: {error}")))?;
@@ -410,3 +497,61 @@ fn main() -> Result<(), BoxError> {
 #[cfg(test)]
 #[path = "main_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod v645_cli_and_lock_tests {
+    use super::{acquire_socket_lock, validate_cli_args, CliMode};
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn unique_tmp_socket(label: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "gedefense-core-lock-test-{label}-{}-{nanos}.sock",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn cli_args_handle_help_version_and_reject_unknown_flags() {
+        assert_eq!(
+            validate_cli_args(&["--help".to_owned()]),
+            Ok(CliMode::Help)
+        );
+        assert_eq!(validate_cli_args(&["-h".to_owned()]), Ok(CliMode::Help));
+        assert_eq!(
+            validate_cli_args(&["--version".to_owned()]),
+            Ok(CliMode::Version)
+        );
+        assert_eq!(
+            validate_cli_args(&[
+                "--interface=eth1".to_owned(),
+                "--socket=/run/vgt-gedefense/core.sock".to_owned(),
+                "--require-bpf-lsm".to_owned(),
+            ]),
+            Ok(CliMode::Run)
+        );
+        let err = validate_cli_args(&["--bogus-flag".to_owned()]).expect_err("must reject");
+        assert!(err.contains("unknown gedefense-core flag"), "got: {err}");
+    }
+
+    #[test]
+    fn socket_lock_prevents_second_instance_from_stealing_socket() {
+        let sock = unique_tmp_socket("singleton");
+        let lock_path = {
+            let mut os = sock.as_os_str().to_os_string();
+            os.push(".lock");
+            std::path::PathBuf::from(os)
+        };
+        let first = acquire_socket_lock(&sock).expect("first lock succeeds");
+        let second = acquire_socket_lock(&sock);
+        assert!(second.is_err(), "second concurrent lock must fail closed");
+        drop(first);
+        let third = acquire_socket_lock(&sock).expect("re-acquire after release succeeds");
+        drop(third);
+        let _ = fs::remove_file(&lock_path);
+    }
+}

@@ -101,12 +101,25 @@ pub(crate) fn titan_exec_offsets_match_ebpf_slots(offsets: &btf_offsets::TitanEx
 
 /// §4 STATE flag byte bits 40..47: offsets_valid, lsm_active (only when both
 /// hooks are attached) and ctime_check_enabled (SET_GLOBAL REQUIRE_CTIME).
-pub(crate) fn encode_titan_exec_state_flags(offsets_valid: bool, attached: bool, ctime_check: bool) -> u8 {
-    (if offsets_valid { titan_exec::TITAN_EXEC_STATE_FLAG_OFFSETS_VALID } else { 0 })
-        | (if attached { titan_exec::TITAN_EXEC_STATE_FLAG_LSM_ACTIVE } else { 0 })
-        | (if ctime_check { titan_exec::TITAN_EXEC_STATE_FLAG_CTIME_CHECK } else { 0 })
+pub(crate) fn encode_titan_exec_state_flags(
+    offsets_valid: bool,
+    attached: bool,
+    ctime_check: bool,
+) -> u8 {
+    (if offsets_valid {
+        titan_exec::TITAN_EXEC_STATE_FLAG_OFFSETS_VALID
+    } else {
+        0
+    }) | (if attached {
+        titan_exec::TITAN_EXEC_STATE_FLAG_LSM_ACTIVE
+    } else {
+        0
+    }) | (if ctime_check {
+        titan_exec::TITAN_EXEC_STATE_FLAG_CTIME_CHECK
+    } else {
+        0
+    })
 }
-
 
 impl TitanExecGate {
     /// §6: only an active LSM list, validated offsets and both attached hooks
@@ -174,9 +187,10 @@ impl TitanExecGate {
     /// §5 `SET_GLOBAL`: mode>0 only when the gate can really enforce; the
     /// REQUIRE_CTIME flag is mirrored into STATE bit2 and every policy value.
     pub(crate) fn set_global(&mut self, mode: &str, flags: &str) -> Result<String, BoxError> {
-        let mode = titan_exec::parse_mode(mode).map_err(|message| -> BoxError { message.into() })?;
-        let flags =
-            titan_exec::parse_global_flags(flags).map_err(|message| -> BoxError { message.into() })?;
+        let mode =
+            titan_exec::parse_mode(mode).map_err(|message| -> BoxError { message.into() })?;
+        let flags = titan_exec::parse_global_flags(flags)
+            .map_err(|message| -> BoxError { message.into() })?;
         if mode != TITAN_EXEC_MODE_OFF && !self.enforcement_available() {
             return Err(titan_exec::ENFORCEMENT_UNAVAILABLE.into());
         }
@@ -253,7 +267,8 @@ impl TitanExecGate {
     }
 
     pub(crate) fn allow_add_batch(&mut self, token: &str) -> Result<String, BoxError> {
-        let paths = titan_exec::decode_allow_batch(token).map_err(|message| -> BoxError { message.into() })?;
+        let paths = titan_exec::decode_allow_batch(token)
+            .map_err(|message| -> BoxError { message.into() })?;
         let (mut added, mut rejected) = (0usize, 0usize);
         let mut error = titan_exec::BATCH_ERROR_NONE;
         for path in paths {
@@ -267,14 +282,18 @@ impl TitanExecGate {
                 }
             }
         }
-        Ok(titan_exec::encode_allow_batch_response(added, rejected, error))
+        Ok(titan_exec::encode_allow_batch_response(
+            added, rejected, error,
+        ))
     }
 
     /// §5 `ALLOW_DEL`: validate, drop from the eBPF map (KeyNotFound is fine),
     /// then from the mirror; DELETE is idempotent.
     pub(crate) fn allow_del(&mut self, dev: &str, ino: &str) -> Result<String, BoxError> {
-        let dev = titan_exec::parse_policy_dev(dev).map_err(|message| -> BoxError { message.into() })?;
-        let ino = titan_exec::parse_policy_ino(ino).map_err(|message| -> BoxError { message.into() })?;
+        let dev =
+            titan_exec::parse_policy_dev(dev).map_err(|message| -> BoxError { message.into() })?;
+        let ino =
+            titan_exec::parse_policy_ino(ino).map_err(|message| -> BoxError { message.into() })?;
         match self.policy.remove(&encode_titan_exec_policy_key(dev, ino)) {
             Ok(()) | Err(MapError::KeyNotFound) => {}
             Err(error) => return Err(error.into()),
@@ -296,13 +315,20 @@ impl TitanExecGate {
 
     /// §5 `SCOPE_SET`: mode>0 only on the enforcing gate; a failed mirror insert
     /// rolls the eBPF map write back so store and map never disagree.
-    pub(crate) fn scope_set(&mut self, cgroup: &str, mode: &str, flags: &str) -> Result<String, BoxError> {
-        let cgroup =
-            titan_exec::parse_scope_cgroup(cgroup).map_err(|message| -> BoxError { message.into() })?;
+    pub(crate) fn scope_set(
+        &mut self,
+        cgroup: &str,
+        mode: &str,
+        flags: &str,
+    ) -> Result<String, BoxError> {
+        let cgroup = titan_exec::parse_scope_cgroup(cgroup)
+            .map_err(|message| -> BoxError { message.into() })?;
         // §4: the per-cgroup scope value has only two mode bits, so UNTRUSTED
         // (4) stays a global mode and is rejected here instead of truncating.
-        let mode = titan_exec::parse_scope_mode(mode).map_err(|message| -> BoxError { message.into() })?;
-        let flags = titan_exec::parse_scope_flags(flags).map_err(|message| -> BoxError { message.into() })?;
+        let mode =
+            titan_exec::parse_scope_mode(mode).map_err(|message| -> BoxError { message.into() })?;
+        let flags = titan_exec::parse_scope_flags(flags)
+            .map_err(|message| -> BoxError { message.into() })?;
         if mode != TITAN_EXEC_MODE_OFF && !self.enforcement_available() {
             return Err(titan_exec::ENFORCEMENT_UNAVAILABLE.into());
         }
@@ -316,8 +342,8 @@ impl TitanExecGate {
     }
 
     pub(crate) fn scope_del(&mut self, cgroup: &str) -> Result<String, BoxError> {
-        let cgroup =
-            titan_exec::parse_scope_cgroup(cgroup).map_err(|message| -> BoxError { message.into() })?;
+        let cgroup = titan_exec::parse_scope_cgroup(cgroup)
+            .map_err(|message| -> BoxError { message.into() })?;
         match self.modes.remove(&cgroup) {
             Ok(()) | Err(MapError::KeyNotFound) => {}
             Err(error) => return Err(error.into()),
@@ -364,7 +390,11 @@ impl KernelCore {
         Ok(self.cell_policy_epoch.clone())
     }
 
-    pub(crate) fn set_cell_policy(&mut self, cgroup_id: &str, flags: &str) -> Result<String, BoxError> {
+    pub(crate) fn set_cell_policy(
+        &mut self,
+        cgroup_id: &str,
+        flags: &str,
+    ) -> Result<String, BoxError> {
         self.require_cell_lsm()?;
         let cgroup_id = parse_cell_cgroup_id(cgroup_id)?;
         let flags = parse_cell_policy_flags(flags)?;
@@ -470,10 +500,7 @@ pub(crate) fn decode_cell_lsm_deny_event(item: &[u8]) -> Result<Option<String>, 
     Ok(Some(format!("{cgroup_id}:{pid}:{uid}:{family}")))
 }
 
-pub(crate) fn dispatch(
-    core: &mut KernelCore,
-    parts: &[&str],
-) -> Result<Option<String>, BoxError> {
+pub(crate) fn dispatch(core: &mut KernelCore, parts: &[&str]) -> Result<Option<String>, BoxError> {
     let result = match parts {
         ["CELL_POLICY_EPOCH"] => core.cell_policy_epoch(),
         ["CELL_POLICY_SET", cgroup_id, flags] => core.set_cell_policy(cgroup_id, flags),

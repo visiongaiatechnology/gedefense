@@ -21,7 +21,10 @@ fn styx_cidr_parsing_accepts_canonical_forms_only() {
     assert_eq!(styx_cidr(4, "203.0.113.7").prefix, 32);
     assert_eq!(styx_cidr(4, "0.0.0.0/0").prefix, 0);
     assert_eq!(styx_cidr(6, "2001:db8::/32").prefix, 32);
-    assert_eq!(styx_cidr(6, "::1/128").address, IpAddr::V6(Ipv6Addr::LOCALHOST));
+    assert_eq!(
+        styx_cidr(6, "::1/128").address,
+        IpAddr::V6(Ipv6Addr::LOCALHOST)
+    );
     for (family, token) in [
         (4u8, "203.0.113.9/24"), // host bits set
         (4, "1.2.3.4/0"),
@@ -96,8 +99,14 @@ fn styx_numeric_and_flag_arguments_are_strict() {
     for token in ["2", "64", "255"] {
         assert!(styx_flow::parse_global_flags(token).is_err(), "{token}");
     }
-    assert_eq!(styx_flow::parse_port_range("0", "65535").unwrap(), (0, 65535));
-    assert_eq!(styx_flow::parse_port_range("443", "443").unwrap(), (443, 443));
+    assert_eq!(
+        styx_flow::parse_port_range("0", "65535").unwrap(),
+        (0, 65535)
+    );
+    assert_eq!(
+        styx_flow::parse_port_range("443", "443").unwrap(),
+        (443, 443)
+    );
     assert!(styx_flow::parse_port_range("443", "80").is_err());
     for token in ["0", "1", "2", "3"] {
         assert_eq!(
@@ -140,7 +149,10 @@ fn styx_allow_request_validates_scope_family_and_shape() {
 #[test]
 fn styx_command_shapes_reject_unknown_arity_and_bad_values() {
     use styx_flow::UNKNOWN_COMMAND;
-    assert_eq!(styx_flow::parse_global_request(&[]).unwrap_err(), UNKNOWN_COMMAND);
+    assert_eq!(
+        styx_flow::parse_global_request(&[]).unwrap_err(),
+        UNKNOWN_COMMAND
+    );
     assert_eq!(
         styx_flow::parse_global_request(&["1"]).unwrap_err(),
         UNKNOWN_COMMAND
@@ -149,7 +161,10 @@ fn styx_command_shapes_reject_unknown_arity_and_bad_values() {
         styx_flow::parse_global_request(&["1", "0", "0"]).unwrap_err(),
         UNKNOWN_COMMAND
     );
-    assert_eq!(styx_flow::parse_global_request(&["1", "0"]).unwrap().mode, 1);
+    assert_eq!(
+        styx_flow::parse_global_request(&["1", "0"]).unwrap().mode,
+        1
+    );
     assert!(styx_flow::parse_global_request(&["3", "0"]).is_err());
     assert_eq!(
         styx_flow::parse_mode_set_request(&["9", "2", "64"]).unwrap(),
@@ -180,9 +195,17 @@ fn styx_command_shapes_reject_unknown_arity_and_bad_values() {
 fn styx_cell_v4_allow_keys_follow_section_four() {
     use styx_flow::StyxAllowKey;
     let cgroup = 0x0102_0304_0506_0708u64;
-    match styx_allow(&["4", "cell", "72623859790382856", "0.0.0.0/0", "0", "65535", "3"])
-        .allow_key()
-        .unwrap()
+    match styx_allow(&[
+        "4",
+        "cell",
+        "72623859790382856",
+        "0.0.0.0/0",
+        "0",
+        "65535",
+        "3",
+    ])
+    .allow_key()
+    .unwrap()
     {
         StyxAllowKey::CellV4(key, prefix) => {
             assert_eq!(prefix, 64);
@@ -222,15 +245,21 @@ fn styx_cell_v4_allow_keys_follow_section_four() {
         }
         other => panic!("{other:?}"),
     }
-    assert!(styx_allow(&["4", "cell", "7", "10.0.0.0/8", "443", "443", "3"])
-        .allow_key()
-        .is_err());
-    assert!(styx_allow(&["4", "cell", "7", "203.0.113.9/32", "0", "65535", "1"])
-        .allow_key()
-        .is_err());
-    assert!(styx_allow(&["4", "cell", "7", "203.0.113.9/32", "1", "2", "3"])
-        .allow_key()
-        .is_err());
+    assert!(
+        styx_allow(&["4", "cell", "7", "10.0.0.0/8", "443", "443", "3"])
+            .allow_key()
+            .is_err()
+    );
+    assert!(
+        styx_allow(&["4", "cell", "7", "203.0.113.9/32", "0", "65535", "1"])
+            .allow_key()
+            .is_err()
+    );
+    assert!(
+        styx_allow(&["4", "cell", "7", "203.0.113.9/32", "1", "2", "3"])
+            .allow_key()
+            .is_err()
+    );
 }
 
 #[test]
@@ -329,13 +358,9 @@ fn styx_policy_prefix_keys_are_bare_networks() {
 
 #[test]
 fn styx_global_word_packs_epoch_flags_and_mode() {
-    let word =
-        styx_flow::encode_styx_global(0xdead_beef, 2, gedefense_common::STYX_FLAG_LOG_FLOWS);
+    let word = styx_flow::encode_styx_global(0xdead_beef, 2, gedefense_common::STYX_FLAG_LOG_FLOWS);
     assert_eq!(word & 0xffff_ffff, 0xdead_beef);
-    assert_eq!(
-        (word >> 32) as u8,
-        gedefense_common::STYX_FLAG_LOG_FLOWS
-    );
+    assert_eq!((word >> 32) as u8, gedefense_common::STYX_FLAG_LOG_FLOWS);
     assert_eq!((word >> 40) as u8, 2);
     assert_eq!(styx_flow::encode_styx_global(1, 0, 0), 1);
 }

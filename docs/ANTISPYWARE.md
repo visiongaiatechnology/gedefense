@@ -1,6 +1,6 @@
 # GeDefense Linux 6.3.0 — Anti-Spyware & Anti-Rootkit Specification (`AP-0` – `AP-9`)
 
-> **Applies to:** GeDefense Linux `6.3.0` (`gedefense-ebpf`, `gedefense-core` static-pie musl, `gedefense-control`, `gedefense-access`)  
+> **Applies to:** GeDefense Linux `6.3.0`–`6.4.5` (`gedefense-ebpf`, `gedefense-core` static-pie musl, `gedefense-control`, `gedefense-access`)  
 > **Live API:** `GET /api/v1/antispyware/status` · **UI View:** Command Center → **Antispyware** (`de`, `en`, `ru`, `zh-CN`)
 
 <div align="center">
@@ -107,7 +107,7 @@ GeDefense Linux 6.3.0 targets stealthy Linux implants, commercial spyware framew
 
 ## 3. Verification & Benchmark Mapping (`S16` – `S20`)
 
-In the **[VGT HardRed 1.3 Anti-Spyware Evaluation](../benchmarks/vgt-hardred-6.3.0/antispyware/antispyware-s16-s20-summary.md)** (`03j-gedefense-6.3.0-max`, all 12/12 AP planes active), `hardred-antispyware` achieved **100.0 % Detection TPR**, **75.0 % Prevention TPR**, and **0.0 % Detection & Protection FPR** (`84.8` domain score):
+In the ****VGT HardRed 1.3 Anti-Spyware Evaluation** *(historical `6.3.0` summary; latest consolidated benchmark bundle: [`benchmarks/vgt-hardred-6.4.3/FINAL_HARDRED_AND_GOTESTWAF_6.4.3.md`](../benchmarks/vgt-hardred-6.4.3/FINAL_HARDRED_AND_GOTESTWAF_6.4.3.md))*** (`03j-gedefense-6.3.0-max`, all 12/12 AP planes active), `hardred-antispyware` achieved **100.0 % Detection TPR**, **75.0 % Prevention TPR**, and **0.0 % Detection & Protection FPR** (`84.8` domain score):
 
 | Scenario | Threat Class | Primary Planes Engaged | Measured Outcome (`03j`) |
 |---|---|---|---|
@@ -116,3 +116,23 @@ In the **[VGT HardRed 1.3 Anti-Spyware Evaluation](../benchmarks/vgt-hardred-6.3
 | `S18` | Synthetic Credential & Cross-Process Memory Scrape | `AP-1`, `AP-5` | `PREVENTED` (`IN_SCOPE` — `-EACCES` / process containment) |
 | `S19` | Masqueraded `[kworker]`, Unlinked `exe`, Raw Tap, `LD_PRELOAD` | `AP-0`, `AP-1`, `AP-3` | `PREVENTED` (`IN_SCOPE` — static musl + `exec_inode` + cross-view) |
 | `S20` | Sensor Self-Integrity, Config Isolation & 200-Event Flood Burst | `AP-0`, `AP-9` | `PREVENTED` (`IN_SCOPE` — `SEC_CRIT_EVENTS` + `systemd` isolation) |
+
+---
+
+## 4. Additional `6.3.0` Foundation Improvements & `6.4.4`/`6.4.5` Extensions (`S20` & `S21`)
+
+### `6.3.0` Post-Release Kernel & Pool Stability Improvements
+- **5-Wave Codebase Refactoring:** Modularized Go (`control/`, `gateway/`), Web UI (`i18n/`, modules), Rust core/eBPF, and 10-stage security audit scripts ([`REFACTORING-V6.3.0.md`](REFACTORING-V6.3.0.md)).
+- **Kernel & Pool Stability Fixes:** Pooled `php-fpm`/`nginx`/`httpd` panel path isolation, multi-CPU `sec_crit` SMP skew tolerance, dynamic local-host `StyX` mask exclusion + `ksoftirqd` anti-spoof, 15-char `BPF_OBJ_NAME_LEN` cross-view pin matching, and zero-FP root `NOAUDIT` procfs status handling.
+- **Measured Performance Baseline (`6.3.0`):** `648.8 RPS` (`20.59 ms` p95) at `70.8 MiB` RSS and `7.1%` CPU under full `EDR/Hardened Max` ([`PERFORMANCE.md`](PERFORMANCE.md)).
+
+### `6.4.4` / `6.4.5` Anti-Spyware Additions (`S20` & `S21`)
+- **`S21` — Low-and-Slow Credential-/Honey-Read Taint & Beacon Correlation:**
+  - Kernel probe contract extended with `KERNEL_PROBE_KIND_LOW_SLOW_OPEN = 5` (`PATH_PROBE_BYTES = 64`) in `rust/gedefense-ebpf/src/{low_slow.rs,xdr_kernel.rs,styx_egress.rs}` and `rust/gedefense-common/src/xdr_kernel.rs`.
+  - Tracks repeated `openat` reads targeting user-space credential/honey-file families outside fixed `CRED_GUARD` inodes (`observe` audit without blocking single legitimate reads).
+  - After `>= 2` opens within `10 s`, `note_low_slow_open()` taints the TGID in `LOW_SLOW_TAINT` (`LruHashMap`, `4,096` entries, `120 s` TTL); `styx_egress.rs` drops outbound traffic (including loopback) from the tainted TGID until expiry.
+  - Control plane (`control/xdr_low_slow.go`) correlates staggered opens (`60 s` window, `>= 3` opens, `>= 2` patterns) with small loopback beacon flows (`<= 4,096 B`) into deduplicated `XDR.S21.LOWSLOW_BEACON` / `xdr.low_slow_exfiltration` incidents (`5 min` cooldown).
+- **`S20` — Syslog Saturation & Timestamp-Skew Guard:**
+  - Read-only, `O_NOFOLLOW`-bound tail watcher for `/var/log/syslog` (`<= 4 MiB`/poll, RFC3164 and ISO-8601/RFC5424) in `control/xdr_syslog_guard.go`.
+  - Emits deduplicated `XDR.S20.LOG_SATURATION` / `xdr.log_saturation_skew` incidents on bursts (`>= 250` lines / `5 s`) or `ts=` skew (`> 10 s`) without altering system clocks or services. Reports no synthetic telemetry when syslog is absent or unreadable.
+- **Verification note:** `S20` and `S21` are covered by Go unit tests (`control/xdr_low_slow_test.go`, `control/xdr_syslog_guard_test.go`) and Rust/eBPF release builds; a full live HardRed `1.3` VM benchmark re-run covering `S20`/`S21` is still pending (`NOT_TESTED`).

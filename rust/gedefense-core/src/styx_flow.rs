@@ -92,7 +92,8 @@ pub fn parse_cgroup_id(token: &str) -> Result<u64, String> {
         0 => Err("styx cgroup id must be non-zero".to_owned()),
         id => Ok(id),
     }
-}pub fn parse_u16(token: &str) -> Result<u16, String> {
+}
+pub fn parse_u16(token: &str) -> Result<u16, String> {
     u16::try_from(decimal(token)?).map_err(|_| "styx argument is out of range".to_owned())
 }
 
@@ -120,7 +121,9 @@ pub fn parse_global_flags(token: &str) -> Result<u8, String> {
         return Err("styx global flags contain unknown bits".to_owned());
     }
     // IPC bit 0 (§5) -> internal flag byte (§3.1). Only LOG_FLOWS exists here.
-    Ok(if flags & STYX_GLOBAL_FLAG_LOG_FLOWS != 0 { STYX_FLAG_LOG_FLOWS } else { 0 })
+    #[rustfmt::skip]
+    let out = Ok(if flags & STYX_GLOBAL_FLAG_LOG_FLOWS != 0 { STYX_FLAG_LOG_FLOWS } else { 0 });
+    out
 }
 
 pub fn parse_scope(token: &str) -> Result<StyxScope, String> {
@@ -161,11 +164,19 @@ pub fn parse_cidr(family: u8, token: &str) -> Result<StyxCidr, String> {
             .parse::<Ipv4Addr>()
             .map_err(|_| "styx cidr address is invalid".to_owned())?;
         let bits = u32::from(address);
-        let mask = if prefix == 0 { 0 } else { u32::MAX << (32 - prefix) };
+        let mask = if prefix == 0 {
+            0
+        } else {
+            u32::MAX << (32 - prefix)
+        };
         if bits & !mask != 0 {
             return Err("styx cidr is not canonical".to_owned());
         }
-        return Ok(StyxCidr { family, address: IpAddr::V4(Ipv4Addr::from(bits & mask)), prefix });
+        return Ok(StyxCidr {
+            family,
+            address: IpAddr::V4(Ipv4Addr::from(bits & mask)),
+            prefix,
+        });
     }
     let address = text
         .parse::<Ipv6Addr>()
@@ -174,18 +185,30 @@ pub fn parse_cidr(family: u8, token: &str) -> Result<StyxCidr, String> {
         return Err("styx cidr must not be an IPv4-mapped IPv6 address".to_owned());
     }
     let bits = u128::from(address);
-    let mask = if prefix == 0 { 0 } else { u128::MAX << (128 - prefix) };
+    let mask = if prefix == 0 {
+        0
+    } else {
+        u128::MAX << (128 - prefix)
+    };
     if bits & !mask != 0 {
         return Err("styx cidr is not canonical".to_owned());
     }
-    Ok(StyxCidr { family, address: IpAddr::V6(Ipv6Addr::from(bits & mask)), prefix })
+    Ok(StyxCidr {
+        family,
+        address: IpAddr::V6(Ipv6Addr::from(bits & mask)),
+        prefix,
+    })
 }
 
 /// Block/resolver entries are bare IP prefixes in the §4 length domain
 /// (4..=32 for IPv4, 8..=128 for IPv6).
 pub fn parse_prefix_cidr(family: u8, token: &str) -> Result<StyxCidr, String> {
     let cidr = parse_cidr(family, token)?;
-    let min_prefix = if cidr.family == NETWORK_FAMILY_V4 { 4 } else { 8 };
+    let min_prefix = if cidr.family == NETWORK_FAMILY_V4 {
+        4
+    } else {
+        8
+    };
     if cidr.prefix < min_prefix {
         return Err("styx prefix length is out of range (4..=32 or 8..=128)".to_owned());
     }
@@ -308,14 +331,12 @@ pub enum StyxPrefixKey {
 impl StyxCidr {
     pub fn prefix_key(&self) -> Result<StyxPrefixKey, String> {
         match (self.family, self.address) {
-            (NETWORK_FAMILY_V4, IpAddr::V4(address)) => Ok(StyxPrefixKey::V4(
-                address.octets(),
-                u32::from(self.prefix),
-            )),
-            (NETWORK_FAMILY_V6, IpAddr::V6(address)) => Ok(StyxPrefixKey::V6(
-                address.octets(),
-                u32::from(self.prefix),
-            )),
+            (NETWORK_FAMILY_V4, IpAddr::V4(address)) => {
+                Ok(StyxPrefixKey::V4(address.octets(), u32::from(self.prefix)))
+            }
+            (NETWORK_FAMILY_V6, IpAddr::V6(address)) => {
+                Ok(StyxPrefixKey::V6(address.octets(), u32::from(self.prefix)))
+            }
             _ => Err("styx cidr family mismatch".to_owned()),
         }
     }
@@ -390,7 +411,11 @@ impl StyxAllowRequest {
         if self.cidr.family != self.family {
             return Err("styx cidr family mismatch".to_owned());
         }
-        let full_bits: u8 = if self.family == NETWORK_FAMILY_V4 { 32 } else { 128 };
+        let full_bits: u8 = if self.family == NETWORK_FAMILY_V4 {
+            32
+        } else {
+            128
+        };
         if self.scope == StyxScope::Cell && self.cgroup_id == 0 {
             return Err("styx cell scope requires a cgroup id".to_owned());
         }

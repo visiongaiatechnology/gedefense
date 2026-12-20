@@ -236,6 +236,11 @@ func (e *XDREngine) addStyxBeaconEvent(incident XDRIncident) {
 // detector and reports visibility loss honestly (§3.3, §9): an overflow series
 // degrades the sensor; it never becomes a claim that no beacons exist.
 func (e *XDREngine) recordStyxFlowBatch(events []CoreStyxFlowEvent, dropped uint64, now time.Time) {
+	// S21: low-and-slow correlation consumes small loopback beacons even when
+	// the StyX beacon detector deliberately ignores loopback traffic.
+	if hit := e.lowSlow.observeFlows(events, now); hit != nil {
+		e.recordLowSlowHit(*hit, now)
+	}
 	// V6.3.0 AP-6: phase-2 analytics (bidirectional PCR / DNS correlation
 	// context) observe every batch before the beacon detector prunes it. The
 	// phase-2 engines never change an enforcement decision.

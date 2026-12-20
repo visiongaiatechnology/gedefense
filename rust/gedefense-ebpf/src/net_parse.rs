@@ -1,14 +1,14 @@
+use crate::maps::{
+    INGRESS_EVENTS, INGRESS_EVENTS_EMITTED, INGRESS_RING_DROPS, INGRESS_TRACK_INSERT_FAILURES,
+    INGRESS_TRACK_V4, INGRESS_TRACK_V6,
+};
+use crate::util::increment_counter;
 use aya_ebpf::{helpers::bpf_ktime_get_ns, maps::PerCpuArray, programs::XdpContext};
 use core::mem;
 use gedefense_common::{
     IngressEvent, L2_PREFIX_BYTES, NETWORK_ADDRESS_BYTES, NETWORK_FAMILY_V4, NETWORK_FAMILY_V6,
     NETWORK_PROTOCOL_TCP,
 };
-use crate::maps::{
-    INGRESS_EVENTS, INGRESS_EVENTS_EMITTED, INGRESS_RING_DROPS, INGRESS_TRACK_INSERT_FAILURES,
-    INGRESS_TRACK_V4, INGRESS_TRACK_V6,
-};
-use crate::util::increment_counter;
 
 // One event per 255 packets keeps every wire counter exact: `attempt_count` is a
 // u8 in the ring record and in the control-plane text protocol, so a batch larger

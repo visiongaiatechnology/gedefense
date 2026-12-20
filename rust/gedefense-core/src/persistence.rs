@@ -33,25 +33,25 @@
 //! `load(ebpf, btf, bpf_lsm_active)`, `poll(now_ms)`,
 //! `set_enabled_token(token)`, `take_events()`, `baseline()`, `status()`.
 
-mod paths;
-mod watch;
 mod attach;
+mod baseline;
 mod btf;
-mod tracefs;
+mod drain;
+mod paths;
 mod pkgdb;
 mod sessions;
-mod baseline;
-mod drain;
+mod tracefs;
+mod watch;
 
-use self::paths::*;
-use self::watch::*;
 use self::attach::*;
+use self::baseline::*;
 use self::btf::*;
-use self::tracefs::*;
+use self::drain::*;
+use self::paths::*;
 use self::pkgdb::*;
 use self::sessions::*;
-use self::baseline::*;
-use self::drain::*;
+use self::tracefs::*;
+use self::watch::*;
 use aya::{
     maps::{Array as AyaArray, HashMap as AyaHashMap, MapData, PerCpuArray, RingBuf},
     programs::{Lsm, TracePoint},
@@ -60,33 +60,32 @@ use aya::{
 use gedefense_common::{
     decode_persistence_event, encode_persistence_event, persistence_identity_key,
     persistence_path_value, persistence_state_word, PersistenceEvent, PERSIST_ACTION_AUDIT,
-    PERSIST_CLASS_AUTHORIZED_KEYS, PERSIST_CLASS_DEVICE_CAMERA, PERSIST_CLASS_DEVICE_CAPTURE_SOCKET,
-    PERSIST_CLASS_DEVICE_EVDEV, PERSIST_CLASS_DEVICE_MIC, PERSIST_CLASS_LD_CONF,
-    PERSIST_CLASS_LD_PRELOAD, PERSIST_CLASS_LD_SO, PERSIST_CLASS_PAM,
+    PERSIST_CLASS_AUTHORIZED_KEYS, PERSIST_CLASS_DEVICE_CAMERA,
+    PERSIST_CLASS_DEVICE_CAPTURE_SOCKET, PERSIST_CLASS_DEVICE_EVDEV, PERSIST_CLASS_DEVICE_MIC,
+    PERSIST_CLASS_LD_CONF, PERSIST_CLASS_LD_PRELOAD, PERSIST_CLASS_LD_SO, PERSIST_CLASS_PAM,
     PERSIST_CLASS_SECRET_BROWSER, PERSIST_CLASS_SECRET_CLOUD, PERSIST_CLASS_SECRET_GNUPG,
     PERSIST_CLASS_SECRET_KEYRING, PERSIST_CLASS_SECRET_SSH, PERSIST_CLASS_SHELL_PROFILE,
     PERSIST_CLASS_SSHRC, PERSIST_CLASS_SYSTEMD_DROPIN, PERSIST_CLASS_SYSTEMD_GENERATOR,
     PERSIST_CLASS_TLS, PERSIST_CLASS_UDEV, PERSIST_DETAIL_SESSION_ACTIVE,
     PERSIST_DETAIL_SESSION_KNOWN, PERSIST_DRIFT_APPEARED, PERSIST_DRIFT_CONTENT,
     PERSIST_DRIFT_MISSING, PERSIST_DRIFT_REPLACED, PERSIST_EVENT_WIRE_BYTES,
-    PERSIST_EXEC_MAP_ENTRIES, PERSIST_KIND_BASELINE, PERSIST_KIND_DRIFT,
-    PERSIST_KIND_LIBRARY_MMAP, PERSIST_KIND_PERIPHERAL_OPEN, PERSIST_KIND_PTRACE_ACCESS,
-    PERSIST_MAX_DRAIN_PAYLOAD_BYTES,
-    PERSIST_MAX_EVENTS_PER_DRAIN, PERSIST_MAX_STRUCT_SIZE, PERSIST_MAX_TRACEPOINT_BYTES,
-    PERSIST_OFF_ABI, PERSIST_OFF_DENTRY_D_INODE, PERSIST_OFF_DENTRY_D_PARENT, PERSIST_OFF_DENTRY_SIZE,
-    PERSIST_OFF_FILE_F_FLAGS, PERSIST_OFF_FILE_F_INODE, PERSIST_OFF_FILE_F_PATH_DENTRY,
-    PERSIST_OFF_FILE_OPEN_NARGS, PERSIST_OFF_FILE_OPEN_PREV, PERSIST_FILE_OPEN_NARGS_EXPECTED, PERSIST_OFF_FILE_SIZE,
-    PERSIST_OFF_INODE_I_INO, PERSIST_OFF_INODE_I_MODE, PERSIST_OFF_INODE_I_SB,
-    PERSIST_OFF_INODE_SIZE, PERSIST_OFF_MAGIC, PERSIST_OFF_MM_EXE_FILE, PERSIST_OFF_MM_SIZE,
+    PERSIST_EXEC_MAP_ENTRIES, PERSIST_FILE_OPEN_NARGS_EXPECTED, PERSIST_KIND_BASELINE,
+    PERSIST_KIND_DRIFT, PERSIST_KIND_LIBRARY_MMAP, PERSIST_KIND_PERIPHERAL_OPEN,
+    PERSIST_KIND_PTRACE_ACCESS, PERSIST_MAX_DRAIN_PAYLOAD_BYTES, PERSIST_MAX_EVENTS_PER_DRAIN,
+    PERSIST_MAX_STRUCT_SIZE, PERSIST_MAX_TRACEPOINT_BYTES, PERSIST_OFFSETS_ABI,
+    PERSIST_OFFSETS_MAGIC, PERSIST_OFFSETS_TABLE_LEN, PERSIST_OFF_ABI, PERSIST_OFF_DENTRY_D_INODE,
+    PERSIST_OFF_DENTRY_D_PARENT, PERSIST_OFF_DENTRY_SIZE, PERSIST_OFF_FILE_F_FLAGS,
+    PERSIST_OFF_FILE_F_INODE, PERSIST_OFF_FILE_F_PATH_DENTRY, PERSIST_OFF_FILE_OPEN_NARGS,
+    PERSIST_OFF_FILE_OPEN_PREV, PERSIST_OFF_FILE_SIZE, PERSIST_OFF_INODE_I_INO,
+    PERSIST_OFF_INODE_I_MODE, PERSIST_OFF_INODE_I_SB, PERSIST_OFF_INODE_SIZE, PERSIST_OFF_MAGIC,
     PERSIST_OFF_MMAP_FILE_ARG, PERSIST_OFF_MMAP_NARGS, PERSIST_OFF_MMAP_PREV,
-    PERSIST_OFF_MMAP_PROT_ARG, PERSIST_OFF_PTRACE_CHILD_ARG, PERSIST_OFF_PTRACE_MODE_ARG,
-    PERSIST_OFF_PTRACE_NARGS, PERSIST_OFF_PTRACE_PREV, PERSIST_OFF_READV_PID,
-    PERSIST_OFF_READV_SIZE, PERSIST_OFF_READV_TARGET, PERSIST_OFF_SUPER_S_DEV,
-    PERSIST_OFF_SUPER_SIZE, PERSIST_OFF_TASK_MM, PERSIST_OFF_TASK_PID, PERSIST_OFF_TASK_SIZE,
-    PERSIST_OFF_TASK_TGID, PERSIST_OFF_WRITEV_PID, PERSIST_OFF_WRITEV_SIZE,
-    PERSIST_OFF_WRITEV_TARGET, PERSIST_OFFSETS_ABI, PERSIST_OFFSETS_MAGIC,
-    PERSIST_OFFSETS_TABLE_LEN, PERSIST_PATH_MAP_ENTRIES, PERSIST_PTRACE_CHILD_ARG,
-    PERSIST_PTRACE_MODE_ARG, PERSIST_PTRACE_NARGS_EXPECTED,
+    PERSIST_OFF_MMAP_PROT_ARG, PERSIST_OFF_MM_EXE_FILE, PERSIST_OFF_MM_SIZE,
+    PERSIST_OFF_PTRACE_CHILD_ARG, PERSIST_OFF_PTRACE_MODE_ARG, PERSIST_OFF_PTRACE_NARGS,
+    PERSIST_OFF_PTRACE_PREV, PERSIST_OFF_READV_PID, PERSIST_OFF_READV_SIZE,
+    PERSIST_OFF_READV_TARGET, PERSIST_OFF_SUPER_SIZE, PERSIST_OFF_SUPER_S_DEV, PERSIST_OFF_TASK_MM,
+    PERSIST_OFF_TASK_PID, PERSIST_OFF_TASK_SIZE, PERSIST_OFF_TASK_TGID, PERSIST_OFF_WRITEV_PID,
+    PERSIST_OFF_WRITEV_SIZE, PERSIST_OFF_WRITEV_TARGET, PERSIST_PATH_MAP_ENTRIES,
+    PERSIST_PTRACE_CHILD_ARG, PERSIST_PTRACE_MODE_ARG, PERSIST_PTRACE_NARGS_EXPECTED,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -145,10 +144,6 @@ fn openat2_no_symlinks(path: &Path, flags: i32) -> std::io::Result<File> {
     // SAFETY: the syscall returned a fresh owned descriptor.
     Ok(unsafe { File::from_raw_fd(descriptor) })
 }
-
-
-
-
 
 // ---------------------------------------------------------------------------
 // Core-side owner of the persistence/peripheral maps
@@ -308,7 +303,10 @@ impl PersistenceCore {
         core.populate_executables();
         core.pkgdb = PackageIndex::load();
         core.last_pkgdb_ms = unix_millis_now();
-        core.sessions = read_session_snapshot(Path::new("/run/systemd/sessions"), Path::new("/run/systemd/seats"));
+        core.sessions = read_session_snapshot(
+            Path::new("/run/systemd/sessions"),
+            Path::new("/run/systemd/seats"),
+        );
         core.attach_hooks(ebpf, btf, bpf_lsm_active);
         core.capture_initial_baseline();
         if core.can_arm() {
@@ -421,7 +419,10 @@ impl PersistenceCore {
         self.populate_executables();
         self.pkgdb = PackageIndex::load();
         self.last_pkgdb_ms = now_ms;
-        self.sessions = read_session_snapshot(Path::new("/run/systemd/sessions"), Path::new("/run/systemd/seats"));
+        self.sessions = read_session_snapshot(
+            Path::new("/run/systemd/sessions"),
+            Path::new("/run/systemd/seats"),
+        );
         let (notices, counters) = self.baseline.verify();
         let drifted = counters.drifted;
         for notice in notices {
@@ -445,7 +446,6 @@ impl PersistenceCore {
             now_ms
         ))
     }
-
 }
 
 #[cfg(test)]

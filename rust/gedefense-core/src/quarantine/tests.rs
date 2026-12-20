@@ -4,10 +4,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use sha2::{Digest, Sha256};
 use std::{
     ffi::CString,
-    os::unix::{
-        ffi::OsStrExt,
-        fs::MetadataExt,
-    },
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::Path,
 };
 
@@ -70,11 +67,8 @@ mod tests {
         fs::create_dir_all(&object_dir).expect("vault directory");
         let source = source_dir.join("threat.bin");
         fs::write(&source, b"copy-fallback-quarantine-payload").expect("source file");
-        let broker = QuarantineBroker::new(
-            object_dir.to_str().expect("utf8 vault"),
-            &[3u8; 32],
-        )
-        .expect("broker");
+        let broker = QuarantineBroker::new(object_dir.to_str().expect("utf8 vault"), &[3u8; 32])
+            .expect("broker");
         let (parent, basename) = open_parent_and_name(&source).expect("parent descriptor");
         let identity = inspect_at(parent.as_raw_fd(), &basename).expect("identity");
         let object_id = "QV-0123456789abcdef";
@@ -465,7 +459,8 @@ mod tests {
     // because root's CAP_DAC_OVERRIDE would unlink inside a read-only directory
     // and hide the defect.
     #[test]
-    fn copy_quarantine_aborts_when_the_source_cannot_be_removed() {        if std::env::var_os("GEDEFENSE_QUARANTINE_READONLY_CHILD").is_some() {
+    fn copy_quarantine_aborts_when_the_source_cannot_be_removed() {
+        if std::env::var_os("GEDEFENSE_QUARANTINE_READONLY_CHILD").is_some() {
             copy_quarantine_aborts_when_the_source_cannot_be_removed_inner();
             return;
         }
@@ -480,7 +475,10 @@ mod tests {
             let c_tmp = CString::new(child_tmp.as_os_str().as_bytes()).expect("cstr child_tmp");
             if unsafe { libc::chown(c_tmp.as_ptr(), 65534, 65534) } != 0 {
                 let _ = fs::remove_dir_all(&child_tmp);
-                panic!("chown child_tmp failed: {}", std::io::Error::last_os_error());
+                panic!(
+                    "chown child_tmp failed: {}",
+                    std::io::Error::last_os_error()
+                );
             }
             let run_as_nobody = |bin: &Path| -> std::io::Result<std::process::ExitStatus> {
                 let mut command = std::process::Command::new(bin);
@@ -601,11 +599,20 @@ mod tests {
         let encoded_path = path_token(&source_path);
         let object_id = "QV-abcdef0123456789";
         let encoded_identity = broker
-            .quarantine_open_file(&encoded_path, &mut handle, object_id, digest, payload.len() as u64)
+            .quarantine_open_file(
+                &encoded_path,
+                &mut handle,
+                object_id,
+                digest,
+                payload.len() as u64,
+            )
             .expect("open-fd quarantine succeeds");
         let identity = FileIdentity::decode(&encoded_identity).expect("decode identity");
         assert_eq!(identity.sha256, digest);
-        assert!(!source_path.exists(), "source must be unlinked after capture");
+        assert!(
+            !source_path.exists(),
+            "source must be unlinked after capture"
+        );
         assert_eq!(
             broker
                 .verify_object(object_id, &identity)
@@ -670,11 +677,9 @@ mod tests {
         fs::create_dir_all(&source_dir).expect("source directory");
         let source = source_dir.join("false-positive.bin");
         fs::write(&source, b"prune-false-positive-payload").expect("source write");
-        let broker = QuarantineBroker::new(
-            object_dir.to_str().expect("object directory"),
-            &[0x5a; 32],
-        )
-        .expect("broker");
+        let broker =
+            QuarantineBroker::new(object_dir.to_str().expect("object directory"), &[0x5a; 32])
+                .expect("broker");
         let encoded_path = path_token(&source);
         let identity =
             identity_from_token(&broker.inspect_token(&encoded_path).expect("inspect source"));
@@ -729,7 +734,10 @@ mod tests {
             error.to_string().contains("identity mismatch"),
             "unexpected refusal: {error}"
         );
-        assert!(object.exists(), "a refused prune must not remove the object");
+        assert!(
+            object.exists(),
+            "a refused prune must not remove the object"
+        );
         // The object stays verifiable with its real identity.
         assert_eq!(
             broker

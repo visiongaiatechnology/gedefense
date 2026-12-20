@@ -26,12 +26,16 @@ const KIND_ENUM64: u8 = 19;
 const DEPTH_LIMIT: u8 = 16;
 
 fn u16_at(data: &[u8], at: usize) -> Result<u16, String> {
-    let slice = data.get(at..at + 2).ok_or_else(|| format!("truncated BTF at {at}"))?;
+    let slice = data
+        .get(at..at + 2)
+        .ok_or_else(|| format!("truncated BTF at {at}"))?;
     Ok(u16::from_le_bytes(slice.try_into().expect("2 bytes")))
 }
 
 fn u32_at(data: &[u8], at: usize) -> Result<u32, String> {
-    let slice = data.get(at..at + 4).ok_or_else(|| format!("truncated BTF at {at}"))?;
+    let slice = data
+        .get(at..at + 4)
+        .ok_or_else(|| format!("truncated BTF at {at}"))?;
     Ok(u32::from_le_bytes(slice.try_into().expect("4 bytes")))
 }
 
@@ -63,7 +67,10 @@ impl VmlinuxBtf {
     pub fn from_path(path: &str) -> Result<Self, String> {
         use std::io::Read as _;
         let file = std::fs::File::open(path).map_err(|error| format!("open {path}: {error}"))?;
-        let length = file.metadata().map_err(|error| format!("stat {path}: {error}"))?.len();
+        let length = file
+            .metadata()
+            .map_err(|error| format!("stat {path}: {error}"))?
+            .len();
         if length > MAX_VMLINUX_BTF_BYTES as u64 {
             return Err(format!("BTF length {length} exceeds the 64 MiB bound"));
         }
@@ -107,10 +114,18 @@ impl VmlinuxBtf {
         if str_len == 0 {
             return Err("BTF string section is empty".to_owned());
         }
-        let type_start = hdr_len.checked_add(type_off).ok_or("BTF type section overflows")?;
-        let type_end = type_start.checked_add(type_len).ok_or("BTF type section overflows")?;
-        let str_start = hdr_len.checked_add(str_off).ok_or("BTF string section overflows")?;
-        let str_end = str_start.checked_add(str_len).ok_or("BTF string section overflows")?;
+        let type_start = hdr_len
+            .checked_add(type_off)
+            .ok_or("BTF type section overflows")?;
+        let type_end = type_start
+            .checked_add(type_len)
+            .ok_or("BTF type section overflows")?;
+        let str_start = hdr_len
+            .checked_add(str_off)
+            .ok_or("BTF string section overflows")?;
+        let str_end = str_start
+            .checked_add(str_len)
+            .ok_or("BTF string section overflows")?;
         if type_end > data.len() || str_end > data.len() {
             return Err("BTF section lies outside the image".to_owned());
         }
@@ -186,7 +201,10 @@ impl VmlinuxBtf {
             return Err(format!("BTF string offset {offset} is out of range"));
         }
         let tail = &self.data[self.str_start + offset..self.str_end];
-        let length = tail.iter().position(|byte| *byte == 0).ok_or("unterminated BTF string")?;
+        let length = tail
+            .iter()
+            .position(|byte| *byte == 0)
+            .ok_or("unterminated BTF string")?;
         std::str::from_utf8(&tail[..length]).map_err(|_| "non-UTF8 BTF string".to_owned())
     }
 
@@ -271,7 +289,10 @@ impl VmlinuxBtf {
         // own bit offset (the kernel keeps `i_nlink`/`i_ctime` inside one).
         for member in &ty.members {
             if member.name_off == 0
-                && matches!(self.ty(self.strip(member.type_id)?)?.kind, KIND_STRUCT | KIND_UNION)
+                && matches!(
+                    self.ty(self.strip(member.type_id)?)?.kind,
+                    KIND_STRUCT | KIND_UNION
+                )
             {
                 if let Ok((nested, nested_type)) = self.field_in(member.type_id, path, depth + 1) {
                     let bits = member
@@ -295,7 +316,8 @@ impl VmlinuxBtf {
                 proto = Some(ty.value);
             }
         }
-        let proto_id = self.strip(proto.ok_or_else(|| format!("BTF function {name} is missing"))?)?;
+        let proto_id =
+            self.strip(proto.ok_or_else(|| format!("BTF function {name} is missing"))?)?;
         let ty = self.ty(proto_id)?;
         if ty.kind != KIND_FUNC_PROTO {
             return Err(format!("BTF function {name} has no FUNC_PROTO"));

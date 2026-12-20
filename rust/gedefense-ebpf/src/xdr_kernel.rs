@@ -9,6 +9,9 @@
 //! - `gedefense_symlinkat_sensitive`: detects symlink creation over sensitive
 //!   credential/config paths.
 
+use crate::sec_crit::{
+    telemetry_budget_allow, telemetry_current_cgroup_id, telemetry_note_suppressed,
+};
 use aya_ebpf::{
     helpers::{
         bpf_get_current_comm, bpf_get_current_pid_tgid, bpf_get_current_uid_gid, bpf_ktime_get_ns,
@@ -22,11 +25,9 @@ use aya_ebpf::{
 use gedefense_common::{
     ExecArgvEvent, KernelProbeEvent, EXEC_ARGV_EVENT_RING_BYTES, EXEC_ARGV_EVENT_WIRE_BYTES,
     KERNEL_PROBE_ACTION_AUDIT, KERNEL_PROBE_DETAIL_BYTES, KERNEL_PROBE_EVENT_RING_BYTES,
-    KERNEL_PROBE_EVENT_WIRE_BYTES, KERNEL_PROBE_KIND_CRED_OPENAT, KERNEL_PROBE_KIND_PTRACE,
-    KERNEL_PROBE_KIND_SYMLINK, SEC_CRIT_BUCKET_EXEC_ARGV, SEC_CRIT_BUCKET_KERNEL_PROBE,
-};
-use crate::sec_crit::{
-    telemetry_budget_allow, telemetry_current_cgroup_id, telemetry_note_suppressed,
+    KERNEL_PROBE_EVENT_WIRE_BYTES, KERNEL_PROBE_KIND_CRED_OPENAT, KERNEL_PROBE_KIND_LOW_SLOW_OPEN,
+    KERNEL_PROBE_KIND_PTRACE, KERNEL_PROBE_KIND_SYMLINK, SEC_CRIT_BUCKET_EXEC_ARGV,
+    SEC_CRIT_BUCKET_KERNEL_PROBE,
 };
 
 const EXEC_SLOT_FILENAME_END: usize = 64;
@@ -34,7 +35,7 @@ const EXEC_SLOT_ARG1_END: usize = 128;
 const EXEC_SLOT_ARG2_END: usize = 320;
 const EXEC_SLOT_ARG3_END: usize = 384;
 const EXEC_SLOT_ARG4_END: usize = 448;
-const PATH_PROBE_BYTES: usize = 48;
+const PATH_PROBE_BYTES: usize = 64;
 
 const PTRACE_TRACEME: u64 = 0;
 const PTRACE_PEEKTEXT: u64 = 1;
@@ -55,8 +56,7 @@ pub(crate) static EXEC_ARGV_SCRATCH: PerCpuArray<ExecArgvEvent> =
 pub(crate) static PENDING_EXEC_ARGV: LruHashMap<u32, ExecArgvEvent> =
     LruHashMap::with_max_entries(4_096, 0);
 #[map]
-pub(crate) static PENDING_COLD_OPEN: LruHashMap<u32, u8> =
-    LruHashMap::with_max_entries(2_048, 0);
+pub(crate) static PENDING_COLD_OPEN: LruHashMap<u32, u8> = LruHashMap::with_max_entries(2_048, 0);
 #[map]
 pub(crate) static EXEC_ARGV_EVENTS: RingBuf =
     RingBuf::with_byte_size(EXEC_ARGV_EVENT_RING_BYTES, 0);
@@ -170,7 +170,10 @@ fn try_sys_enter_execve_at_offsets(
     } else {
         0
     };
-    read_user_slot(p1, &mut event.buf[EXEC_SLOT_FILENAME_END..EXEC_SLOT_ARG1_END]);
+    read_user_slot(
+        p1,
+        &mut event.buf[EXEC_SLOT_FILENAME_END..EXEC_SLOT_ARG1_END],
+    );
 
     let p2 = if argv_ptr != 0 && p1 != 0 {
         unsafe { bpf_probe_read_user((argv_ptr.wrapping_add(16)) as *const u64) }.unwrap_or(0)
@@ -440,36 +443,136 @@ fn try_openat_cred_probe(ctx: &TracePointContext) -> Option<()> {
     if filename_ptr == 0 {
         return None;
     }
-    if matches!(
-        crate::exec_inode::current_exec_trust(),
-        Some((_, flags)) if (flags & crate::exec_inode::EXEC_INODE_CRED_FLAG) != 0
-    ) {
+    if crate::exec_inode::is_own_daemon_exec()
+        || matches!(
+            crate::exec_inode::current_exec_trust(),
+            Some((_, flags)) if (flags & crate::exec_inode::EXEC_INODE_CRED_FLAG) != 0
+        )
+    {
         return None;
     }
     let mut path = [0u8; PATH_PROBE_BYTES];
-    let path_bytes = match unsafe { bpf_probe_read_user_str_bytes(filename_ptr as *const u8, &mut path) } {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            // Cold userspace `.rodata` string pages often fault inside `getname_flags`;
-            // defer this single syscall to the kretprobe instead of guessing in user space.
-            let tid = bpf_get_current_pid_tgid() as u32;
-            if tid != 0 {
-                let _ = PENDING_COLD_OPEN.insert(&tid, &COLD_PATH_CRED_OPENAT, 0);
+    let path_bytes =
+        match unsafe { bpf_probe_read_user_str_bytes(filename_ptr as *const u8, &mut path) } {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                // Cold userspace `.rodata` string pages often fault inside `getname_flags`;
+                // defer this single syscall to the kretprobe instead of guessing in user space.
+                let tid = bpf_get_current_pid_tgid() as u32;
+                if tid != 0 {
+                    let _ = PENDING_COLD_OPEN.insert(&tid, &COLD_PATH_CRED_OPENAT, 0);
+                }
+                return None;
             }
-            return None;
-        }
-    };
-    if !is_cred_open_sensitive_dfd(dfd, path_bytes) {
-        return None;
+        };
+    if is_cred_open_sensitive_dfd(dfd, path_bytes) {
+        emit_kernel_probe(
+            KERNEL_PROBE_KIND_CRED_OPENAT,
+            KERNEL_PROBE_ACTION_AUDIT,
+            0,
+            0,
+            path_bytes,
+        );
+        return Some(());
     }
-    emit_kernel_probe(
-        KERNEL_PROBE_KIND_CRED_OPENAT,
-        KERNEL_PROBE_ACTION_AUDIT,
-        0,
-        0,
-        path_bytes,
-    );
+    let path_len = path_bytes.len();
+    if let Some((code, label)) = low_slow_credential_pattern(&path, path_len) {
+        // S21: observe repeated user-space credential/honey reads and arm the
+        // bounded egress taint after the second open. The event itself is audit
+        // only; the control plane correlates it and owns incident/response
+        // semantics. This runs for files outside the fixed CRED_GUARD inodes.
+        crate::low_slow::note_low_slow_open();
+        emit_kernel_probe(
+            KERNEL_PROBE_KIND_LOW_SLOW_OPEN,
+            KERNEL_PROBE_ACTION_AUDIT,
+            0,
+            code,
+            label,
+        );
+    }
     Some(())
+}
+
+/// Branchless ASCII lowercase comparison at a fixed offset.
+/// `needle` must already be lowercase ASCII; letters compare case-insensitively
+/// via `| 0x20`, non-letters compare verbatim. This avoids verifier state
+/// explosion from nested sliding loops.
+#[inline(always)]
+fn eq_ci_at(buf: &[u8; PATH_PROBE_BYTES], start: usize, needle: &[u8]) -> bool {
+    let mut index = 0usize;
+    while index < needle.len() {
+        let pos = start + index;
+        if pos >= PATH_PROBE_BYTES {
+            return false;
+        }
+        let b = buf[pos];
+        let want = needle[index];
+        if want >= b'a' && want <= b'z' {
+            if (b | 0x20) != want {
+                return false;
+            }
+        } else if b != want {
+            return false;
+        }
+        index += 1;
+    }
+    true
+}
+
+/// Finds the start index of the basename (one past the last `/`) by scanning
+/// backwards from `len` and breaking on the first `/`. Because the matching
+/// branch exits the loop immediately, the eBPF verifier explores O(N) paths
+/// instead of O(2^N).
+#[inline(always)]
+fn basename_offset(buf: &[u8; PATH_PROBE_BYTES], len: usize) -> usize {
+    let mut i = if len > PATH_PROBE_BYTES {
+        PATH_PROBE_BYTES
+    } else {
+        len
+    };
+    while i > 0 {
+        i -= 1;
+        if buf[i] == b'/' {
+            return i + 1;
+        }
+    }
+    0
+}
+
+/// Recognises the bounded S21 credential/honey filename families using an
+/// O(N) backward basename scan + fixed-offset prefix checks so the eBPF
+/// verifier stays well below its instruction/state ceiling.
+#[inline(always)]
+fn low_slow_credential_pattern(
+    buf: &[u8; PATH_PROBE_BYTES],
+    len: usize,
+) -> Option<(u32, &'static [u8])> {
+    let base = basename_offset(buf, len);
+    if eq_ci_at(buf, base, b"aws_credentials") {
+        return Some((1, b"aws_credentials"));
+    }
+    if base >= 5
+        && eq_ci_at(buf, base - 5, b".aws/")
+        && eq_ci_at(buf, base, b"credentials")
+    {
+        return Some((1, b"aws_credentials"));
+    }
+    if eq_ci_at(buf, base, b"clipboard") {
+        return Some((2, b"clipboard"));
+    }
+    if eq_ci_at(buf, base, b"input_") {
+        return Some((3, b"input"));
+    }
+    if eq_ci_at(buf, base, b".env") {
+        return Some((4, b".env"));
+    }
+    if eq_ci_at(buf, base, b"id_rsa") {
+        return Some((5, b"id_rsa"));
+    }
+    if eq_ci_at(buf, base, b"id_ed25519") {
+        return Some((6, b"id_ed25519"));
+    }
+    None
 }
 
 #[tracepoint]
@@ -607,20 +710,37 @@ fn try_getname_flags_ret(ctx: &RetProbeContext) -> Option<()> {
         unsafe { bpf_probe_read_kernel_str_bytes(name_ptr as *const u8, &mut path).ok()? };
     match kind_tag {
         COLD_PATH_CRED_OPENAT => {
-            if matches!(
-                crate::exec_inode::current_exec_trust(),
-                Some((_, flags)) if (flags & crate::exec_inode::EXEC_INODE_CRED_FLAG) != 0
-            ) || !is_cred_open_sensitive(path_bytes)
+            if crate::exec_inode::is_own_daemon_exec()
+                || matches!(
+                    crate::exec_inode::current_exec_trust(),
+                    Some((_, flags)) if (flags & crate::exec_inode::EXEC_INODE_CRED_FLAG) != 0
+                )
             {
                 return None;
             }
-            emit_kernel_probe(
-                KERNEL_PROBE_KIND_CRED_OPENAT,
-                KERNEL_PROBE_ACTION_AUDIT,
-                0,
-                0,
-                path_bytes,
-            );
+            if is_cred_open_sensitive(path_bytes) {
+                emit_kernel_probe(
+                    KERNEL_PROBE_KIND_CRED_OPENAT,
+                    KERNEL_PROBE_ACTION_AUDIT,
+                    0,
+                    0,
+                    path_bytes,
+                );
+            } else {
+                let path_len = path_bytes.len();
+                if let Some((code, label)) = low_slow_credential_pattern(&path, path_len) {
+                    crate::low_slow::note_low_slow_open();
+                    emit_kernel_probe(
+                        KERNEL_PROBE_KIND_LOW_SLOW_OPEN,
+                        KERNEL_PROBE_ACTION_AUDIT,
+                        0,
+                        code,
+                        label,
+                    );
+                } else {
+                    return None;
+                }
+            }
         }
         COLD_PATH_SYMLINK => {
             if !is_sensitive_cred_path(path_bytes) {

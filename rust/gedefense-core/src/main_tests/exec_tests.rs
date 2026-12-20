@@ -10,13 +10,17 @@ fn titan_exec_lsm_activation_probe_is_strict() {
     assert!(!titan_exec::bpf_lsm_active_from_list(
         "lockdown,capability,landlock,yama,apparmor,ima,evm"
     ));
-    assert!(titan_exec::bpf_lsm_active_from_list("lockdown,bpf,capability,landlock"));
+    assert!(titan_exec::bpf_lsm_active_from_list(
+        "lockdown,bpf,capability,landlock"
+    ));
     assert!(titan_exec::bpf_lsm_active_from_list("bpf"));
     assert!(titan_exec::bpf_lsm_active_from_list(" bpf "));
     assert!(titan_exec::bpf_lsm_active_from_list("lockdown,bpf\n"));
     assert!(titan_exec::bpf_lsm_active_from_list("bpf,bpf,capability"));
     assert!(!titan_exec::bpf_lsm_active_from_list("bpflsm,bpf_lsm,BPF"));
-    assert!(!titan_exec::bpf_lsm_active_from_list("lockdown,capability,"));
+    assert!(!titan_exec::bpf_lsm_active_from_list(
+        "lockdown,capability,"
+    ));
 }
 
 #[test]
@@ -66,7 +70,9 @@ fn titan_exec_policy_store_is_bounded_and_idempotent() {
     assert_eq!(store.keys(), vec![(1, 2)]);
     assert!(store.insert(0, 2, entry).is_err());
     assert!(store.insert(1, 0, entry).is_err());
-    assert!(store.insert(2, 3, titan_exec::PolicyEntry { action: 2, ..entry }).is_err());
+    assert!(store
+        .insert(2, 3, titan_exec::PolicyEntry { action: 2, ..entry })
+        .is_err());
     assert!(store.remove(1, 2));
     assert!(!store.remove(1, 2));
     assert_eq!(store.entry_count(), 0);
@@ -93,8 +99,17 @@ fn titan_exec_policy_store_is_bounded_and_idempotent() {
 fn titan_exec_path_validation_rejects_non_canonical_paths() {
     assert!(titan_exec::validate_exec_path("/usr/bin/true").is_ok());
     for path in [
-        "", "relative/path", "/usr/../bin/true", "/usr/./bin/true", "/usr//bin/true",
-        "/usr/bin/true/", "/", ".", "//etc/passwd", "/usr/\0x", "/usr/bin/tr\nue",
+        "",
+        "relative/path",
+        "/usr/../bin/true",
+        "/usr/./bin/true",
+        "/usr//bin/true",
+        "/usr/bin/true/",
+        "/",
+        ".",
+        "//etc/passwd",
+        "/usr/\0x",
+        "/usr/bin/tr\nue",
         "/usr/bin/tr\tue",
     ] {
         assert!(titan_exec::validate_exec_path(path).is_err(), "{path:?}");
@@ -112,11 +127,13 @@ fn titan_exec_path_resolver_is_fd_safe() {
     let path = executable.to_string_lossy().into_owned();
     let identity = titan_exec::resolve_exec_path(&path).expect("resolve executable");
     let metadata = fs::metadata(&executable).expect("stat executable");
-    assert_eq!(u64::from(identity.dev), metadata.dev() & u64::from(u32::MAX));
+    assert_eq!(
+        u64::from(identity.dev),
+        metadata.dev() & u64::from(u32::MAX)
+    );
     assert_eq!(identity.ino, metadata.ino());
     assert_ne!(identity.mode & 0o111, 0);
-    let expected_ctime = u64::try_from(metadata.ctime()).expect("ctime")
-        * 1_000_000_000
+    let expected_ctime = u64::try_from(metadata.ctime()).expect("ctime") * 1_000_000_000
         + u64::try_from(metadata.ctime_nsec()).expect("ctime_nsec");
     assert_eq!(identity.ctime_ns, expected_ctime);
 
@@ -162,8 +179,18 @@ fn titan_exec_batch_decode_is_bounded_and_accepts_both_alphabets() {
     use base64::engine::general_purpose::STANDARD;
     use base64::Engine as _;
     let text = "/usr/bin/true\n/usr/bin/false\n";
-    assert_eq!(titan_exec::decode_allow_batch(&URL_SAFE_NO_PAD.encode(text)).unwrap().len(), 2);
-    assert_eq!(titan_exec::decode_allow_batch(&STANDARD.encode(text)).unwrap().len(), 2);
+    assert_eq!(
+        titan_exec::decode_allow_batch(&URL_SAFE_NO_PAD.encode(text))
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        titan_exec::decode_allow_batch(&STANDARD.encode(text))
+            .unwrap()
+            .len(),
+        2
+    );
     assert!(titan_exec::decode_allow_batch(&URL_SAFE_NO_PAD.encode("/usr/bin/true")).is_ok());
     assert!(titan_exec::decode_allow_batch(&URL_SAFE_NO_PAD.encode("/usr/bin/true\n\n")).is_err());
     assert!(titan_exec::decode_allow_batch("not base64 !!!").is_err());
@@ -189,7 +216,10 @@ fn titan_exec_batch_decode_is_bounded_and_accepts_both_alphabets() {
         "added:1;rejected:2;error=symlink"
     );
     assert_eq!(titan_exec::PathReject::Symlink.token(), "symlink");
-    assert_eq!(titan_exec::PathReject::NotExecutable.token(), "not-executable");
+    assert_eq!(
+        titan_exec::PathReject::NotExecutable.token(),
+        "not-executable"
+    );
 }
 
 fn titan_fixture_event() -> gedefense_common::TitanExecEvent {
@@ -223,7 +253,10 @@ fn titan_exec_event_text_wire_matches_section_three_three() {
         "72623859790382856:9:2049:33261:1234605616436508552:7:42:41:1000:1001:4:32768:1:1:4:756e747275737465642d62696e"
     );
     assert_eq!(text.split(':').count(), 16);
-    assert_eq!(titan_exec::encode_exec_events_batch(&[], 0).unwrap(), "empty");
+    assert_eq!(
+        titan_exec::encode_exec_events_batch(&[], 0).unwrap(),
+        "empty"
+    );
     assert_eq!(titan_exec::encode_exec_events_batch(&[], 7).unwrap(), "7|");
     assert_eq!(
         titan_exec::encode_exec_events_batch(&["a".to_owned(), "b".to_owned()], 3).unwrap(),
@@ -263,10 +296,7 @@ fn titan_exec_health_and_status_follow_the_contract() {
         status,
         "status=inactive;mode=0;flags=0;path=none;lsm=inactive;offsets=invalid;entries=0;scopes=0;epoch=0011223344556677"
     );
-    assert_eq!(
-        titan_exec::exec_state(true, true, true).text(),
-        "applied"
-    );
+    assert_eq!(titan_exec::exec_state(true, true, true).text(), "applied");
     assert_eq!(
         titan_exec::exec_state(false, true, true).text(),
         "unavailable"
@@ -275,8 +305,14 @@ fn titan_exec_health_and_status_follow_the_contract() {
         titan_exec::exec_state(false, true, false).text(),
         "unavailable"
     );
-    assert_eq!(titan_exec::exec_state(false, false, true).text(), "inactive");
-    assert_eq!(titan_exec::exec_state(false, false, false).text(), "inactive");
+    assert_eq!(
+        titan_exec::exec_state(false, false, true).text(),
+        "inactive"
+    );
+    assert_eq!(
+        titan_exec::exec_state(false, false, false).text(),
+        "inactive"
+    );
     for (mode, name) in [(0u8, "off"), (1, "observe"), (2, "contain"), (3, "strict")] {
         assert_eq!(titan_exec::ping_titan_exec_token(false, mode), "inactive");
         assert_eq!(titan_exec::ping_titan_exec_token(true, mode), name);

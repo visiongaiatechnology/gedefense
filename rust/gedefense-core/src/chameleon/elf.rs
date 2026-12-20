@@ -51,7 +51,11 @@ pub(super) fn write_u64(bytes: &mut [u8], offset: usize, value: u64) {
     bytes[offset..offset + 8].copy_from_slice(&value.to_le_bytes());
 }
 
-pub(super) fn checked_range(start: u64, size: u64, total: usize) -> Result<(usize, usize), BoxError> {
+pub(super) fn checked_range(
+    start: u64,
+    size: u64,
+    total: usize,
+) -> Result<(usize, usize), BoxError> {
     let start = usize::try_from(start).map_err(|_| "chameleon ELF parse: offset overflow")?;
     let size = usize::try_from(size).map_err(|_| "chameleon ELF parse: size overflow")?;
     let end = start
@@ -72,7 +76,9 @@ pub(super) fn string_at(table: &[u8], offset: usize) -> Option<String> {
 }
 
 /// Minimal ELF64 little-endian section parser: only what the patcher needs.
-pub(super) fn parse_elf_sections(bytes: &[u8]) -> Result<(usize, usize, usize, Vec<SectionInfo>), BoxError> {
+pub(super) fn parse_elf_sections(
+    bytes: &[u8],
+) -> Result<(usize, usize, usize, Vec<SectionInfo>), BoxError> {
     if bytes.len() < 64 {
         return Err("chameleon ELF parse: file is too small".into());
     }

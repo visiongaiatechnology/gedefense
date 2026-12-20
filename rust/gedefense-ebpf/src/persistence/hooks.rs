@@ -3,21 +3,23 @@
 //! most one bounded record; the public `#[lsm]`/`#[tracepoint]` entry points stay
 //! in the parent module.
 
-use aya_ebpf::{helpers::bpf_get_current_pid_tgid, programs::{LsmContext, TracePointContext}};
+use crate::titan_exec::titan_probe;
+use aya_ebpf::{
+    helpers::bpf_get_current_pid_tgid,
+    programs::{LsmContext, TracePointContext},
+};
 use gedefense_common::{
     persistence_class_is_device, persistence_class_is_secret, persistence_class_known,
     persistence_identity_key, persistence_path_class, persistence_path_is_directory,
     persistence_path_owner_uid, persistence_path_value_valid, PERSIST_DETAIL_ACC_MASK,
-    PERSIST_DETAIL_ACC_UNKNOWN,
-    PERSIST_DETAIL_READV, PERSIST_DETAIL_WRITEV, PERSIST_KIND_INTEGRITY_WRITE,
-    PERSIST_KIND_LIBRARY_MMAP, PERSIST_KIND_MEMORY_SCRAPE, PERSIST_KIND_PERIPHERAL_OPEN,
-    PERSIST_KIND_PTRACE_ACCESS, PERSIST_KIND_SECRET_OPEN,
+    PERSIST_DETAIL_ACC_UNKNOWN, PERSIST_DETAIL_READV, PERSIST_DETAIL_WRITEV,
+    PERSIST_KIND_INTEGRITY_WRITE, PERSIST_KIND_LIBRARY_MMAP, PERSIST_KIND_MEMORY_SCRAPE,
+    PERSIST_KIND_PERIPHERAL_OPEN, PERSIST_KIND_PTRACE_ACCESS, PERSIST_KIND_SECRET_OPEN,
 };
-use crate::titan_exec::titan_probe;
 
 use super::events::{increment_counter, write_small_decimal};
 use super::paths::{
-    current_exe_identity, exec_offsets, field_fits, file_identity, file_open_abi_ok, file_offsets,
+    current_exe_identity, exec_offsets, field_fits, file_identity, file_offsets, file_open_abi_ok,
     parent_identity, persistence_armed, vm_offsets, PtraceAbi,
 };
 use super::{

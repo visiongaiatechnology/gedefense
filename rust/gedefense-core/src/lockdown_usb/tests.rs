@@ -37,7 +37,11 @@ pub(crate) fn usb_device(
     fs::create_dir_all(&dir).expect("device dir");
     fs::write(dir.join("bDeviceClass"), format!("{class}\n")).expect("class");
     fs::write(dir.join("bNumInterfaces"), format!("{interfaces}\n")).expect("interfaces");
-    fs::write(dir.join("bNumConfigurations"), format!("{configurations}\n")).expect("configs");
+    fs::write(
+        dir.join("bNumConfigurations"),
+        format!("{configurations}\n"),
+    )
+    .expect("configs");
     if let Some(value) = authorized {
         fs::write(dir.join("authorized"), format!("{value}\n")).expect("authorized");
     }
@@ -62,7 +66,10 @@ fn tb_device(root: &Path, name: &str, authorized: &str) {
 }
 
 fn value(path: &Path) -> String {
-    fs::read_to_string(path).expect("attribute").trim().to_owned()
+    fs::read_to_string(path)
+        .expect("attribute")
+        .trim()
+        .to_owned()
 }
 
 #[test]
@@ -89,7 +96,10 @@ fn classifier_matches_the_fail_safe_matrix() {
     assert_eq!(classify(&class_zero), DevicePolicy::Block);
     for name in ["1-5", "1-6"] {
         let class = if name == "1-5" { "ff" } else { "02" };
-        assert_eq!(classify(&usb_device(&root, name, class, "01", "01", Some("1"))), DevicePolicy::Block);
+        assert_eq!(
+            classify(&usb_device(&root, name, class, "01", "01", Some("1"))),
+            DevicePolicy::Block
+        );
     }
     // Composite BadUSB: HID + Mass Storage / CDC under bDeviceClass=00 must block.
     let badusb = usb_device(&root, "1-8", "00", "02", "01", Some("1"));
@@ -107,18 +117,38 @@ fn classifier_matches_the_fail_safe_matrix() {
     // FIND-004 regression: an empty or count-mismatched interface list is
     // never a console and never a power-only charger.
     let lazy_hid = usb_device(&root, "1-11", "03", "00", "01", Some("1"));
-    assert_eq!(classify(&lazy_hid), DevicePolicy::Block, "HID class 3 without enumerated interfaces");
+    assert_eq!(
+        classify(&lazy_hid),
+        DevicePolicy::Block,
+        "HID class 3 without enumerated interfaces"
+    );
     let hid_mismatch = usb_device(&root, "1-12", "03", "02", "01", Some("1"));
     interface(&hid_mismatch, "1-12:1.0", "03", true);
-    assert_eq!(classify(&hid_mismatch), DevicePolicy::Block, "HID bNumInterfaces=2 with one interface");
+    assert_eq!(
+        classify(&hid_mismatch),
+        DevicePolicy::Block,
+        "HID bNumInterfaces=2 with one interface"
+    );
     let hub_mismatch = usb_device(&root, "1-13", "09", "02", "01", Some("1"));
     interface(&hub_mismatch, "1-13:1.0", "09", true);
-    assert_eq!(classify(&hub_mismatch), DevicePolicy::Block, "hub bNumInterfaces=2 with one interface");
+    assert_eq!(
+        classify(&hub_mismatch),
+        DevicePolicy::Block,
+        "hub bNumInterfaces=2 with one interface"
+    );
     let spoof_hub_hid = usb_device(&root, "1-14", "09", "01", "01", Some("1"));
     interface(&spoof_hub_hid, "1-14:1.0", "03", true);
-    assert_eq!(classify(&spoof_hub_hid), DevicePolicy::Block, "hub class with HID interface");
+    assert_eq!(
+        classify(&spoof_hub_hid),
+        DevicePolicy::Block,
+        "hub class with HID interface"
+    );
     let lazy_charger = usb_device(&root, "1-15", "00", "01", "01", Some("1"));
-    assert_eq!(classify(&lazy_charger), DevicePolicy::Block, "power-only with missing interface dir");
+    assert_eq!(
+        classify(&lazy_charger),
+        DevicePolicy::Block,
+        "power-only with missing interface dir"
+    );
 }
 
 #[test]
@@ -132,7 +162,13 @@ fn locked_policy_blocks_data_devices_but_never_chargers_or_console() {
     interface(&hub, "usb1:1.0", "09", true);
     let report = apply_usb(&paths);
     assert_eq!((report.outcome, report.blocked), (APPLIED, 1), "{report:?}");
-    assert_eq!((value(&paths.autoprobe()), value(&storage.join("authorized"))), ("0".into(), "0".into()));
+    assert_eq!(
+        (
+            value(&paths.autoprobe()),
+            value(&storage.join("authorized"))
+        ),
+        ("0".into(), "0".into())
+    );
     assert_eq!(value(&keyboard.join("authorized")), "1");
     assert_eq!(value(&hub.join("authorized")), "1");
     // Idempotent: read-only attributes force a read-only second pass.
@@ -177,14 +213,21 @@ fn interface_uevent_parent_resolution_is_bounded_and_applies_parent_policy() {
     let parent = parent_device_devpath(iface).expect("interface parent");
     assert_eq!(parent, "/devices/pci0000:00/usb1/1-9");
     assert_eq!(apply_device(&paths, parent), Ok(DevicePolicy::Block));
-    assert_eq!(value(&dir.join("authorized")), "0", "late storage interface deauthorizes the parent");
+    assert_eq!(
+        value(&dir.join("authorized")),
+        "0",
+        "late storage interface deauthorizes the parent"
+    );
     // Not an interface path / traversal / too-short paths never resolve.
     assert_eq!(parent_device_devpath("/devices/pci0000:00/usb1/1-9"), None);
     assert_eq!(parent_device_devpath("/devices/../etc/passwd:1.0"), None);
     assert_eq!(parent_device_devpath("/1-1:1.0"), None);
     let relative = parent_device_devpath("relative/1-1:1.0").expect("split succeeds");
     assert_eq!(relative, "relative");
-    assert!(paths.device_dir(relative).is_none(), "device_dir rejects relative parents");
+    assert!(
+        paths.device_dir(relative).is_none(),
+        "device_dir rejects relative parents"
+    );
     // A genuine console parent stays authorized when its interface uevent
     // is resolved and the parent policy is applied.
     let console = root.join("sys/devices/pci0000:00/usb1/1-10");
@@ -195,7 +238,10 @@ fn interface_uevent_parent_resolution_is_bounded_and_applies_parent_policy() {
     fs::write(console.join("authorized"), "1\n").expect("authorized");
     interface(&console, "1-10:1.0", "03", true);
     let console_iface = "/devices/pci0000:00/usb1/1-10/1-10:1.0";
-    assert_eq!(apply_device(&paths, parent_device_devpath(console_iface).unwrap()), Ok(DevicePolicy::Console));
+    assert_eq!(
+        apply_device(&paths, parent_device_devpath(console_iface).unwrap()),
+        Ok(DevicePolicy::Console)
+    );
     assert_eq!(value(&console.join("authorized")), "1");
 }
 
@@ -207,10 +253,19 @@ fn release_reauthorizes_and_missing_tree_is_unsupported() {
     assert_eq!(apply_usb(&paths).outcome, APPLIED);
     assert_eq!(value(&storage.join("authorized")), "0");
     assert_eq!(release_usb(&paths).outcome, APPLIED);
-    assert_eq!((value(&storage.join("authorized")).as_str(), value(&paths.autoprobe()).as_str()), ("1", "1"));
+    assert_eq!(
+        (
+            value(&storage.join("authorized")).as_str(),
+            value(&paths.autoprobe()).as_str()
+        ),
+        ("1", "1")
+    );
     let missing = UsbPaths::new(root.join("absent"));
     let report = apply_usb(&missing);
-    assert_eq!((report.outcome, report.reason), (UNSUPPORTED, "not-present"));
+    assert_eq!(
+        (report.outcome, report.reason),
+        (UNSUPPORTED, "not-present")
+    );
     assert_eq!(apply_tb(&missing).outcome, UNSUPPORTED);
 }
 

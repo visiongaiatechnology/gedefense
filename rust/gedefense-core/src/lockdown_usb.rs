@@ -14,9 +14,9 @@
 mod classify;
 mod policy;
 mod release;
-mod uevent;
 #[cfg(test)]
 pub(crate) mod tests;
+mod uevent;
 
 pub(crate) use self::classify::*;
 pub(crate) use self::policy::*;

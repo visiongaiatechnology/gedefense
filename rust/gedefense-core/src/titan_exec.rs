@@ -11,8 +11,8 @@
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD, URL_SAFE, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use gedefense_common::{
-    TitanExecEvent, TITAN_EXEC_MODE_OFF, TITAN_EXEC_MODE_UNTRUSTED, TITAN_EXEC_SCOPE_FLAG_JIT_ALLOW,
-    TITAN_EXEC_SCOPE_MODE_MAX,
+    TitanExecEvent, TITAN_EXEC_MODE_OFF, TITAN_EXEC_MODE_UNTRUSTED,
+    TITAN_EXEC_SCOPE_FLAG_JIT_ALLOW, TITAN_EXEC_SCOPE_MODE_MAX,
 };
 use std::collections::HashMap;
 use std::fs::OpenOptions;
@@ -207,7 +207,9 @@ impl TitanExecPolicy {
         if entry.action != TITAN_EXEC_ALLOW_ACTION {
             return Err("titan-exec policy action is not ALLOW".to_owned());
         }
-        if !self.entries.contains_key(&(dev, ino)) && self.entries.len() >= TITAN_EXEC_MAX_POLICY_ENTRIES {
+        if !self.entries.contains_key(&(dev, ino))
+            && self.entries.len() >= TITAN_EXEC_MAX_POLICY_ENTRIES
+        {
             return Err("titan-exec policy entry cap is reached".to_owned());
         }
         Ok(self.entries.insert((dev, ino), entry).is_none())
@@ -269,10 +271,14 @@ pub enum PathReject {
 impl PathReject {
     pub fn token(self) -> &'static str {
         match self {
-            PathReject::Empty => "empty", PathReject::TooLong => "too-long",
-            PathReject::Nul => "nul", PathReject::NotAbsolute => "not-absolute",
-            PathReject::NotCanonical => "not-canonical", PathReject::Open => "open-failed",
-            PathReject::Symlink => "symlink", PathReject::NotRegular => "not-regular",
+            PathReject::Empty => "empty",
+            PathReject::TooLong => "too-long",
+            PathReject::Nul => "nul",
+            PathReject::NotAbsolute => "not-absolute",
+            PathReject::NotCanonical => "not-canonical",
+            PathReject::Open => "open-failed",
+            PathReject::Symlink => "symlink",
+            PathReject::NotRegular => "not-regular",
             PathReject::NotExecutable => "not-executable",
             PathReject::DeviceOutOfRange => "device-out-of-range",
             PathReject::ClockOutOfRange => "clock-out-of-range",
@@ -378,9 +384,8 @@ pub fn decode_allow_batch(token: &str) -> Result<Vec<String>, String> {
         if line.is_empty() {
             return Err("titan-exec batch contains an empty path".to_owned());
         }
-        validate_exec_path(line).map_err(|reject| {
-            format!("titan-exec batch path rejected: {}", reject.token())
-        })?;
+        validate_exec_path(line)
+            .map_err(|reject| format!("titan-exec batch path rejected: {}", reject.token()))?;
         if paths.len() >= TITAN_EXEC_MAX_BATCH_PATHS {
             return Err("titan-exec batch exceeds the 256-path cap".to_owned());
         }
@@ -396,7 +401,11 @@ pub fn encode_allow_batch_response(added: usize, rejected: usize, error: &str) -
 
 /// §3.3 one text record: 16 `:`-separated decimal fields plus `comm` hex.
 pub fn encode_exec_event_text(event: &TitanExecEvent) -> String {
-    let comm_len = event.comm.iter().position(|byte| *byte == 0).unwrap_or(event.comm.len());
+    let comm_len = event
+        .comm
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(event.comm.len());
     format!(
         "{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
         event.cgroup_id,
@@ -449,6 +458,6 @@ pub fn encode_exec_health(counters: &[u64; 6]) -> String {
 
 // Status/state rendering lives in its own module (module size cap); re-exported
 // here so the 	itan_exec:: call surface in main.rs is unchanged.
-pub(crate) use crate::titan_status::{encode_exec_status, exec_state, StatusView};
 #[cfg(test)]
 pub(crate) use crate::titan_status::ExecState;
+pub(crate) use crate::titan_status::{encode_exec_status, exec_state, StatusView};

@@ -1,6 +1,97 @@
 # Changelog
 
-## 6.4.3 — 2026-12-11 — GeDefense L7 WAF Calibration, Canonicalization & Incident-Log-DoS Hardening *(Current release)*
+## 6.4.5 — 2026-12-20 — Kumulatives Release seit `6.4.3`: Kinetic-/L7-/Core-IPC-Fixes, A/B-Updater-Fix, Go 1.27.5 & Anti-Spyware `S20`/`S21` *(Current release)*
+
+Konsolidiertes Sicherheits-, Stabilitäts-, Updater- und Anti-Spyware-Release auf Basis von **`6.4.3`** (letztes vorheriges GitHub-Release). Da die interne Zwischenversion **`6.4.4`** nicht auf GitHub veröffentlicht wurde, fasst dieser Abschnitt **sämtliche Änderungen von `6.4.3` bis `6.4.5`** vollständig zusammen.
+
+### Wichtiger Upgrade-Hinweis (`<= 6.4.3` → `6.4.5`)
+- **Einmaliges Upgrade per `OneClick.run`:** Bestehende Installationen bis einschließlich **`6.4.3`** müssen **einmalig über `VGT_GeDefense_V6_6.4.5_OneClick.run`** aktualisiert werden. Grund: `6.4.3` prüft A/B-Manifest-Toolchains noch auf exakte String-Gleichheit gegen `go1.27.4` (`manifest toolchain mismatch`), legt `/var/lib/vgt/gedefense/updates/incoming` nicht im Provisioning an (`503 Staging unavailable`) und lädt `#updates` mit dem ungepatchten `updates-render.js`. Ab **`6.4.4`/`6.4.5`** ist der Web-UI-/A/B-Updater-Pfad vollständig repariert.
+- **Hinweis für Hosts mit aktivem `titan_exec` (`mode=untrusted`, `lsm_link=pinned`):** Das gepinnte BPF-LSM bleibt auch bei gestopptem `gedefense-core` aktiv. Vor einem direkten `OneClick.run`-Upgrade `titan_exec` kurzfristig per API (`PUT /api/v1/settings/titan_exec`) auf `mode: "observe"` umstellen und direkt nach dem Upgrade wieder auf `mode: "untrusted"` setzen.
+
+### 1. Neu in `6.4.5` — Kinetic-, L7-Korrelation-, Core-IPC- & API-Fixes (`2026-12-20`)
+- **Kinetic Unban Tracking Reset (`BUG-01`):** `DELETE /api/v1/blocks/{id}` setzt nun neben dem Kernel-Block auch die In-Memory-Kinetic-Sliding-Window-Buckets, L7-Blockfenster und Backoff-Reputation für die entsperrte IP/CIDR zurück (`control/kinetic_engine.go`: `ResetTargetTracking`, `control/kinetic_response.go`: `ClearTargetReputation`, `control/server_handlers_defense.go`: `deleteBlock`). Legitimer Folgetraffic wird nicht mehr sofort aufgrund alter Zähler erneut gebannt, während neue Angriffe weiterhin normal erkannt werden.
+- **HTTP L7 WAF → Kinetic Strike-Korrelation (`BUG-02`):** Durchgesetzte HTTP-L7-WAF-`403`-Blocks (ohne `429`-Rate-Limits) melden nun an `KineticEngine.IngestL7HTTPBlock` (`control/kinetic_rules.go`, `control/kinetic_probes.go`, `control/l7_engine.go`: `SetHTTPBlockSink`, `control/l7_body_fastpass.go`, `control/main_runtime.go`), erhöhen `l7_strikes_total` (`L7.HTTP.WAF_BLOCK`) und eskalieren Wiederholungstäter (`>= 5` Blocks in `5m`) über `L7.HTTP.REPEATED_BLOCK` — bei unveränderter Management-Allowlist-Immunität.
+- **Core-IPC Singleton-Lock & CLI-Guard (`BUG-04` / `CHAIN-001`):** `gedefense-core` validiert CLI-Argumente (`--help`/`-h`/`--version` sowie strikte Ablehnung unbekannter Flags) vor dem Daemon-Start (`rust/gedefense-core/src/main.rs`: `validate_cli_args`) und erwirbt vor dem Unlink/Bind von `core.sock` ein exklusives, nicht-blockierendes `flock(2)` auf `<socket>.lock` (`rust/gedefense-core/src/ipc/server.rs`: `acquire_socket_lock`). Verhindert, dass versehentliche CLI-Aufrufe den IPC-Socket eines laufenden Daemons entfernen und dadurch Wartungs-`XDR_GROUP_CONT`-Freigaben abreißen.
+- **Settings-API-Fehlermeldung (`BUG-05`):** `PUT /api/v1/settings` liefert bei unbekannten Modulfeldern nun einen erlaubten, klaren Operator-Hinweis auf `PUT /api/v1/settings/{module}` (`control/server_settings.go`, `control/api_operator_messages.go`).
+- **Kinetic Block-Batch-Deduplizierung (`OBS-01`):** `KineticResponseEngine.ExecuteDecision` überspringt redundante Policy-Persists und Zähler-Inflation (`ErrAlreadyEnforced`), wenn ein Kinetic-Block bereits mit vergleichbarer oder maximaler TTL im Kernel aktiv ist (`control/kinetic_response.go`, `control/kinetic_runtime.go`). Exponentieller Backoff bei echten Eskalationen bleibt erhalten.
+
+### 2. Übernommen aus `6.4.4` (erstmals auf GitHub) — A/B-Offline-Updater, Provisioning & Web-UI `#updates`
+- **Toolchain-Floor statt exakter Gleichheit (`control/internal/updater/manifest.go`, `control/release_manifest.go`):** `ToolchainSatisfiesMinimum()`, `validateManifestEnvelope()` und `validateReleaseEnvelope()` (im `isABUpgrade`-Pfad für `BeginSignedUpdateWindow`) prüfen `go`, `node`, `rust`, `rust-ebpf` (`nightly-YYYY-MM-DD`) und `bpf-linker` als Mindestversion (`>= expected`) bei strikter Formatprüfung statt per `!=`. Ältere oder fehlerhafte Strings werden weiterhin fail-closed abgelehnt (`ErrManifestToolchain`).
+- **Upload-Staging-Rechte im Provisioning (`packaging/scripts/gedefense-provision`):** Legt `/var/lib/vgt/gedefense/updates/incoming` und `/var/lib/vgt/gedefense/updates-control` explizit mit `0700` für `${CONTROL_USER}:${CONTROL_GROUP}` an (behebt HTTP `503` / `updates.err503`).
+- **Web-UI `#updates` Status-/Result-Fix (`control/web/updates/updates-render.js`):** Ergänzt die fehlenden Helfer `asObject()` und `statusLabel()` in `renderLastResult()` und behebt den `ReferenceError` in `loadUpdatesView()`, der trotz `200 OK` fälschlich `STATUS UNKNOWN` anzeigte.
+
+### 3. Übernommen aus `6.4.4` (erstmals auf GitHub) — Anti-Spyware-Härtung (`S20` & `S21`)
+- **S21 — Low-and-Slow Credential-/Honey-Read-Taint & Korrelation (`rust/gedefense-ebpf/src/{low_slow.rs,xdr_kernel.rs,styx_egress.rs}`, `rust/gedefense-common/src/xdr_kernel.rs`, `control/{xdr_low_slow.go,coreipc_xdr_kernel.go,xdr_kernel.go,styx_policy.go,xdr.go}`):**
+  - Neuer Kernel-Probe-Vertrag (`KERNEL_PROBE_KIND_LOW_SLOW_OPEN = 5`, `PATH_PROBE_BYTES = 64`) erkennt im `openat`-Pfad (`low_slow_credential_pattern`) wiederholte Zugriffe auf User-Space-Credential-/Honey-Dateifamilien außerhalb der fixen `CRED_GUARD`-Inodes (`observe`-Audit ohne Einzelzugriffs-Blockade).
+  - Nach `>= 2` Opens im `10 s`-Fenster belegt `note_low_slow_open()` die TGID in `LOW_SLOW_TAINT` (`LruHashMap`, `4.096` Einträge, `120 s` TTL); `styx_egress.rs` droppt ausgehenden Traffic (inkl. Loopback) der getainteten TGID bis Ablauf des Taints.
+  - Die Control Plane korreliert gestaffelte Opens (`60 s`-Fenster, `>= 3` Opens, `>= 2` Muster) und kleine Loopback-Beacon-Flows (`<= 4096 B`) zu deduplizierten `XDR.S21.LOWSLOW_BEACON` / `xdr.low_slow_exfiltration`-Incidents (`5 min` Cooldown).
+- **S20 — Syslog-Saturation- & Timestamp-Skew-Guard (`control/xdr_syslog_guard.go`, `control/xdr_lineage.go`):**
+  - Read-only, `O_NOFOLLOW`-gebundener Tail-Watcher für `/var/log/syslog` (`<= 4 MiB`/Poll, RFC3164 und ISO-8601/RFC5424). Meldet deduplizierte `XDR.S20.LOG_SATURATION` / `xdr.log_saturation_skew`-Incidents bei Tag-Bursts (`>= 250` Zeilen / `5 s`) oder `ts=`-Abweichungen (`> 10 s`), ohne Systemuhr oder Dienste zu verändern; bei fehlendem/unlesbarem Syslog wird ehrlich keine Telemetrie gemeldet.
+
+### 4. Toolchain, Versionskonsistenz & Build-Provenance
+- **Go `1.27.5` (`TOOLCHAINS.lock`, `control/go.mod`, `gateway/go.mod`, `scripts/verify-release-toolchains.sh`, `.github/workflows/ci.yml`):** Release-Toolchain-Floor und CI-Workflows einheitlich von `go1.27.4` auf `go1.27.5` angehoben.
+- **Versionskonsistenz (`6.4.5`):** `VERSION`, `control/main.go`, `control/cmd/gedefense-updater/main.go`, `gateway/main.go`, `rust/Cargo.toml`, `rust/Cargo.lock`, `packaging/arch/PKGBUILD`, `integration/astraeaos/contract.json`, `scripts/oneclick-installer-header.sh` und `scripts/oneclick-source-bootstrap-header.sh` einheitlich auf `6.4.5` (`7` `dist/`-Artefakte kohärent, `VGT4`).
+- **Commit (Release-Build):** `5197f7dfd19c3c3c7ecbb6578eb7866cbdc80a57` (`tree_clean: true`, `reproducibility_verified: true`).
+
+### 5. Verifikation & Live-Rollout (`2026-12-20`)
+- **Tests & Release-Gates (Exit `0`):**
+  - Go: `go test -race -count=1 -v -run 'TestBUG01|TestBUG02|TestOBS01|TestBUG05' .` (`4/4` PASS), `go vet ./...`, Regression-Suite `TestKinetic|TestL7|TestSettings|TestBlock|TestBUG|TestOBS` (`-race`, PASS).
+  - Rust: `cargo +1.97.1 test -p gedefense-core --locked` (**`349 passed; 0 failed; 5 ignored`** inkl. `v645_cli_and_lock_tests`), `gedefense-cell-helper` (**`49 passed; 0 failed; 1 ignored`**).
+  - Supply-Chain & Audit: `SECURITY AUDIT PASS` (`45/45` Checks), `DIST CONSISTENCY PASS` (`7` Artefakte @ `6.4.5`), finale Offline-Signaturprüfung (fail-closed) PASS, `SHA256SUMS` verifiziert.
+- **Live-Verifikation auf VGT-Produktivserver (`6.4.4` → `6.4.5`, 6/6 Checks PASS):**
+  - `current -> /opt/vgt/gedefense/releases/6.4.5`, `previous -> 6.4.4`, Release-Floor `6.4.5`.
+  - Alle Dienste `active` (`gedefense-core`, `gedefense-control`, `gedefense-access`, `gedefense-cell-helper`, `gedefense-capture-helper`, `gedefense-updater.path`).
+  - Kernel-eBPF/Persistence Guard: `attached=0x47f paths=265 execs=7 drift=0 verify_errors=0`, `link_replace_ok=4, link_replace_fail=0`, `map_pin_adopt_ok=23, map_pin_adopt_fail=0`, `titan-exec:untrusted`, `lockdown=armed`.
+  - XDR-Startup-Baseline: `checked=5 mismatched=0 tampered=0 paths=none`; `xdr-baseline.json` **3/3** exakter SHA-256-Match (`control`, `core`, `access`).
+  - `/api/v1/release` & `/api/v1/status`: `version="6.4.5"`, `phase="enforce"`, `ready=true`, `blockers=null`, `kernel_policy_state="verified-enforce"`, `protection.level="full"` (`gaps=[]`), `xdr.mode="enforce"`, `xdr.degraded=false`, `core_connected=true`, `525` aktive IP-Blöcke erhalten.
+  - Updater-Pin: `gedefense-updater 6.4.5`, Slot-0-Pin `a9f1c59cab4bd6520b0435ac686bc26a28ad6373666f64f1b7abca1d6446986f` (`overlap=none`).
+  - Live-Tests der Fixes: `gedefense-core --version` → `6.4.5` (`core_connected` bleibt `true`, `BUG-04`); `PUT /api/v1/settings` liefert `HTTP 400` mit Modul-Hinweis (`BUG-05`).
+- **Signierte Release-Artefakte (`6.4.5`):**
+  - `VGT_GeDefense_V6_6.4.5_OneClick.run` (`SHA256: cb9903015943249fd7c88157238f688879f145b7d4a067e104f83adc2ae56315`)
+  - `VGT_GeDefense_V6_6.4.5_Source.zip` (`SHA256: f041faee1357bb7fd5bec2eb18a2024a389f4b0767747b3994dca98d657a5dc5`)
+  - `SHA256SUMS`, `SOURCE-MANIFEST.sha256`, `sbom.spdx.json`, `build-provenance.json`, `release-manifest.signed.json`, `release-index.signed.json`, `pqc-root-keys.json`.
+
+### 6. Ehrlich `NOT_TESTED` & Offene Follow-ups
+- **Benchmark-Stand:** Für `6.4.5` liegt noch kein neuer vollständiger **VGT-HardRed-`1.3`-Lauf** (inkl. Live-`S20`/`S21`-VM-Auswertung) vor; die in den READMEs ausgewiesenen HardRed-/GoTestWAF-Zahlen stammen transparent aus **`6.4.3`** (`92.00 ± 1.40 / 100`, `89.93% TP / 0.00% FP`).
+- **Live-Web-UI-A/B-Upload:** Ein produktiver Web-UI-Upload eines signierten `>= 6.4.5`-A/B-Bundles gegen das reparierte `>=`-Toolchain-Gate ist nach dem `OneClick`-Upgrade noch `NOT_TESTED`.
+- **Live-`BUG-02`-Probe auf Labor-VM:** Die Labor-VM befand sich nach Entfernen des alten Pentest-Host-Only-Blocks in `observe`; `BUG-02` ist per `go test -race` (`TestBUG02L7HTTPBlocksIncrementKineticStrikesAndEscalate`) verifiziert, ein gezielter Live-`enforce`-`403`-Durchlauf folgt im nächsten VM-Run.
+- **Follow-up für `6.4.6` (`unattended-upgrades` / `dpkg` unter `ransom_sensor`):** Auf dem VGT-Produktivserver wurde beim Upgrade festgestellt, dass ein nächtlicher `unattended-upgrades`/`dpkg`-Lauf (`libpython3.12`) unter `6.4.4` im Zustand `T+` (`SIGSTOP`) festhing und im Wartungsfenster per `SIGCONT` sauber abgeschlossen wurde. Die explizite Wartungserkennung für `unattended-upgrades`/`dpkg` sowie ein CLI-Wartungsfenster für gepinntes `titan_exec` stehen als Follow-up für `6.4.6` an.
+
+## 6.4.4 — 2026-12-18 — GeDefense A/B-Updater-Fix, Web-UI-Upload-Repair, Go 1.27.5 & Anti-Spyware-Härtung (S20/S21) *(Interne Zwischenversion — nicht auf GitHub veröffentlicht; vollständig in `6.4.5` enthalten)*
+
+Wartungs-, Updater-Kompatibilitäts- und Anti-Spyware-Release auf Basis von `6.4.3`. Behebt drei Blocker im nativen A/B-Offline-Updater (fehlende Staging-Verzeichnisrechte im Provisioning, `ReferenceError` im `#updates`-Frontend und die zu starre exakte Toolchain-Prüfung gegen ältere Hosts), hebt die Go-Release-Toolchain auf `go1.27.5` an und ergänzt Kernel-/Control-Plane-Erkennung für Low-and-Slow-Credential-Exfiltration (`S21`) sowie Syslog-Saturation-/Timestamp-Skew (`S20`).
+
+### Wichtiger Upgrade-Hinweis (`<= 6.4.3` → `6.4.4`)
+- Bestehende Installationen bis einschließlich `6.4.3` müssen **einmalig über `VGT_GeDefense_V6_6.4.4_OneClick.run`** aktualisiert werden. Grund: `6.4.3` prüft Manifest-Toolchains noch auf exakte String-Gleichheit gegen `go1.27.4` (`manifest toolchain mismatch`), legt `/var/lib/vgt/gedefense/updates/incoming` nicht im Provisioning an (`503 Staging unavailable`) und lädt `#updates` mit dem ungepatchten `6.4.3`-`updates-render.js`. Ab `6.4.4` ist der Web-UI-/A/B-Updater-Pfad vollständig repariert.
+
+### A/B-Offline-Updater, Provisioning & Web-UI (`#updates`)
+- **Toolchain-Floor statt exakter Gleichheit (`control/internal/updater/manifest.go`, `control/release_manifest.go`):** `ToolchainSatisfiesMinimum()` und `validateManifestEnvelope()` bzw. `validateReleaseEnvelope()` (im `isABUpgrade`-Pfad für `BeginSignedUpdateWindow`) prüfen bei A/B-Manifesten `go`, `node`, `rust`, `rust-ebpf` (`nightly-YYYY-MM-DD`) und `bpf-linker` künftig als Mindestversion (`>= expected`) bei strikter Formatprüfung statt per `!=`. Ältere oder fehlerhafte Toolchain-Strings werden weiterhin fail-closed abgelehnt (`ErrManifestToolchain`). Abgesichert durch `TestVerifyAllowsNewerToolchainMinimums`, zusätzliche Negativfälle in `control/internal/updater/verify_test.go` sowie `TestBeginSignedUpdateWindowABAcceptsNewerGoToolchain` in `control/xdr_update_window_test.go`.
+- **Upload-Staging-Rechte im Provisioning (`packaging/scripts/gedefense-provision`):** Legt `/var/lib/vgt/gedefense/updates/incoming` und `/var/lib/vgt/gedefense/updates-control` explizit mit `0700` für `${CONTROL_USER}:${CONTROL_GROUP}` an, sodass der nicht-privilegierte Control-Plane-Dienst trotz `updates:0750:root:gedefense` Uploads in `ensureUpdateDirs()` entgegennehmen kann (behebt HTTP `503` / `updates.err503`).
+- **Web-UI `#updates` Status-/Result-Fix (`control/web/updates/updates-render.js`):** Ergänzt die fehlenden lokalen Helfer `asObject()` und `statusLabel()` in `renderLastResult()`. Behebt den `ReferenceError` in `loadUpdatesView()`, der trotz `200 OK` von `/gateway/updates/status` fälschlich `STATUS UNKNOWN`, `updates.errUnknown` und `"The status endpoint returned no known schema"` anzeigte.
+- **Installer-Versionskonsistenz (`scripts/oneclick-installer-header.sh`, `scripts/oneclick-source-bootstrap-header.sh`):** `SETUP_VERSION` und `PRODUCT_VERSION` auf `6.4.4` aktualisiert.
+
+### Anti-Spyware-Härtung (`S20` & `S21`, eBPF + Rust + Go)
+- **S21 — Low-and-Slow Credential-/Honey-Read-Taint & Korrelation (`rust/gedefense-ebpf/src/{low_slow.rs,xdr_kernel.rs,styx_egress.rs}`, `rust/gedefense-common/src/xdr_kernel.rs`, `control/{xdr_low_slow.go,coreipc_xdr_kernel.go,xdr_kernel.go,styx_policy.go,xdr.go}`):**
+  - Erweiterter Kernel-Probe-Vertrag (`KERNEL_PROBE_KIND_LOW_SLOW_OPEN = 5`, `PATH_PROBE_BYTES = 64`): erkennt im `openat`-Pfad (`low_slow_credential_pattern`) wiederholte Zugriffe auf User-Space-Credential-/Honey-Dateifamilien außerhalb der fixen `CRED_GUARD`-Inodes (`observe`-Audit ohne Einzelzugriffs-Blockade).
+  - Nach `>= 2` Opens im `10 s`-Fenster belegt `note_low_slow_open()` die TGID in der begrenzten `LruHashMap` `LOW_SLOW_TAINT` (`4.096` Einträge, `120 s` TTL); `styx_egress.rs` droppt ausgehenden Traffic (inkl. Loopback) der getainteten TGID bis Ablauf des Taints.
+  - Die Control Plane korreliert gestaffelte Opens (`lowSlowOpenWindow = 60 s`, `lowSlowMinOpens = 3`, `lowSlowMinPatterns = 2`) und kleine Loopback-Beacon-Flows (`<= 4096 B`) zu deduplizierten `XDR.S21.LOWSLOW_BEACON` / `xdr.low_slow_exfiltration`-Incidents (`5 min` Cooldown; Unit-Tests in `control/xdr_low_slow_test.go`).
+- **S20 — Syslog-Saturation- & Timestamp-Skew-Guard (`control/xdr_syslog_guard.go`, `control/xdr_lineage.go`):**
+  - Read-only, `O_NOFOLLOW`-gebundener Tail-Watcher für `/var/log/syslog` (`<= 4 MiB`/Poll, unterstützt RFC3164 und ISO-8601/RFC5424). Meldet deduplizierte `XDR.S20.LOG_SATURATION` / `xdr.log_saturation_skew`-Incidents bei Tag-Bursts (`>= 250` Zeilen / `5 s`) oder `ts=`-Abweichungen (`> 10 s`), ohne Systemuhr oder Dienste zu verändern; bei fehlendem/unlesbarem Syslog wird ehrlich keine Telemetrie gemeldet (Tests in `control/xdr_syslog_guard_test.go`).
+
+### Toolchain, CI & Dokumentation
+- **Go `1.27.5` (`TOOLCHAINS.lock`, `control/go.mod`, `gateway/go.mod`, `scripts/verify-release-toolchains.sh`, `.github/workflows/ci.yml`):** Release-Toolchain-Floor und CI-Workflows einheitlich auf `go1.27.5` aktualisiert.
+- **Dokumentation & Benchmarks (`README.md`, `README.de.md`, `README.ru.md`, `README.zh.md`, `benchmarks/vgt-hardred-6.4.3/`):** Explizite `BETA`-Ausweisung, Hinweis „nicht extern auditiert“, offene Dokumentation der GoTestWAF-/CRS-3.3.5-Kalibrierung, nachrechenbare In-Scope-Efficacy-Formel, Code-/Testabdeckungs-Tabelle und Ablösung der alten `6.3.0`/`6.4.0`-Benchmark-Altlasten durch `vgt-hardred-6.4.3`.
+
+### Verifikation & Live-Rollout (`2026-12-18`)
+- **Tests & Gates:** `go test -race ./internal/updater -run TestVerify` PASS (`1.210s`), `go test -race . -run "TestBeginSignedUpdateWindow|TestToolchain"` PASS (`1.205s`), `make test-fast` (`go1.27.5` inkl. `node --check` und `scripts/security-audit.sh`) PASS, `release-tool.py gate-tree --require-clean` PASS (`1645` Dateien), `scripts/verify-dist-consistency.sh` PASS (`7` Artefakte @ `6.4.4`, `VGT4`), `gedefense-updater --verify-bundle` PASS (`hybrid_verified: true`, Signer `ed25519:39d5193523001937`).
+- **Live-Server (`prod-node.example.com` *(VGT-Produktivserver)*):** Upgrade `6.4.3 → 6.4.4` per `VGT_GeDefense_V6_6.4.4_OneClick.run` (`SHA256: 6ba4877c1cf23752e71aa116828745d6c48da546d20851b240fecba4d62c4dfb`). Nach Neustart: alle 6 Units `active`, eBPF `attached=0x47f` / `verify_errors=0`, `phase=enforce`, `kernel_policy_state=verified-enforce`, `protection.level=full`, `xdr.degraded=false`, `xdr startup baseline check: checked=5 mismatched=0 tampered=0`, Slots `current -> 6.4.4` / `previous -> 6.4.3`, `gedefense-updater 6.4.4`, `/var/lib/vgt/gedefense/updates/incoming` & `updates-control` beschreibbar (`STAGING_WRITABLE_OK`).
+- **Signierte Release-Artefakte (`6.4.4-release-assets`):**
+  - `VGT_GeDefense_V6_6.4.4_OneClick.run` (`SHA256: 6ba4877c1cf23752e71aa116828745d6c48da546d20851b240fecba4d62c4dfb`)
+  - `VGT_GeDefense_V6_6.4.4_AB-Update.tar.gz` (`SHA256: 2be430cefafaf4b06b1cac95fe9ec2aff5c4b10cc6f81dc848f24d75c1c395f9`)
+  - `VGT_GeDefense_V6_6.4.4_Source.zip`, `SHA256SUMS`, `sbom.spdx.json`, `build-provenance.json`, `release-manifest.signed.json`, `release-index.signed.json`.
+- **Ehrlich `NOT_TESTED`:** Live-Web-UI-Upload-Durchlauf eines `6.4.5`-A/B-Bundles gegen das neue `>=`-Toolchain-Gate von `6.4.4` (nur per `OneClick` und Go-Unit-/Window-Tests geprüft) sowie separater HardRed-1.3-`S20`/`S21`-VM-Lauf auf Ziel-VM.
+
+## 6.4.3 — 2026-12-11 — GeDefense L7 WAF Calibration, Canonicalization & Incident-Log-DoS Hardening
 
 Sicherheits-, Erkennungs- und Stabilitäts-Release auf Basis von `6.4.2`. Kalibriert die L7-WAF-Erkennung auf das bestehende `BlockScore=90`-Gate, erweitert die Kanonisierung/Decodierung (inkl. `Base64Flat` mit `/` und `+`), behebt den False Positive auf technischen JS-Texten, verhindert Incident-Log-Budget-DoS unter WAF-Bursts und hält die WAF im XDR-`degraded`-Zustand fail-closed aktiv.
 

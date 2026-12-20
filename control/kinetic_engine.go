@@ -103,6 +103,7 @@ type KineticEngine struct {
 	eventQueue              *BoundedEventQueue
 	strikeCache             *KineticStrikeCache
 	ipBuckets               map[string]*IPTrackingBucket
+	l7BlockWindows          map[string][]time.Time
 	subnetV4Buckets         map[string]*SubnetV4Bucket
 	wideV4Buckets           map[string]*WideV4Bucket
 	subnetV6Buckets         map[string]*SubnetV6Bucket
@@ -188,6 +189,7 @@ func NewKineticEngine(cfg KineticConfig, state *State, rules *KineticRuleRegistr
 		eventQueue:           NewBoundedEventQueue(250),
 		strikeCache:          NewKineticStrikeCache(defaultKineticStrikeCacheEntries),
 		ipBuckets:            make(map[string]*IPTrackingBucket),
+		l7BlockWindows:       make(map[string][]time.Time),
 		subnetV4Buckets:      make(map[string]*SubnetV4Bucket),
 		wideV4Buckets:        make(map[string]*WideV4Bucket),
 		subnetV6Buckets:      make(map[string]*SubnetV6Bucket),
@@ -421,6 +423,21 @@ func (e *KineticEngine) Sweep(now time.Time) {
 		}
 	}
 
+	// 1b. Sweep stale L7 HTTP block windows (> 5 min idle)
+	for k, stamps := range e.l7BlockWindows {
+		kept := stamps[:0]
+		for _, ts := range stamps {
+			if now.Sub(ts) <= l7HTTPBlockWindow {
+				kept = append(kept, ts)
+			}
+		}
+		if len(kept) == 0 {
+			delete(e.l7BlockWindows, k)
+		} else {
+			e.l7BlockWindows[k] = kept
+		}
+	}
+
 	// 2. Sweep inactive subnets (> 300s idle)
 	for k, sb := range e.subnetV4Buckets {
 		if now.Sub(sb.LastSeen) > 300*time.Second {
@@ -446,6 +463,78 @@ func (e *KineticEngine) Sweep(now time.Time) {
 	}
 
 	e.syncTelemetryStateLocked()
+}
+
+// ResetTargetTracking clears in-memory Kinetic sliding-window history for an
+// operator-unbanned IP or CIDR so a single benign follow-up request does not
+// immediately re-trigger a ban from pre-unban counters (BUG-01 / v6.4.5).
+// Fresh hostile behaviour after the reset is still detected and enforced normally.
+func (e *KineticEngine) ResetTargetTracking(target string, now time.Time) bool {
+	if e == nil {
+		return false
+	}
+	raw := strings.TrimSpace(target)
+	if raw == "" {
+		return false
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	cleared := false
+	if ip := net.ParseIP(raw); ip != nil {
+		key := ip.String()
+		if _, ok := e.ipBuckets[key]; ok {
+			delete(e.ipBuckets, key)
+			cleared = true
+		}
+		if _, ok := e.l7BlockWindows[key]; ok {
+			delete(e.l7BlockWindows, key)
+			cleared = true
+		}
+	} else if ip, ipNet, err := net.ParseCIDR(raw); err == nil && ipNet != nil {
+		ones, bits := ipNet.Mask.Size()
+		if ones == bits {
+			key := ip.String()
+			if _, ok := e.ipBuckets[key]; ok {
+				delete(e.ipBuckets, key)
+				cleared = true
+			}
+			if _, ok := e.l7BlockWindows[key]; ok {
+				delete(e.l7BlockWindows, key)
+				cleared = true
+			}
+		} else {
+			cidrKey := ipNet.String()
+			if _, ok := e.subnetV4Buckets[cidrKey]; ok {
+				delete(e.subnetV4Buckets, cidrKey)
+				cleared = true
+			}
+			if _, ok := e.subnetV6Buckets[cidrKey]; ok {
+				delete(e.subnetV6Buckets, cidrKey)
+				cleared = true
+			}
+			if _, ok := e.wideV4Buckets[cidrKey]; ok {
+				delete(e.wideV4Buckets, cidrKey)
+				cleared = true
+			}
+			for k := range e.ipBuckets {
+				if member := net.ParseIP(k); member != nil && ipNet.Contains(member) {
+					delete(e.ipBuckets, k)
+					cleared = true
+				}
+			}
+			for k := range e.l7BlockWindows {
+				if member := net.ParseIP(k); member != nil && ipNet.Contains(member) {
+					delete(e.l7BlockWindows, k)
+					cleared = true
+				}
+			}
+		}
+	}
+	if cleared {
+		e.syncTelemetryStateLocked()
+	}
+	return cleared
 }
 
 func (e *KineticEngine) syncTelemetryStateLocked() {

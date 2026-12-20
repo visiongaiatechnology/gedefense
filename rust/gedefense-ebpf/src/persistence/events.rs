@@ -27,7 +27,11 @@ pub(crate) fn normalize_comm(comm: [u8; 16]) -> [u8; 16] {
             ended = true;
             break;
         }
-        out[index] = if (0x20..=0x7e).contains(&byte) { byte } else { b'?' };
+        out[index] = if (0x20..=0x7e).contains(&byte) {
+            byte
+        } else {
+            b'?'
+        };
         index += 1;
     }
     if !ended {

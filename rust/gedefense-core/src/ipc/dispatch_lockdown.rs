@@ -16,13 +16,14 @@ use crate::*;
 
 use gedefense_common::{
     decode_lockdown_word, encode_lockdown_word, LockdownEvent, LOCKDOWN_FLAG_ALLOW_LOOPBACK,
-    LOCKDOWN_FLAG_DROP_ALL, LOCKDOWN_MODE_ARMED, LOCKDOWN_OUTCOME_APPLIED, LOCKDOWN_OUTCOME_UNSUPPORTED,
-    LOCKDOWN_PHASE_BROKERS, LOCKDOWN_PHASE_CELLS, LOCKDOWN_PHASE_DM, LOCKDOWN_PHASE_HARDENING,
-    LOCKDOWN_PHASE_INTENT, LOCKDOWN_PHASE_NET, LOCKDOWN_PHASE_SESSIONS, LOCKDOWN_PHASE_TB,
-    LOCKDOWN_PHASE_USB, LOCKDOWN_REASON_BOOT_TRUST_DRIFT, LOCKDOWN_REASON_MANUAL,
-    LOCKDOWN_REASON_POLICY, LOCKDOWN_REASON_SCREEN_LOCK, LOCKDOWN_REASON_TAMPER,
-    LOCKDOWN_REASON_TB_UNKNOWN, LOCKDOWN_REASON_USB_UNKNOWN, LOCKDOWN_REASON_XDR_CRITICAL,
-    LOCKDOWN_SOURCE_MANUAL, LOCKDOWN_SOURCE_POLICY, LOCKDOWN_SOURCE_TIMER, LOCKDOWN_SOURCE_UEVENT,
+    LOCKDOWN_FLAG_DROP_ALL, LOCKDOWN_MODE_ARMED, LOCKDOWN_OUTCOME_APPLIED,
+    LOCKDOWN_OUTCOME_UNSUPPORTED, LOCKDOWN_PHASE_BROKERS, LOCKDOWN_PHASE_CELLS, LOCKDOWN_PHASE_DM,
+    LOCKDOWN_PHASE_HARDENING, LOCKDOWN_PHASE_INTENT, LOCKDOWN_PHASE_NET, LOCKDOWN_PHASE_SESSIONS,
+    LOCKDOWN_PHASE_TB, LOCKDOWN_PHASE_USB, LOCKDOWN_REASON_BOOT_TRUST_DRIFT,
+    LOCKDOWN_REASON_MANUAL, LOCKDOWN_REASON_POLICY, LOCKDOWN_REASON_SCREEN_LOCK,
+    LOCKDOWN_REASON_TAMPER, LOCKDOWN_REASON_TB_UNKNOWN, LOCKDOWN_REASON_USB_UNKNOWN,
+    LOCKDOWN_REASON_XDR_CRITICAL, LOCKDOWN_SOURCE_MANUAL, LOCKDOWN_SOURCE_POLICY,
+    LOCKDOWN_SOURCE_TIMER, LOCKDOWN_SOURCE_UEVENT,
 };
 
 /// Arm mode (§5 `mode=locked|unlocked`): kernel enforcement and uevent blocking
@@ -60,7 +61,12 @@ pub(crate) struct UeventPolicy {
 
 impl Default for UeventPolicy {
     fn default() -> Self {
-        Self { arm: ArmMode::Unlocked, auto_network_drop: false, allow_loopback: true, epoch: 0 }
+        Self {
+            arm: ArmMode::Unlocked,
+            auto_network_drop: false,
+            allow_loopback: true,
+            epoch: 0,
+        }
     }
 }
 
@@ -74,7 +80,15 @@ pub(crate) struct LockdownEventQueue {
 }
 
 impl LockdownEventQueue {
-    pub(crate) fn push(&mut self, epoch: u32, source: u8, reason: u8, phase: u8, outcome: u8, detail: u64) {
+    pub(crate) fn push(
+        &mut self,
+        epoch: u32,
+        source: u8,
+        reason: u8,
+        phase: u8,
+        outcome: u8,
+        detail: u64,
+    ) {
         if self.records.len() >= LOCKDOWN_EVENT_QUEUE_CAPACITY {
             self.dropped = self.dropped.saturating_add(1);
             return;
@@ -150,22 +164,35 @@ impl LockdownShared {
     pub(crate) fn policy(&self) -> UeventPolicy {
         self.policy.lock().map(|guard| *guard).unwrap_or_default()
     }
-    pub(crate) fn emit(&self, epoch: u32, source: u8, reason: u8, phase: u8, outcome: u8, detail: u64) {
+    pub(crate) fn emit(
+        &self,
+        epoch: u32,
+        source: u8,
+        reason: u8,
+        phase: u8,
+        outcome: u8,
+        detail: u64,
+    ) {
         if let Ok(mut guard) = self.events.lock() {
             guard.push(epoch, source, reason, phase, outcome, detail);
         }
     }
     pub(crate) fn take_events(&self, max: usize) -> (u64, Vec<LockdownEvent>) {
-        self.events.lock().map(|mut guard| guard.take(max)).unwrap_or((0, Vec::new()))
+        self.events
+            .lock()
+            .map(|mut guard| guard.take(max))
+            .unwrap_or((0, Vec::new()))
     }
     pub(crate) fn inc_uevent(&self) {
         self.uevent_events.fetch_add(1, Ordering::Relaxed);
     }
     pub(crate) fn add_usb_blocks(&self, count: u32) {
-        self.usb_blocks.fetch_add(u64::from(count), Ordering::Relaxed);
+        self.usb_blocks
+            .fetch_add(u64::from(count), Ordering::Relaxed);
     }
     pub(crate) fn add_tb_blocks(&self, count: u32) {
-        self.tb_blocks.fetch_add(u64::from(count), Ordering::Relaxed);
+        self.tb_blocks
+            .fetch_add(u64::from(count), Ordering::Relaxed);
     }
     pub(crate) fn uevent_counters(&self) -> (u64, u64, u64) {
         (
@@ -212,7 +239,9 @@ impl LockdownShared {
         // of being forgotten.  The caller still observes the error.
         self.auto_drop.store(true, Ordering::SeqCst);
         let word = encode_lockdown_word(policy.epoch, LOCKDOWN_MODE_ARMED, flags);
-        self.word.write(word).map_err(|_| "state-map-write-failed")?;
+        self.word
+            .write(word)
+            .map_err(|_| "state-map-write-failed")?;
         match decode_lockdown_word(self.word.read().map_err(|_| "state-map-read-failed")?) {
             Some(decoded)
                 if decoded.epoch == policy.epoch && decoded.flags & LOCKDOWN_FLAG_DROP_ALL != 0 =>
@@ -270,11 +299,17 @@ pub(crate) const LOCKDOWN_SOURCE_TOKENS: &[(&str, u8)] = &[
 ];
 
 pub(crate) fn lockdown_phase_token(phase: u8) -> Option<&'static str> {
-    LOCKDOWN_PHASE_TOKENS.iter().find(|(value, _)| *value == phase).map(|(_, token)| *token)
+    LOCKDOWN_PHASE_TOKENS
+        .iter()
+        .find(|(value, _)| *value == phase)
+        .map(|(_, token)| *token)
 }
 
 pub(crate) fn parse_lockdown_phase(token: &str) -> Option<u8> {
-    LOCKDOWN_PHASE_TOKENS.iter().find(|(_, name)| *name == token).map(|(value, _)| *value)
+    LOCKDOWN_PHASE_TOKENS
+        .iter()
+        .find(|(_, name)| *name == token)
+        .map(|(value, _)| *value)
 }
 
 pub(crate) fn parse_lockdown_reason(token: &str) -> Result<u8, BoxError> {
@@ -294,7 +329,9 @@ pub(crate) fn parse_lockdown_source(token: &str) -> Result<u8, BoxError> {
 }
 
 pub(crate) fn parse_lockdown_flags(token: &str) -> Result<u8, BoxError> {
-    let flags = token.parse::<u8>().map_err(|_| "invalid lockdown policy flags")?;
+    let flags = token
+        .parse::<u8>()
+        .map_err(|_| "invalid lockdown policy flags")?;
     if flags & !lockdown::POLICY_FLAGS_KNOWN != 0 {
         return Err("unknown lockdown policy flag".into());
     }
@@ -325,11 +362,17 @@ pub(crate) fn lockdown_status(core: &lockdown::LockdownCore) -> String {
 
 /// Applied phases in contract order, plus the honest `cells=delegated` marker.
 pub(crate) fn lockdown_applied_csv(core: &lockdown::LockdownCore) -> String {
-    let mut entries: Vec<String> = [LOCKDOWN_PHASE_NET, LOCKDOWN_PHASE_USB, LOCKDOWN_PHASE_TB, LOCKDOWN_PHASE_HARDENING, LOCKDOWN_PHASE_BROKERS]
-        .into_iter()
-        .filter(|phase| core.phase_outcome(*phase) == LOCKDOWN_OUTCOME_APPLIED)
-        .filter_map(|phase| lockdown_phase_token(phase).map(str::to_owned))
-        .collect();
+    let mut entries: Vec<String> = [
+        LOCKDOWN_PHASE_NET,
+        LOCKDOWN_PHASE_USB,
+        LOCKDOWN_PHASE_TB,
+        LOCKDOWN_PHASE_HARDENING,
+        LOCKDOWN_PHASE_BROKERS,
+    ]
+    .into_iter()
+    .filter(|phase| core.phase_outcome(*phase) == LOCKDOWN_OUTCOME_APPLIED)
+    .filter_map(|phase| lockdown_phase_token(phase).map(str::to_owned))
+    .collect();
     if core.phase_outcome(LOCKDOWN_PHASE_CELLS) == lockdown::DELEGATED {
         entries.push("cells=delegated".to_owned());
     }
@@ -366,7 +409,11 @@ pub(crate) fn lockdown_events(core: &mut lockdown::LockdownCore) -> Result<Strin
     let max = lockdown_uevent::EVENTS_PER_RESPONSE;
     let (dropped, records) = core.take_events(max);
     if records.is_empty() {
-        return if dropped == 0 { Ok("empty".to_owned()) } else { Ok(format!("{dropped}|")) };
+        return if dropped == 0 {
+            Ok("empty".to_owned())
+        } else {
+            Ok(format!("{dropped}|"))
+        };
     }
     let mut items = Vec::with_capacity(records.len());
     for event in &records {
@@ -384,8 +431,9 @@ pub(crate) fn lockdown_events(core: &mut lockdown::LockdownCore) -> Result<Strin
 
 /// §5 `LOCKDOWN_HEALTH`: 6 decimal per-CPU sums / counters.
 pub(crate) fn lockdown_health(core: &lockdown::LockdownCore) -> Result<String, BoxError> {
-    let (net_drops, witness_passes) =
-        core.net_counters().map_err(|error| -> BoxError { error.into() })?;
+    let (net_drops, witness_passes) = core
+        .net_counters()
+        .map_err(|error| -> BoxError { error.into() })?;
     let (uevent_events, usb_blocks, tb_blocks) = core.uevent_counters();
     Ok(format!(
         "{net_drops}:{witness_passes}:{uevent_events}:{usb_blocks}:{tb_blocks}:{}",
@@ -395,7 +443,10 @@ pub(crate) fn lockdown_health(core: &lockdown::LockdownCore) -> Result<String, B
 
 /// §5 dispatch for every `LOCKDOWN_*` command; unknown names stay ERR.
 pub(crate) const LOCKDOWN_KERNEL_LOCKDOWN_REASON: &str = "boot-parameter-immutable";
-pub(crate) fn lockdown_command(core: &mut lockdown::LockdownCore, parts: &[&str]) -> Result<String, BoxError> {
+pub(crate) fn lockdown_command(
+    core: &mut lockdown::LockdownCore,
+    parts: &[&str],
+) -> Result<String, BoxError> {
     match parts {
         ["LOCKDOWN_VERSION"] => Ok(core.version().to_owned()),
         ["LOCKDOWN_EPOCH"] => Ok(format!("{:08x}", core.epoch())),
@@ -435,9 +486,9 @@ pub(crate) fn lockdown_command(core: &mut lockdown::LockdownCore, parts: &[&str]
         ["LOCKDOWN_EVENTS"] => lockdown_events(core),
         ["LOCKDOWN_HEALTH"] => lockdown_health(core),
         // Kernel-lockdown is an immutable boot parameter (Phase 1 honest limit).
-        ["LOCKDOWN_PHASE", "kernel-lockdown", "on" | "off"] => {
-            Ok(format!("unsupported:kernel-lockdown:{LOCKDOWN_KERNEL_LOCKDOWN_REASON}"))
-        }
+        ["LOCKDOWN_PHASE", "kernel-lockdown", "on" | "off"] => Ok(format!(
+            "unsupported:kernel-lockdown:{LOCKDOWN_KERNEL_LOCKDOWN_REASON}"
+        )),
         ["LOCKDOWN_PHASE", phase, state] => {
             let phase = parse_lockdown_phase(phase).ok_or("unknown lockdown phase token")?;
             let on = match *state {
@@ -479,7 +530,10 @@ pub(crate) struct LockdownPersisted {
 }
 
 pub(crate) fn unix_seconds_now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|value| value.as_secs()).unwrap_or(0)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_secs())
+        .unwrap_or(0)
 }
 
 pub(crate) fn lockdown_state_content(core: &lockdown::LockdownCore) -> String {
@@ -493,7 +547,11 @@ pub(crate) fn lockdown_state_content(core: &lockdown::LockdownCore) -> String {
         core.epoch(),
         core.arm_mode().token(),
         core.policy_flags(),
-        if phases.is_empty() { "-".to_owned() } else { phases.join(",") },
+        if phases.is_empty() {
+            "-".to_owned()
+        } else {
+            phases.join(",")
+        },
         unix_seconds_now()
     )
 }
@@ -514,9 +572,12 @@ pub(crate) fn write_lockdown_state_atomic(path: &Path, content: &str) -> Result<
             .map_err(|_| "state file create failed".to_owned())?;
         fs::set_permissions(&temporary, fs::Permissions::from_mode(0o640))
             .map_err(|_| "state file permissions failed".to_owned())?;
-        file.write_all(content.as_bytes()).map_err(|_| "state file write failed".to_owned())?;
-        file.write_all(b"\n").map_err(|_| "state file write failed".to_owned())?;
-        file.sync_all().map_err(|_| "state file sync failed".to_owned())?;
+        file.write_all(content.as_bytes())
+            .map_err(|_| "state file write failed".to_owned())?;
+        file.write_all(b"\n")
+            .map_err(|_| "state file write failed".to_owned())?;
+        file.sync_all()
+            .map_err(|_| "state file sync failed".to_owned())?;
         drop(file);
         fs::rename(&temporary, path).map_err(|_| "state file rename failed".to_owned())?;
         if let Ok(directory) = File::open(directory) {
@@ -540,23 +601,33 @@ pub(crate) fn persist_lockdown_state(core: &lockdown::LockdownCore) -> Result<()
 pub(crate) fn load_lockdown_state(path: &Path) -> LockdownStateLoad {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return LockdownStateLoad::Absent,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return LockdownStateLoad::Absent
+        }
         Err(_) => return LockdownStateLoad::Corrupt,
     };
     if bytes.len() > 256 {
         return LockdownStateLoad::Corrupt;
     }
-    let Ok(text) = std::str::from_utf8(&bytes) else { return LockdownStateLoad::Corrupt };
+    let Ok(text) = std::str::from_utf8(&bytes) else {
+        return LockdownStateLoad::Corrupt;
+    };
     let fields: Vec<&str> = text.trim_end().split('|').collect();
     if fields.len() != 5 {
         return LockdownStateLoad::Corrupt;
     }
-    let Ok(epoch) = parse_lockdown_epoch(fields[0]) else { return LockdownStateLoad::Corrupt };
-    let Some(mode) = ArmMode::from_token(fields[1]) else { return LockdownStateLoad::Corrupt };
+    let Ok(epoch) = parse_lockdown_epoch(fields[0]) else {
+        return LockdownStateLoad::Corrupt;
+    };
+    let Some(mode) = ArmMode::from_token(fields[1]) else {
+        return LockdownStateLoad::Corrupt;
+    };
     if fields[2].len() != 2 {
         return LockdownStateLoad::Corrupt;
     }
-    let Ok(flags) = u8::from_str_radix(fields[2], 16) else { return LockdownStateLoad::Corrupt };
+    let Ok(flags) = u8::from_str_radix(fields[2], 16) else {
+        return LockdownStateLoad::Corrupt;
+    };
     if flags & !lockdown::POLICY_FLAGS_KNOWN != 0 || fields[4].parse::<u64>().is_err() {
         return LockdownStateLoad::Corrupt;
     }
@@ -574,7 +645,12 @@ pub(crate) fn load_lockdown_state(path: &Path) -> LockdownStateLoad {
             phases.push(LoadedPhase { phase });
         }
     }
-    LockdownStateLoad::Valid(LockdownPersisted { epoch, mode, flags, phases })
+    LockdownStateLoad::Valid(LockdownPersisted {
+        epoch,
+        mode,
+        flags,
+        phases,
+    })
 }
 
 // --- eBPF adapters for the lockdown core ------------------------------------
@@ -587,11 +663,17 @@ pub(crate) struct AyaLockdownWordStore {
 
 impl lockdown::LockdownWordStore for AyaLockdownWordStore {
     fn write(&self, word: u64) -> Result<(), String> {
-        let mut map = self.map.lock().map_err(|_| "LOCKDOWN_STATE lock".to_owned())?;
+        let mut map = self
+            .map
+            .lock()
+            .map_err(|_| "LOCKDOWN_STATE lock".to_owned())?;
         map.set(0, word, 0).map_err(|error| error.to_string())
     }
     fn read(&self) -> Result<u64, String> {
-        let map = self.map.lock().map_err(|_| "LOCKDOWN_STATE lock".to_owned())?;
+        let map = self
+            .map
+            .lock()
+            .map_err(|_| "LOCKDOWN_STATE lock".to_owned())?;
         map.get(&0, 0).map_err(|error| error.to_string())
     }
 }
@@ -605,7 +687,10 @@ pub(crate) struct LiveLockdownCounters {
 impl LiveLockdownCounters {
     pub(crate) fn sum(counter: &PerCpuArray<MapData, u64>) -> Result<u64, String> {
         let values = counter.get(&0, 0).map_err(|error| error.to_string())?;
-        Ok(values.iter().copied().fold(0u64, |sum, value| sum.saturating_add(value)))
+        Ok(values
+            .iter()
+            .copied()
+            .fold(0u64, |sum, value| sum.saturating_add(value)))
     }
 }
 
@@ -615,10 +700,7 @@ impl lockdown::NetCounters for LiveLockdownCounters {
     }
 }
 
-pub(crate) fn dispatch(
-    core: &mut KernelCore,
-    parts: &[&str],
-) -> Result<Option<String>, BoxError> {
+pub(crate) fn dispatch(core: &mut KernelCore, parts: &[&str]) -> Result<Option<String>, BoxError> {
     let result = match parts {
         // Point 5 (§5): the lock-down command surface is dispatched by the
         // crate-root ABI layer; unknown LOCKDOWN_* names stay ERR.

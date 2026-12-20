@@ -42,7 +42,11 @@ impl ExportTarget {
     /// `None` is only used by non-root tests.  The FD is deliberately created
     /// without `CLOEXEC` so the sandbox child inherits it as its only write
     /// channel; the parent keeps it open for size policing.
-    pub fn open(staging_exports: &Path, uuid: &str, owner: Option<(u32, u32)>) -> Result<ExportTarget, ErrorCode> {
+    pub fn open(
+        staging_exports: &Path,
+        uuid: &str,
+        owner: Option<(u32, u32)>,
+    ) -> Result<ExportTarget, ErrorCode> {
         if !is_hex(uuid, 32) {
             return Err(ErrorCode::ExportMissing);
         }
@@ -88,7 +92,12 @@ impl ExportTarget {
         if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFD, 0) } != 0 {
             return Err(ErrorCode::Internal);
         }
-        Ok(ExportTarget { file, path, ino: md.ino(), dev: md.dev() })
+        Ok(ExportTarget {
+            file,
+            path,
+            ino: md.ino(),
+            dev: md.dev(),
+        })
     }
 
     pub fn fd(&self) -> RawFd {
@@ -158,7 +167,12 @@ impl SealedExport {
         let mut buf = vec![0u8; len];
         // SAFETY: buf is valid for len bytes, offset fits the sealed file size.
         let n = unsafe {
-            libc::pread(self.fd.as_raw_fd(), buf.as_mut_ptr() as *mut libc::c_void, len, offset as libc::off_t)
+            libc::pread(
+                self.fd.as_raw_fd(),
+                buf.as_mut_ptr() as *mut libc::c_void,
+                len,
+                offset as libc::off_t,
+            )
         };
         if n < 0 || n as usize != len {
             return Err(ErrorCode::ExportMissing);
@@ -183,7 +197,11 @@ pub fn seal_export_file(
         .map_err(|_| ErrorCode::ExportMissing)?;
     let md = file.metadata().map_err(|_| ErrorCode::ExportMissing)?;
     if !md.is_file() || md.len() > max_export_bytes {
-        return Err(if md.is_file() { ErrorCode::ExportOverflow } else { ErrorCode::ExportMissing });
+        return Err(if md.is_file() {
+            ErrorCode::ExportOverflow
+        } else {
+            ErrorCode::ExportMissing
+        });
     }
     if let Some(uid) = expected_owner_uid {
         if md.uid() != uid {
@@ -199,7 +217,11 @@ pub fn seal_export_file(
     // of any future exec (SCM_RIGHTS transfer ignores CLOEXEC on the wire).
     // SAFETY: memfd_create(2) with a static, NUL-terminated name and plain flags.
     let raw = unsafe {
-        libc::syscall(libc::SYS_memfd_create, MEMFD_NAME.as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING)
+        libc::syscall(
+            libc::SYS_memfd_create,
+            MEMFD_NAME.as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+        )
     } as RawFd;
     if raw < 0 {
         return Err(ErrorCode::Internal);
@@ -208,12 +230,17 @@ pub fn seal_export_file(
     let memfd = unsafe { OwnedFd::from_raw_fd(raw) };
     copy_bounded(&mut file, &memfd, size)?;
     apply_seals(&memfd, size)?;
-    Ok(SealedExport { fd: memfd, size, sha256 })
+    Ok(SealedExport {
+        fd: memfd,
+        size,
+        sha256,
+    })
 }
 
 fn copy_bounded(file: &mut File, memfd: &OwnedFd, size: u64) -> Result<(), ErrorCode> {
     use std::io::{Read, Seek, SeekFrom};
-    file.seek(SeekFrom::Start(0)).map_err(|_| ErrorCode::Internal)?;
+    file.seek(SeekFrom::Start(0))
+        .map_err(|_| ErrorCode::Internal)?;
     let mut out = std::fs::File::from(memfd.try_clone().map_err(|_| ErrorCode::Internal)?);
     let mut total: u64 = 0;
     let mut buf = [0u8; 64 * 1024];
@@ -290,10 +317,19 @@ mod tests {
         let flags = unsafe { libc::fcntl(t.fd(), libc::F_GETFD) };
         assert!(flags >= 0 && flags & libc::FD_CLOEXEC == 0);
         // exact duplicate creation is rejected (O_EXCL)
-        assert_eq!(ExportTarget::open(&td.path, &uuid(), None).err(), Some(ErrorCode::ExportMissing));
+        assert_eq!(
+            ExportTarget::open(&td.path, &uuid(), None).err(),
+            Some(ErrorCode::ExportMissing)
+        );
         // traversal/hex validation
-        assert_eq!(ExportTarget::open(&td.path, "../escape", None).err(), Some(ErrorCode::ExportMissing));
-        assert_eq!(ExportTarget::open(Path::new("rel"), &uuid(), None).err(), Some(ErrorCode::ExportMissing));
+        assert_eq!(
+            ExportTarget::open(&td.path, "../escape", None).err(),
+            Some(ErrorCode::ExportMissing)
+        );
+        assert_eq!(
+            ExportTarget::open(Path::new("rel"), &uuid(), None).err(),
+            Some(ErrorCode::ExportMissing)
+        );
     }
 
     #[test]
@@ -320,20 +356,33 @@ mod tests {
         f.write_all(&data).unwrap();
         drop(t);
         let path = td.path.join(uuid()).join("export.bin");
-        let sealed = seal_export_file(&path, 2 * 1024 * 1024, Some(unsafe { libc::geteuid() })).unwrap();
+        let sealed =
+            seal_export_file(&path, 2 * 1024 * 1024, Some(unsafe { libc::geteuid() })).unwrap();
         assert_eq!(sealed.size, data.len() as u64);
         assert_eq!(sealed.sha256, sha256_of(&data));
         let got = sealed.read_bounded(0, 10).unwrap();
         assert_eq!(got, data[..10]);
-        assert_eq!(sealed.read_bounded(99_990, 10).unwrap(), data[99_990..100_000]);
+        assert_eq!(
+            sealed.read_bounded(99_990, 10).unwrap(),
+            data[99_990..100_000]
+        );
         assert_eq!(sealed.read_bounded(0, 1).unwrap(), vec![0x5a]);
-        assert_eq!(sealed.read_bounded(100_000, 1), Err(ErrorCode::ExportMissing));
-        assert_eq!(sealed.read_bounded(0, MAX_READ_CHUNK + 1), Err(ErrorCode::BadRequest));
+        assert_eq!(
+            sealed.read_bounded(100_000, 1),
+            Err(ErrorCode::ExportMissing)
+        );
+        assert_eq!(
+            sealed.read_bounded(0, MAX_READ_CHUNK + 1),
+            Err(ErrorCode::BadRequest)
+        );
         // seals are active: write/grow/shrink must fail with EPERM
         let rc = unsafe { libc::write(sealed.fd(), b"x".as_ptr() as *const libc::c_void, 1) };
         assert!(rc < 0);
         let seals = unsafe { libc::fcntl(sealed.fd(), libc::F_GET_SEALS) };
-        assert_eq!(seals as i32 & (libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK), libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK);
+        assert_eq!(
+            seals as i32 & (libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK),
+            libc::F_SEAL_WRITE | libc::F_SEAL_GROW | libc::F_SEAL_SHRINK
+        );
     }
 
     #[test]
@@ -343,13 +392,29 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let path = dir.join("export.bin");
         std::fs::write(&path, vec![0u8; 64]).unwrap();
-        assert_eq!(seal_export_file(&path, 32, None).err(), Some(ErrorCode::ExportOverflow));
+        assert_eq!(
+            seal_export_file(&path, 32, None).err(),
+            Some(ErrorCode::ExportOverflow)
+        );
         let link = dir.join("link.bin");
         std::os::unix::fs::symlink(&path, &link).unwrap();
-        assert_eq!(seal_export_file(&link, 1024, None).err(), Some(ErrorCode::ExportMissing));
-        assert_eq!(seal_export_file(&dir.join("nope.bin"), 1024, None).err(), Some(ErrorCode::ExportMissing));
+        assert_eq!(
+            seal_export_file(&link, 1024, None).err(),
+            Some(ErrorCode::ExportMissing)
+        );
+        assert_eq!(
+            seal_export_file(&dir.join("nope.bin"), 1024, None).err(),
+            Some(ErrorCode::ExportMissing)
+        );
         // wrong expected owner is rejected
-        assert_eq!(seal_export_file(&path, 1024, Some(0)).err(), if unsafe { libc::geteuid() } == 0 { None } else { Some(ErrorCode::ExportMissing) });
+        assert_eq!(
+            seal_export_file(&path, 1024, Some(0)).err(),
+            if unsafe { libc::geteuid() } == 0 {
+                None
+            } else {
+                Some(ErrorCode::ExportMissing)
+            }
+        );
     }
 
     #[test]

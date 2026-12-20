@@ -248,9 +248,8 @@ impl ChameleonProfile {
         // audit document that claims a live mapping.
         // SAFETY: `words` is still live and the slice is exactly the patched
         // bytes with 8-byte alignment.
-        let aligned: &[u8] = unsafe {
-            std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), patched.bytes.len())
-        };
+        let aligned: &[u8] =
+            unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), patched.bytes.len()) };
         let ebpf = aya::Ebpf::load(aligned)
             .map_err(|error| format!("chameleon eBPF object load failed: {error}"))?;
         write_audit_mapping(manifest, &patched)?;

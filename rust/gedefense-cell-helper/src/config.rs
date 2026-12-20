@@ -6,14 +6,14 @@
 //! avoid symlink/TOCTOU races. Profile file: `root:root 0640`, ≤256 KiB, ≤64
 //! profiles; parser binaries absolute, root-owned, non-symlink, hash-pinned.
 //!
+use crate::types::{
+    is_hex, ErrorCode, InputMeta, Profile, HARD_MAX_INPUT_BYTES, MAX_ACTIVE_CELLS, MAX_ARGV,
+};
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
-use crate::types::{
-    is_hex, ErrorCode, InputMeta, Profile, MAX_ACTIVE_CELLS, MAX_ARGV, HARD_MAX_INPUT_BYTES,
-};
 pub const MAX_PROFILE_FILE_BYTES: u64 = 256 * 1024;
 pub const HASH_CHUNK: usize = 64 * 1024;
 /// Key file requirement (spec §3): 32 bytes, `root:gedefense 0640`.
@@ -35,7 +35,11 @@ pub fn load_key(path: &Path) -> Result<[u8; 32], ErrorCode> {
 pub fn load_key_owned(path: &Path, expected_uid: u32) -> Result<[u8; 32], ErrorCode> {
     let mut f = open_readonly_nofollow(path).map_err(|_| ErrorCode::Internal)?;
     let md = f.metadata().map_err(|_| ErrorCode::Internal)?;
-    if !md.is_file() || md.len() != KEY_FILE_LEN || md.uid() != expected_uid || md.mode() & 0o777 != 0o640 {
+    if !md.is_file()
+        || md.len() != KEY_FILE_LEN
+        || md.uid() != expected_uid
+        || md.mode() & 0o777 != 0o640
+    {
         return Err(ErrorCode::Internal);
     }
     let mut key = [0u8; 32];
@@ -92,13 +96,21 @@ pub fn parse_profiles_text(text: &str) -> Result<Vec<Profile>, ErrorCode> {
         }
         let (key, value) = trimmed.split_once('=').ok_or(ErrorCode::ProfileInvalid)?;
         let p = block.as_mut().ok_or(ErrorCode::ProfileInvalid)?;
-        if value.bytes().any(|b| b == b' ' || b == b'\t' || b == 0x1f || b == 0) || value.is_empty() {
+        if value
+            .bytes()
+            .any(|b| b == b' ' || b == b'\t' || b == 0x1f || b == 0)
+            || value.is_empty()
+        {
             return Err(ErrorCode::ProfileInvalid);
         }
         if !seen_keys.insert(key.to_string()) {
             return Err(ErrorCode::ProfileInvalid);
         }
-        if let Some(idx) = key.strip_prefix("argv").and_then(|n| n.parse::<usize>().ok()).filter(|_| key.starts_with("argv")) {
+        if let Some(idx) = key
+            .strip_prefix("argv")
+            .and_then(|n| n.parse::<usize>().ok())
+            .filter(|_| key.starts_with("argv"))
+        {
             if idx >= MAX_ARGV || argv.len() >= MAX_ARGV {
                 return Err(ErrorCode::ProfileInvalid);
             }
@@ -109,7 +121,11 @@ pub fn parse_profiles_text(text: &str) -> Result<Vec<Profile>, ErrorCode> {
             "binary" => p.binary = PathBuf::from(value),
             "sha256" => p.sha256 = value.to_string(),
             "env_allow" => {
-                p.env_allow = value.split(',').map(|s| s.to_string()).filter(|s| !s.is_empty()).collect();
+                p.env_allow = value
+                    .split(',')
+                    .map(|s| s.to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
             }
             "wayland" => p.wayland = parse_bool(value)?,
             "pipewire" => p.pipewire = parse_bool(value)?,
@@ -164,11 +180,18 @@ pub fn load_profiles(path: &Path) -> Result<Vec<Profile>, ErrorCode> {
         .open(path)
         .map_err(|_| ErrorCode::ProfileInvalid)?;
     let md = f.metadata().map_err(|_| ErrorCode::ProfileInvalid)?;
-    if !md.is_file() || md.len() > MAX_PROFILE_FILE_BYTES || md.uid() != 0 || md.mode() & 0o777 != 0o640 {
+    if !md.is_file()
+        || md.len() > MAX_PROFILE_FILE_BYTES
+        || md.uid() != 0
+        || md.mode() & 0o777 != 0o640
+    {
         return Err(ErrorCode::ProfileInvalid);
     }
     let mut buf = Vec::with_capacity(md.len() as usize);
-    (&mut f).take(MAX_PROFILE_FILE_BYTES + 1).read_to_end(&mut buf).map_err(|_| ErrorCode::ProfileInvalid)?;
+    (&mut f)
+        .take(MAX_PROFILE_FILE_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|_| ErrorCode::ProfileInvalid)?;
     if buf.len() as u64 > MAX_PROFILE_FILE_BYTES {
         return Err(ErrorCode::ProfileInvalid);
     }
@@ -186,7 +209,11 @@ pub fn validate_binary(profile: &Profile) -> Result<(), ErrorCode> {
 }
 /// Same as [`validate_binary`] with explicit expected owner (unit tests only).
 pub fn validate_binary_owned(profile: &Profile, expected_uid: u32) -> Result<(), ErrorCode> {
-    if profile.binary.components().any(|c| !matches!(c, Component::RootDir | Component::Normal(_))) {
+    if profile
+        .binary
+        .components()
+        .any(|c| !matches!(c, Component::RootDir | Component::Normal(_)))
+    {
         return Err(ErrorCode::ProfileInvalid);
     }
     let mut f = std::fs::OpenOptions::new()
@@ -198,7 +225,8 @@ pub fn validate_binary_owned(profile: &Profile, expected_uid: u32) -> Result<(),
     if !md.is_file() || md.uid() != expected_uid || md.mode() & 0o022 != 0 {
         return Err(ErrorCode::ProfileInvalid);
     }
-    f.seek(SeekFrom::Start(0)).map_err(|_| ErrorCode::ProfileInvalid)?;
+    f.seek(SeekFrom::Start(0))
+        .map_err(|_| ErrorCode::ProfileInvalid)?;
     let (_, sha) = sha256_reader(&mut f, None)?;
     if sha != profile.sha256 {
         return Err(ErrorCode::ProfileInvalid);
@@ -206,7 +234,10 @@ pub fn validate_binary_owned(profile: &Profile, expected_uid: u32) -> Result<(),
     Ok(())
 }
 /// Streaming SHA-256 over a reader; optional hard byte cap (→ `InputInvalid`).
-pub fn sha256_reader<R: Read>(reader: &mut R, max_bytes: Option<u64>) -> Result<(u64, String), ErrorCode> {
+pub fn sha256_reader<R: Read>(
+    reader: &mut R,
+    max_bytes: Option<u64>,
+) -> Result<(u64, String), ErrorCode> {
     let mut hasher = Sha256::new();
     let mut total: u64 = 0;
     let mut buf = vec![0u8; HASH_CHUNK];
@@ -262,7 +293,8 @@ pub fn validate_input_fd(
     if size != meta.size || sha != meta.sha256 {
         return Err(ErrorCode::InputInvalid);
     }
-    f.seek(SeekFrom::Start(0)).map_err(|_| ErrorCode::InputInvalid)?;
+    f.seek(SeekFrom::Start(0))
+        .map_err(|_| ErrorCode::InputInvalid)?;
     Ok((path, f))
 }
 
@@ -288,7 +320,11 @@ pub fn validate_export_dir(staging_exports: &Path, uuid: &str) -> Result<PathBuf
     }
     match std::fs::symlink_metadata(&dir) {
         Ok(md) => {
-            if !md.is_dir() || md.file_type().is_symlink() || md.uid() != 0 || md.mode() & 0o022 != 0 {
+            if !md.is_dir()
+                || md.file_type().is_symlink()
+                || md.uid() != 0
+                || md.mode() & 0o022 != 0
+            {
                 return Err(ErrorCode::ExportMissing);
             }
         }
@@ -301,11 +337,21 @@ pub fn validate_export_dir(staging_exports: &Path, uuid: &str) -> Result<PathBuf
 /// Startup/`--check` validation of the staging directories (no writes).
 /// `parser-inputs` is `0730 gedefense:gedefense`, `parser-exports` `0750
 /// root:gedefense` (spec §7); both absolute, real dirs, never world-accessible.
-pub fn validate_staging_dirs(staging_inputs: &Path, staging_exports: &Path, gedefense_uid: u32) -> Result<(), ErrorCode> {
+pub fn validate_staging_dirs(
+    staging_inputs: &Path,
+    staging_exports: &Path,
+    gedefense_uid: u32,
+) -> Result<(), ErrorCode> {
     for (dir, owner) in [(staging_inputs, gedefense_uid), (staging_exports, 0)] {
-        if !dir.is_absolute() { return Err(ErrorCode::Internal); }
+        if !dir.is_absolute() {
+            return Err(ErrorCode::Internal);
+        }
         let md = std::fs::symlink_metadata(dir).map_err(|_| ErrorCode::Internal)?;
-        if !md.is_dir() || md.file_type().is_symlink() || md.uid() != owner || md.mode() & 0o007 != 0 {
+        if !md.is_dir()
+            || md.file_type().is_symlink()
+            || md.uid() != owner
+            || md.mode() & 0o007 != 0
+        {
             return Err(ErrorCode::Internal);
         }
     }
@@ -313,7 +359,10 @@ pub fn validate_staging_dirs(staging_inputs: &Path, staging_exports: &Path, gede
 }
 /// Look up a profile by ID (closed set from the profile file).
 pub fn find_profile<'a>(profiles: &'a [Profile], id: &str) -> Result<&'a Profile, ErrorCode> {
-    profiles.iter().find(|p| p.id == id).ok_or(ErrorCode::ProfileUnknown)
+    profiles
+        .iter()
+        .find(|p| p.id == id)
+        .ok_or(ErrorCode::ProfileUnknown)
 }
 /// True when the effective UID is root (privileged helper preconditions).
 pub fn is_root() -> bool {
@@ -340,19 +389,37 @@ max_export_bytes=2097152
 ttl_max_seconds=300
 ";
     const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    fn valid_text() -> String { VALID.replace("<SHA>", SHA_A) }
+    fn valid_text() -> String {
+        VALID.replace("<SHA>", SHA_A)
+    }
     #[test]
     fn parses_spec_example_and_empty_default() {
         let profiles = parse_profiles_text(&valid_text()).unwrap();
         assert_eq!(profiles.len(), 1);
         let p = &profiles[0];
-        assert_eq!((p.id.as_str(), p.binary.as_path()), ("pdf-viewer", Path::new("/usr/bin/pdftoppm")));
-        assert_eq!(p.argv, vec!["/usr/bin/pdftoppm", "{input}", "/tmp/cell/out/"]);
+        assert_eq!(
+            (p.id.as_str(), p.binary.as_path()),
+            ("pdf-viewer", Path::new("/usr/bin/pdftoppm"))
+        );
+        assert_eq!(
+            p.argv,
+            vec!["/usr/bin/pdftoppm", "{input}", "/tmp/cell/out/"]
+        );
         assert_eq!(p.env_allow, vec!["LANG", "LC_ALL", "TZ"]);
-        assert!(!p.wayland && !p.pipewire && p.max_input_bytes == 8_388_608 && p.ttl_max_seconds == 300);
-        assert_eq!((find_profile(&profiles, "pdf-viewer").unwrap().id.as_str(), find_profile(&profiles, "nope").err()), ("pdf-viewer", Some(ErrorCode::ProfileUnknown)));
+        assert!(
+            !p.wayland && !p.pipewire && p.max_input_bytes == 8_388_608 && p.ttl_max_seconds == 300
+        );
+        assert_eq!(
+            (
+                find_profile(&profiles, "pdf-viewer").unwrap().id.as_str(),
+                find_profile(&profiles, "nope").err()
+            ),
+            ("pdf-viewer", Some(ErrorCode::ProfileUnknown))
+        );
         assert!(parse_profiles_text("").unwrap().is_empty());
-        assert!(parse_profiles_text("# only comments\n\n").unwrap().is_empty());
+        assert!(parse_profiles_text("# only comments\n\n")
+            .unwrap()
+            .is_empty());
     }
     #[test]
     fn rejects_unknown_keys_duplicates_bad_values_and_caps() {
@@ -366,20 +433,48 @@ ttl_max_seconds=300
             valid_text().replace("sha256=", "sha256=0"),
             valid_text().replace("binary=/usr/bin/pdftoppm", "binary=relative/pdftoppm"),
             format!("{}\n[profile pdf-viewer]\n", valid_text()),
-            valid_text().replace("max_export_bytes=2097152", "max_export_bytes=2097152\nenv_allow=A"),
+            valid_text().replace(
+                "max_export_bytes=2097152",
+                "max_export_bytes=2097152\nenv_allow=A",
+            ),
             valid_text().replace("env_allow=LANG,LC_ALL,TZ", "env_allow=LD_PRELOAD"),
             valid_text().replace("binary=/usr/bin/pdftoppm\n", ""),
             valid_text().replace(&format!("sha256={}\n", SHA_A), ""),
             valid_text().replace("argv2=/tmp/cell/out/", "argv2=/tmp/cell/out/\nargv4=x"),
-            valid_text().replace("argv2=/tmp/cell/out/", &format!("argv2=x\n{}", (3..=MAX_ARGV + 1)
-                .map(|i| format!("argv{}={}", i, "x")).collect::<Vec<_>>().join("\n"))),
+            valid_text().replace(
+                "argv2=/tmp/cell/out/",
+                &format!(
+                    "argv2=x\n{}",
+                    (3..=MAX_ARGV + 1)
+                        .map(|i| format!("argv{}={}", i, "x"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                ),
+            ),
             "#".repeat(MAX_PROFILE_FILE_BYTES as usize + 1),
         ];
         for (i, text) in cases.iter().enumerate() {
-            assert_eq!(parse_profiles_text(text), Err(ErrorCode::ProfileInvalid), "case {}", i);
+            assert_eq!(
+                parse_profiles_text(text),
+                Err(ErrorCode::ProfileInvalid),
+                "case {}",
+                i
+            );
         }
-        assert_eq!((parse_bool("TRUE"), parse_dec("-1"), parse_dec("1x"), parse_dec("42").unwrap()),
-            (Err(ErrorCode::ProfileInvalid), Err(ErrorCode::ProfileInvalid), Err(ErrorCode::ProfileInvalid), 42));
+        assert_eq!(
+            (
+                parse_bool("TRUE"),
+                parse_dec("-1"),
+                parse_dec("1x"),
+                parse_dec("42").unwrap()
+            ),
+            (
+                Err(ErrorCode::ProfileInvalid),
+                Err(ErrorCode::ProfileInvalid),
+                Err(ErrorCode::ProfileInvalid),
+                42
+            )
+        );
     }
     #[test]
     fn secure_profile_file_and_key_rules() {
@@ -395,7 +490,9 @@ ttl_max_seconds=300
         assert_eq!(load_key_owned(&good, euid), Err(ErrorCode::Internal)); // 0644 rejected
         std::fs::set_permissions(&good, std::fs::Permissions::from_mode(0o640)).unwrap();
         assert_eq!(load_key_owned(&good, euid).unwrap(), [7u8; 32]);
-        if euid != 0 { assert_eq!(load_key(&good), Err(ErrorCode::Internal)); }
+        if euid != 0 {
+            assert_eq!(load_key(&good), Err(ErrorCode::Internal));
+        }
         let short = td.write("short.key", &[7u8; 31]).unwrap();
         std::fs::set_permissions(&short, std::fs::Permissions::from_mode(0o640)).unwrap();
         assert_eq!(load_key_owned(&short, euid), Err(ErrorCode::Internal));
@@ -411,26 +508,49 @@ ttl_max_seconds=300
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let euid = unsafe { libc::geteuid() };
-        let mut p = crate::types::Profile { id: "fake".into(), binary: bin.clone(),
-            sha256: hex::encode(Sha256::digest(bytes)), argv: vec!["/fake-parser".into()],
-            env_allow: vec![], wayland: false, pipewire: false,
-            max_input_bytes: 1024, max_export_bytes: 1024, ttl_max_seconds: 30 };
+        let mut p = crate::types::Profile {
+            id: "fake".into(),
+            binary: bin.clone(),
+            sha256: hex::encode(Sha256::digest(bytes)),
+            argv: vec!["/fake-parser".into()],
+            env_allow: vec![],
+            wayland: false,
+            pipewire: false,
+            max_input_bytes: 1024,
+            max_export_bytes: 1024,
+            ttl_max_seconds: 30,
+        };
         assert_eq!(validate_binary_owned(&p, euid), Ok(()));
         p.sha256 = "00".repeat(32);
-        assert_eq!(validate_binary_owned(&p, euid), Err(ErrorCode::ProfileInvalid));
+        assert_eq!(
+            validate_binary_owned(&p, euid),
+            Err(ErrorCode::ProfileInvalid)
+        );
         p.sha256 = hex::encode(Sha256::digest(bytes));
-        assert_eq!(validate_binary_owned(&p, euid ^ 1), Err(ErrorCode::ProfileInvalid));
+        assert_eq!(
+            validate_binary_owned(&p, euid ^ 1),
+            Err(ErrorCode::ProfileInvalid)
+        );
         let link = td.child("fake-link");
         std::os::unix::fs::symlink(&bin, &link).unwrap();
         p.binary = link;
-        assert_eq!(validate_binary_owned(&p, euid), Err(ErrorCode::ProfileInvalid));
+        assert_eq!(
+            validate_binary_owned(&p, euid),
+            Err(ErrorCode::ProfileInvalid)
+        );
         let ww = td.write("ww-parser", bytes).unwrap();
         std::fs::set_permissions(&ww, std::fs::Permissions::from_mode(0o666)).unwrap();
         p.binary = ww;
-        assert_eq!(validate_binary_owned(&p, euid), Err(ErrorCode::ProfileInvalid));
+        assert_eq!(
+            validate_binary_owned(&p, euid),
+            Err(ErrorCode::ProfileInvalid)
+        );
         for bad in ["relative/parser", "/tmp/../etc/passwd"] {
             p.binary = PathBuf::from(bad);
-            assert_eq!(validate_binary_owned(&p, euid), Err(ErrorCode::ProfileInvalid));
+            assert_eq!(
+                validate_binary_owned(&p, euid),
+                Err(ErrorCode::ProfileInvalid)
+            );
         }
     }
     #[test]
@@ -443,42 +563,107 @@ ttl_max_seconds=300
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
         let uid = unsafe { libc::geteuid() };
-        let meta = InputMeta { token: token.clone(), sha256: hex::encode(Sha256::digest(data)), size: data.len() as u64 };
-        assert_eq!(validate_input(&td.path, &meta, uid, HARD_MAX_INPUT_BYTES).unwrap(), path);
+        let meta = InputMeta {
+            token: token.clone(),
+            sha256: hex::encode(Sha256::digest(data)),
+            size: data.len() as u64,
+        };
+        assert_eq!(
+            validate_input(&td.path, &meta, uid, HARD_MAX_INPUT_BYTES).unwrap(),
+            path
+        );
         let bad_meta = [
-            InputMeta { sha256: "00".repeat(32), ..meta.clone() },
-            InputMeta { size: 1, ..meta.clone() },
-            InputMeta { token: "../".to_string() + &"ab".repeat(14), ..meta.clone() },
-            InputMeta { token: "zz".repeat(16), ..meta.clone() },
+            InputMeta {
+                sha256: "00".repeat(32),
+                ..meta.clone()
+            },
+            InputMeta {
+                size: 1,
+                ..meta.clone()
+            },
+            InputMeta {
+                token: "../".to_string() + &"ab".repeat(14),
+                ..meta.clone()
+            },
+            InputMeta {
+                token: "zz".repeat(16),
+                ..meta.clone()
+            },
         ];
-        for bad in bad_meta { assert!(validate_input(&td.path, &bad, uid, HARD_MAX_INPUT_BYTES).is_err()); }
-        assert_eq!(validate_input(&td.path, &meta, uid ^ 1, HARD_MAX_INPUT_BYTES), Err(ErrorCode::InputInvalid));
-        assert_eq!(validate_input(&td.path, &meta, uid, 8), Err(ErrorCode::InputInvalid));
-        assert_eq!(validate_input(&TempDir::new("cfg-in-missing").unwrap().path, &meta, uid, HARD_MAX_INPUT_BYTES), Err(ErrorCode::InputMissing));
+        for bad in bad_meta {
+            assert!(validate_input(&td.path, &bad, uid, HARD_MAX_INPUT_BYTES).is_err());
+        }
+        assert_eq!(
+            validate_input(&td.path, &meta, uid ^ 1, HARD_MAX_INPUT_BYTES),
+            Err(ErrorCode::InputInvalid)
+        );
+        assert_eq!(
+            validate_input(&td.path, &meta, uid, 8),
+            Err(ErrorCode::InputInvalid)
+        );
+        assert_eq!(
+            validate_input(
+                &TempDir::new("cfg-in-missing").unwrap().path,
+                &meta,
+                uid,
+                HARD_MAX_INPUT_BYTES
+            ),
+            Err(ErrorCode::InputMissing)
+        );
         let link = td.child(&format!("{}.bin", "cd".repeat(16)));
         std::os::unix::fs::symlink(&path, &link).unwrap();
-        let linked = InputMeta { token: "cd".repeat(16), ..meta };
-        assert_eq!(validate_input(&td.path, &linked, uid, HARD_MAX_INPUT_BYTES), Err(ErrorCode::InputMissing));
+        let linked = InputMeta {
+            token: "cd".repeat(16),
+            ..meta
+        };
+        assert_eq!(
+            validate_input(&td.path, &linked, uid, HARD_MAX_INPUT_BYTES),
+            Err(ErrorCode::InputMissing)
+        );
     }
     #[test]
     fn export_dir_and_streaming_sha256() {
         let td = TempDir::new("cfg-export").unwrap();
         let uuid = "ab".repeat(16);
-        assert_eq!(validate_export_dir(&td.path, &uuid).unwrap(), td.path.join(&uuid).join("export.bin"));
-        assert_eq!(validate_export_dir(Path::new("rel/exports"), &uuid), Err(ErrorCode::ExportMissing));
-        assert_eq!(validate_export_dir(&td.path, "../escape"), Err(ErrorCode::ExportMissing));
+        assert_eq!(
+            validate_export_dir(&td.path, &uuid).unwrap(),
+            td.path.join(&uuid).join("export.bin")
+        );
+        assert_eq!(
+            validate_export_dir(Path::new("rel/exports"), &uuid),
+            Err(ErrorCode::ExportMissing)
+        );
+        assert_eq!(
+            validate_export_dir(&td.path, "../escape"),
+            Err(ErrorCode::ExportMissing)
+        );
         std::fs::create_dir(td.child(&uuid)).unwrap();
-        if is_root() { assert!(validate_export_dir(&td.path, &uuid).is_ok()); }
-        else { assert_eq!(validate_export_dir(&td.path, &uuid), Err(ErrorCode::ExportMissing)); }
+        if is_root() {
+            assert!(validate_export_dir(&td.path, &uuid).is_ok());
+        } else {
+            assert_eq!(
+                validate_export_dir(&td.path, &uuid),
+                Err(ErrorCode::ExportMissing)
+            );
+        }
         std::fs::remove_dir(td.child(&uuid)).unwrap();
         std::os::unix::fs::symlink(td.child("other"), td.child(&uuid)).unwrap();
-        assert_eq!(validate_export_dir(&td.path, &uuid), Err(ErrorCode::ExportMissing));
+        assert_eq!(
+            validate_export_dir(&td.path, &uuid),
+            Err(ErrorCode::ExportMissing)
+        );
         let data = vec![0x42u8; HASH_CHUNK * 2 + 7];
         let mut cur = std::io::Cursor::new(&data);
         let (n, sha) = sha256_reader(&mut cur, None).unwrap();
-        assert_eq!((n, sha), (data.len() as u64, hex::encode(Sha256::digest(&data))));
+        assert_eq!(
+            (n, sha),
+            (data.len() as u64, hex::encode(Sha256::digest(&data)))
+        );
         let mut cur = std::io::Cursor::new(&data);
-        assert_eq!(sha256_reader(&mut cur, Some(10)), Err(ErrorCode::InputInvalid));
+        assert_eq!(
+            sha256_reader(&mut cur, Some(10)),
+            Err(ErrorCode::InputInvalid)
+        );
     }
     #[test]
     fn root_gated_profile_file_and_binary_validation() {
@@ -493,14 +678,23 @@ ttl_max_seconds=300
         }
         let mut bf = File::open(&binary).unwrap();
         let (_, sha) = sha256_reader(&mut bf, None).unwrap();
-        let text = valid_text().replace("binary=/usr/bin/pdftoppm", "binary=/usr/bin/true")
-            .replace(SHA_A, &sha).replace("argv0=/usr/bin/pdftoppm", "argv0=/usr/bin/true");
+        let text = valid_text()
+            .replace("binary=/usr/bin/pdftoppm", "binary=/usr/bin/true")
+            .replace(SHA_A, &sha)
+            .replace("argv0=/usr/bin/pdftoppm", "argv0=/usr/bin/true");
         let td = TempDir::new("cfg-root").unwrap();
         use std::os::unix::fs::PermissionsExt;
         let path = td.write("profiles.conf", text.as_bytes()).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap();
         assert_eq!(load_profiles(&path).unwrap().len(), 1);
-        let bad = td.write("bad.conf", valid_text().replace("binary=/usr/bin/pdftoppm", "binary=/usr/bin/true").as_bytes()).unwrap();
+        let bad = td
+            .write(
+                "bad.conf",
+                valid_text()
+                    .replace("binary=/usr/bin/pdftoppm", "binary=/usr/bin/true")
+                    .as_bytes(),
+            )
+            .unwrap();
         std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o640)).unwrap();
         assert_eq!(load_profiles(&bad), Err(ErrorCode::ProfileInvalid));
     }

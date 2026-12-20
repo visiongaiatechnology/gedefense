@@ -30,7 +30,11 @@ const TRACEPOINTS: &[(&str, &str, &str)] = &[
         "sys_enter_execveat",
     ),
     ("gedefense_sys_enter_ptrace", "syscalls", "sys_enter_ptrace"),
-    ("gedefense_openat_cred_probe", "syscalls", "sys_enter_openat"),
+    (
+        "gedefense_openat_cred_probe",
+        "syscalls",
+        "sys_enter_openat",
+    ),
     (
         "gedefense_openat2_cred_probe",
         "syscalls",
@@ -186,7 +190,9 @@ impl XdrKernelCore {
         while records.len() < MAX_EXEC_ARGV_EVENTS_PER_RESPONSE {
             if let Some(stashed) = self.pending_exec_argv.front() {
                 let sep = usize::from(!records.is_empty());
-                if total_bytes.saturating_add(sep).saturating_add(stashed.len())
+                if total_bytes
+                    .saturating_add(sep)
+                    .saturating_add(stashed.len())
                     > MAX_EXEC_ARGV_PAYLOAD_BYTES
                 {
                     if !records.is_empty() {
@@ -197,7 +203,9 @@ impl XdrKernelCore {
                     continue;
                 }
                 let stashed = self.pending_exec_argv.pop_front().unwrap();
-                total_bytes = total_bytes.saturating_add(sep).saturating_add(stashed.len());
+                total_bytes = total_bytes
+                    .saturating_add(sep)
+                    .saturating_add(stashed.len());
                 records.push(stashed);
                 continue;
             }
@@ -258,7 +266,9 @@ impl XdrKernelCore {
         while records.len() < MAX_KERNEL_PROBE_EVENTS_PER_RESPONSE {
             if let Some(stashed) = self.pending_kernel_probes.front() {
                 let sep = usize::from(!records.is_empty());
-                if total_bytes.saturating_add(sep).saturating_add(stashed.len())
+                if total_bytes
+                    .saturating_add(sep)
+                    .saturating_add(stashed.len())
                     > MAX_KERNEL_PROBE_PAYLOAD_BYTES
                 {
                     if !records.is_empty() {
@@ -269,7 +279,9 @@ impl XdrKernelCore {
                     continue;
                 }
                 let stashed = self.pending_kernel_probes.pop_front().unwrap();
-                total_bytes = total_bytes.saturating_add(sep).saturating_add(stashed.len());
+                total_bytes = total_bytes
+                    .saturating_add(sep)
+                    .saturating_add(stashed.len());
                 records.push(stashed);
                 continue;
             }

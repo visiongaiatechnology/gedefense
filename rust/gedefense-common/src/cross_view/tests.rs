@@ -86,7 +86,10 @@ fn decoders_roundtrip_both_producer_shapes() {
 fn decoder_rejects_records_the_producers_cannot_have_emitted() {
     let tap = encode(&sample_tap());
     for length in [0usize, 1, 32, 52, 63] {
-        assert!(decode_cross_view_event(&tap[..length]).is_none(), "{length}");
+        assert!(
+            decode_cross_view_event(&tap[..length]).is_none(),
+            "{length}"
+        );
     }
     let mut extra = [0u8; CROSS_VIEW_EVENT_WIRE_BYTES + 1];
     extra[..CROSS_VIEW_EVENT_WIRE_BYTES].copy_from_slice(&tap);
@@ -175,8 +178,7 @@ fn domain_kind_product_is_closed_and_total() {
 
 #[test]
 fn state_word_is_armed_only_for_magic_abi_and_armed_bit() {
-    let flags = (1 << CROSS_VIEW_STATE_LSM_CREATE_BIT)
-        | (1 << CROSS_VIEW_STATE_LSM_SETSOCKOPT_BIT);
+    let flags = (1 << CROSS_VIEW_STATE_LSM_CREATE_BIT) | (1 << CROSS_VIEW_STATE_LSM_SETSOCKOPT_BIT);
     let word = cross_view_state_word(0xdead_beef, true, flags);
     assert!(cross_view_state_armed(word));
     assert_eq!((word & u64::from(u32::MAX)) as u32, 0xdead_beef);
@@ -186,7 +188,9 @@ fn state_word_is_armed_only_for_magic_abi_and_armed_bit() {
         CROSS_VIEW_STATE_LSM_SETSOCKOPT_BIT
     ));
     assert!(!cross_view_state_flag(word, CROSS_VIEW_STATE_KPROBE_BIT));
-    assert!(!cross_view_state_armed(cross_view_state_word(1, false, flags)));
+    assert!(!cross_view_state_armed(cross_view_state_word(
+        1, false, flags
+    )));
     assert!(!cross_view_state_armed(0));
     assert!(!cross_view_state_armed(u64::MAX));
     let mut foreign = word;
@@ -203,7 +207,10 @@ fn state_word_is_armed_only_for_magic_abi_and_armed_bit() {
 
 #[test]
 fn wire_bounds_match_the_documented_contract() {
-    assert_eq!(CROSS_VIEW_EVENT_RING_BYTES as usize / CROSS_VIEW_EVENT_WIRE_BYTES, 1024);
+    assert_eq!(
+        CROSS_VIEW_EVENT_RING_BYTES as usize / CROSS_VIEW_EVENT_WIRE_BYTES,
+        1024
+    );
     assert!(CROSS_VIEW_MAX_DRAIN_PAYLOAD_BYTES >= 4096 / 2);
     assert!(CROSS_VIEW_MAX_REPORT_BYTES <= 4096);
     assert!(CROSS_VIEW_MAX_STATUS_BYTES <= 1024);

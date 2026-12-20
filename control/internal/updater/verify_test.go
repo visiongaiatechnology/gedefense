@@ -144,6 +144,34 @@ func TestVerifyManifestPolicyRejections(t *testing.T) {
 			wantErr: ErrManifestToolchain,
 		},
 		{
+			name: "older go patch rejected",
+			mutate: func(envelope *releaseManifestEnvelope) {
+				envelope.Toolchains["go"] = "go1.27.4"
+			},
+			wantErr: ErrManifestToolchain,
+		},
+		{
+			name: "malformed go toolchain rejected",
+			mutate: func(envelope *releaseManifestEnvelope) {
+				envelope.Toolchains["go"] = "go1.27"
+			},
+			wantErr: ErrManifestToolchain,
+		},
+		{
+			name: "older rust nightly rejected",
+			mutate: func(envelope *releaseManifestEnvelope) {
+				envelope.Toolchains["rust-ebpf"] = "nightly-2026-07-01"
+			},
+			wantErr: ErrManifestToolchain,
+		},
+		{
+			name: "malformed rust nightly rejected",
+			mutate: func(envelope *releaseManifestEnvelope) {
+				envelope.Toolchains["rust-ebpf"] = "nightly-invalid"
+			},
+			wantErr: ErrManifestToolchain,
+		},
+		{
 			name: "unknown artifact path",
 			mutate: func(envelope *releaseManifestEnvelope) {
 				envelope.Artifacts["etc/passwd"] = releaseArtifact{SHA256: digits(64), Size: 1}
@@ -414,5 +442,27 @@ func TestVerifyStageThenTamper(t *testing.T) {
 	}
 	if _, verifyErr := updater.Verify(staged, VerifyOptions{}); !errors.Is(verifyErr, ErrArtifactHashMismatch) {
 		t.Fatalf("staged file tamper: got %v, want ErrArtifactHashMismatch", verifyErr)
+	}
+}
+
+// TestVerifyAllowsNewerToolchainMinimums ensures A/B bundles built with newer
+// patched toolchains remain accepted while respecting the security floor.
+func TestVerifyAllowsNewerToolchainMinimums(t *testing.T) {
+	t.Parallel()
+	updater, signer := newTestUpdater(t)
+	material := buildBundleMaterial(t, signer, "6.4.1")
+	resignMaterial(t, signer, material, func(envelope *releaseManifestEnvelope) {
+		envelope.Toolchains["go"] = "go1.27.9"
+		envelope.Toolchains["node"] = "v22.17.0"
+		envelope.Toolchains["rust"] = "1.98.0"
+		envelope.Toolchains["rust-ebpf"] = "nightly-2026-08-01"
+		envelope.Toolchains["bpf-linker"] = "0.10.4"
+	})
+	verified, err := stageAndVerify(t, updater, material, VerifyOptions{})
+	if err != nil {
+		t.Fatalf("newer patched toolchains rejected: %v", err)
+	}
+	if verified.VersionString != "6.4.1" {
+		t.Fatalf("got version %q, want 6.4.1", verified.VersionString)
 	}
 }

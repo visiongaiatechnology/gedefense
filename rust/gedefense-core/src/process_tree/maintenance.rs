@@ -423,11 +423,17 @@ pub(crate) fn system_slice_service_unit(path: &str) -> Option<&str> {
     let rest = (path.len() <= 1024 && !path.bytes().any(|b| b == 0 || b.is_ascii_control()))
         .then(|| path.strip_prefix("/system.slice/"))??;
     let valid = |s: &str| {
-        !s.is_empty() && s.len() <= 128 && !s.starts_with('.') && !s.contains("..")
-            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'@'))
+        !s.is_empty()
+            && s.len() <= 128
+            && !s.starts_with('.')
+            && !s.contains("..")
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'@'))
     };
     let mut segs = rest.split('/');
-    let unit = segs.next().filter(|u| valid(u) && u.ends_with(".service") && u.len() > 8)?;
+    let unit = segs
+        .next()
+        .filter(|u| valid(u) && u.ends_with(".service") && u.len() > 8)?;
     (!segs.any(|s| !valid(s) || !s.ends_with(".scope"))).then_some(unit)
 }
 

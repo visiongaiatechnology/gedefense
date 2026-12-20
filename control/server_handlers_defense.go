@@ -332,11 +332,17 @@ func (s *APIServer) deleteBlock(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "signed policy persistence failed", err)
 		return
 	}
+	if s.kinetic != nil {
+		s.kinetic.ResetTargetTracking(b.Target, time.Now().UTC())
+	}
+	if s.kineticResponse != nil {
+		s.kineticResponse.ClearTargetReputation(b.Target)
+	}
 	token, undoErr := s.newUndoToken(undoEntry{kind: "block", block: b})
 	if undoErr != nil {
 		log.Printf("block removal undo unavailable: %v", undoErr)
 	}
-	s.state.AddEvent(Event{Severity: "info", Kind: "block.removed", Source: "operator", Message: "Signed block rule removed; a short-lived server-side undo is available", Target: b.Target})
+	s.state.AddEvent(Event{Severity: "info", Kind: "block.removed", Source: "operator", Message: "Signed block rule removed; Kinetic tracking reset and short-lived server-side undo available", Target: b.Target})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"removed": b, "undo_token": token, "undo_expires_seconds": int(undoEntryTTL.Seconds()),
 	})

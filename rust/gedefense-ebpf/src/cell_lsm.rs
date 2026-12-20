@@ -1,3 +1,6 @@
+use crate::maps::{CELL_LSM_EVENTS, CELL_LSM_POLICIES};
+use crate::util::{EPERM, MAX_CGROUP_ANCESTOR_LEVELS};
+use crate::xdr_kernel;
 use aya_ebpf::{
     helpers::{
         bpf_get_current_ancestor_cgroup_id, bpf_get_current_pid_tgid, bpf_get_current_uid_gid,
@@ -6,12 +9,9 @@ use aya_ebpf::{
     programs::LsmContext,
 };
 use gedefense_common::{
-    cell_lsm_socket_create_denied, CellLsmDenyEvent, ACTION_DROP, AF_RDS, CELL_LSM_DENY_NON_UNIX_SOCKET,
-    KERNEL_PROBE_ACTION_DENY, KERNEL_PROBE_KIND_PROTOCOL,
+    cell_lsm_socket_create_denied, CellLsmDenyEvent, ACTION_DROP, AF_RDS,
+    CELL_LSM_DENY_NON_UNIX_SOCKET, KERNEL_PROBE_ACTION_DENY, KERNEL_PROBE_KIND_PROTOCOL,
 };
-use crate::maps::{CELL_LSM_EVENTS, CELL_LSM_POLICIES};
-use crate::util::{EPERM, MAX_CGROUP_ANCESTOR_LEVELS};
-use crate::xdr_kernel;
 
 const AF_UNIX: i32 = 1;
 const AF_INET: i32 = 2;
@@ -69,6 +69,13 @@ fn try_cell_socket_create(ctx: LsmContext) -> Result<i32, i32> {
     if family <= 0 || family > i32::from(u8::MAX) {
         return Ok(-EPERM);
     }
+    // S21: a task group tainted by repeated staged credential/honey reads cannot
+    // open new AF_INET/AF_INET6 sockets while the short taint window is live.
+    // Running in socket_create guarantees synchronous process-context TGID
+    // attribution and prevents TCP softirq retransmits from bypassing egress drop.
+    if (family == AF_INET || family == AF_INET6) && crate::low_slow::low_slow_tainted() {
+        return Ok(-EPERM);
+    }
     if (family == AF_INET || family == AF_INET6)
         && (protocol == IPPROTO_SCTP || protocol == IPPROTO_DCCP)
     {
@@ -77,7 +84,11 @@ fn try_cell_socket_create(ctx: LsmContext) -> Result<i32, i32> {
             KERNEL_PROBE_ACTION_DENY,
             0,
             protocol as u32,
-            if protocol == IPPROTO_SCTP { b"SCTP" } else { b"DCCP" },
+            if protocol == IPPROTO_SCTP {
+                b"SCTP"
+            } else {
+                b"DCCP"
+            },
         );
         return Ok(-EPERM);
     }

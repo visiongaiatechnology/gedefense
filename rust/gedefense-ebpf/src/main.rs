@@ -20,6 +20,9 @@ mod credential_guard;
 /// Kernel XDR behavioral tracepoints & probe emitters.
 mod xdr_kernel;
 
+/// S21 low-and-slow credential/honey-read taint and egress containment.
+mod low_slow;
+
 /// V6.3.0 AP-1: executable-inode identity resolution for the credential and
 /// ransomware guards (replaces the spoofable `comm` allowlists).
 mod exec_inode;
@@ -48,12 +51,12 @@ mod dns_capture;
 /// token buckets used by the bulk emitters.
 mod sec_crit;
 
-mod maps;
-mod net_parse;
+mod cell_lsm;
 mod ingress_xdp;
 mod ipv6_guard;
+mod maps;
+mod net_parse;
 mod styx_egress;
-mod cell_lsm;
 mod titan_exec;
 mod util;
 

@@ -9,8 +9,7 @@
 
 use gedefense_common::{
     LOCKDOWN_OUTCOME_APPLIED as APPLIED, LOCKDOWN_OUTCOME_FAILED as FAILED,
-    LOCKDOWN_OUTCOME_PARTIAL as PARTIAL,
-    LOCKDOWN_OUTCOME_UNSUPPORTED as UNSUPPORTED,
+    LOCKDOWN_OUTCOME_PARTIAL as PARTIAL, LOCKDOWN_OUTCOME_UNSUPPORTED as UNSUPPORTED,
 };
 use std::{fs, path::PathBuf};
 
@@ -24,13 +23,19 @@ pub(crate) struct HardeningPaths {
 impl HardeningPaths {
     #[allow(dead_code)] // production path: real /proc and /sys
     pub(crate) fn system() -> Self {
-        Self { proc_root: PathBuf::from("/proc"), sys_root: PathBuf::from("/sys") }
+        Self {
+            proc_root: PathBuf::from("/proc"),
+            sys_root: PathBuf::from("/sys"),
+        }
     }
     /// Fake layout: `<root>/proc/sys/...` and `<root>/sys/kernel/security/lockdown`.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn for_root(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
-        Self { proc_root: root.join("proc"), sys_root: root.join("sys") }
+        Self {
+            proc_root: root.join("proc"),
+            sys_root: root.join("sys"),
+        }
     }
     pub(crate) fn kexec(&self) -> PathBuf {
         self.proc_root.join("sys/kernel/kexec_load_disabled")
@@ -70,7 +75,9 @@ pub(crate) struct Observation {
 
 fn read(path: &PathBuf) -> Observed {
     let value = fs::read_to_string(path).ok()?;
-    (value.len() <= 64).then(|| value.trim().to_owned()).filter(|value| !value.is_empty())
+    (value.len() <= 64)
+        .then(|| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
 }
 
 /// Parses e.g. `none [integrity] confidentiality` into the selected mode token.
@@ -79,7 +86,13 @@ fn selected_lockdown(value: &str) -> String {
         .split_whitespace()
         .find(|token| token.starts_with('[') && token.ends_with(']'))
         .map(|token| token.trim_matches(|c| c == '[' || c == ']').to_owned())
-        .unwrap_or_else(|| value.split_whitespace().next().unwrap_or_default().to_owned())
+        .unwrap_or_else(|| {
+            value
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_owned()
+        })
 }
 
 pub(crate) fn observe(paths: &HardeningPaths) -> Observation {
@@ -110,7 +123,11 @@ pub(crate) enum Write {
 fn write_then_verify(path: &PathBuf, desired: &str) -> Write {
     use std::io::Write as _;
     for truncate in [false, true] {
-        let Ok(mut file) = fs::OpenOptions::new().write(true).truncate(truncate).open(path) else {
+        let Ok(mut file) = fs::OpenOptions::new()
+            .write(true)
+            .truncate(truncate)
+            .open(path)
+        else {
             return Write::Failed;
         };
         if file.write_all(desired.as_bytes()).is_err() || file.write_all(b"\n").is_err() {
@@ -167,12 +184,18 @@ pub(crate) struct HardeningReport {
 
 fn settle(writes: &[Write]) -> u8 {
     if writes.contains(&Write::Failed) {
-        if writes.iter().any(|write| matches!(write, Write::Applied | Write::AlreadySet)) {
+        if writes
+            .iter()
+            .any(|write| matches!(write, Write::Applied | Write::AlreadySet))
+        {
             PARTIAL
         } else {
             FAILED
         }
-    } else if writes.iter().any(|write| matches!(write, Write::Applied | Write::AlreadySet)) {
+    } else if writes
+        .iter()
+        .any(|write| matches!(write, Write::Applied | Write::AlreadySet))
+    {
         APPLIED
     } else {
         UNSUPPORTED
@@ -193,7 +216,11 @@ pub(crate) fn apply(paths: &HardeningPaths, explicit: bool) -> HardeningReport {
     };
     // The auto path aggregates exactly kexec+sysrq; the explicit operator
     // command must surface a failed/partial modules_disabled write.
-    let outcome = if explicit { settle(&[kexec, sysrq, modules]) } else { settle(&[kexec, sysrq]) };
+    let outcome = if explicit {
+        settle(&[kexec, sysrq, modules])
+    } else {
+        settle(&[kexec, sysrq])
+    };
     let reason = match outcome {
         APPLIED => "applied",
         FAILED => "write-or-verify-failed",
@@ -257,12 +284,19 @@ mod tests {
         write(&root, "proc/sys/kernel/sysrq", "1");
         write(&root, "proc/sys/kernel/modules_disabled", "0");
         write(&root, "proc/sys/kernel/unprivileged_bpf_disabled", "2");
-        write(&root, "sys/kernel/security/lockdown", "none [integrity] confidentiality");
+        write(
+            &root,
+            "sys/kernel/security/lockdown",
+            "none [integrity] confidentiality",
+        );
         root
     }
 
     fn value(root: &Path, path: &str) -> String {
-        fs::read_to_string(root.join(path)).expect("attr").trim().to_owned()
+        fs::read_to_string(root.join(path))
+            .expect("attr")
+            .trim()
+            .to_owned()
     }
 
     #[test]
@@ -292,7 +326,10 @@ mod tests {
         assert_eq!(value(&root, "proc/sys/kernel/sysrq"), "0");
         assert_eq!(value(&root, "proc/sys/kernel/modules_disabled"), "0");
         assert_eq!(report.observation.modules_disabled.as_deref(), Some("0"));
-        assert_eq!(modules_disabled_auto_state(), "skipped:modules-disabled-auto-forbidden");
+        assert_eq!(
+            modules_disabled_auto_state(),
+            "skipped:modules-disabled-auto-forbidden"
+        );
     }
 
     #[test]

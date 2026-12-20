@@ -251,8 +251,13 @@ fn trusted_group_exemption_keeps_package_managers_and_builds_unfrozen() {
     for name in ["dpkg-deb", "pacman", "rpm", "zypper", "mkinitcpio"] {
         assert!(crate::ransom::TRUSTED_COMMS.contains(&name), "{name}");
     }
-    for forbidden in ["python3", "node", "git", "tar", "gzip", "cargo", "rustc", "gcc"] {
-        assert!(!crate::ransom::TRUSTED_COMMS.contains(&forbidden), "{forbidden}");
+    for forbidden in [
+        "python3", "node", "git", "tar", "gzip", "cargo", "rustc", "gcc",
+    ] {
+        assert!(
+            !crate::ransom::TRUSTED_COMMS.contains(&forbidden),
+            "{forbidden}"
+        );
     }
     for name in ["apt", "apt-get", "dpkg", "logrotate", "ldconfig"] {
         assert!(

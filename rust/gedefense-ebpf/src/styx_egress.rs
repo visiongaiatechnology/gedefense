@@ -1,3 +1,14 @@
+use crate::ingress_xdp::lockdown_flags;
+use crate::maps::{
+    ALLOWLIST_V4, ALLOWLIST_V6, BLOCKLIST_V4, BLOCKLIST_V6, CELL_EGRESS_ALLOW_V4,
+    CELL_EGRESS_ALLOW_V6, CELL_EGRESS_MODE, EGRESS_DROPS_TOTAL, EGRESS_EVENTS, EGRESS_PARSE_ERRORS,
+    EGRESS_POLICY_DROPS, FLOW_AGG_INSERT_FAILURES, FLOW_AGG_V4, FLOW_AGG_V6, FLOW_EVENTS,
+    FLOW_EVENTS_EMITTED, FLOW_RING_DROPS, LOCKDOWN_DROPS, LOCKDOWN_WITNESS_PASSES,
+    STYX_ALLOW_GLOBAL_V4, STYX_ALLOW_GLOBAL_V6, STYX_BLOCK_V4, STYX_BLOCK_V6, STYX_GLOBAL,
+    STYX_RESOLVED, STYX_RESOLVER_V4, STYX_RESOLVER_V6,
+};
+use crate::net_parse::{Ipv4Hdr, Ipv6Hdr, TcpPrefix, UdpPrefix};
+use crate::util::{increment_counter, MAX_CGROUP_ANCESTOR_LEVELS, NS_PER_SECOND};
 use aya_ebpf::{
     helpers::{
         bpf_get_current_comm, bpf_get_current_pid_tgid, bpf_get_current_uid_gid,
@@ -10,25 +21,14 @@ use aya_ebpf::{
 };
 use core::mem;
 use gedefense_common::{
-    ACTION_DROP, EgressDropEvent, FlowEvent, LOCKDOWN_FLAG_ALLOW_LOOPBACK, LOCKDOWN_FLAG_DROP_ALL,
-    NETWORK_ADDRESS_BYTES, NETWORK_FAMILY_V4, NETWORK_FAMILY_V6, NETWORK_PROTOCOL_TCP,
-    STYX_DIR_EGRESS, STYX_FLAG_ALLOW_HOST_ALLOWLIST, STYX_FLAG_ALLOW_METADATA,
-    STYX_FLAG_DNS_RESOLVER, STYX_FLAG_LOG_FLOWS, STYX_MODE_ENFORCE, STYX_MODE_MASK,
-    STYX_MODE_MONITOR, STYX_MODE_OFF, STYX_PROTO_TCP, STYX_PROTO_UNKNOWN, STYX_PROTO_UDP,
-    STYX_VERDICT_ALLOW, STYX_VERDICT_AUDIT_DROP, STYX_VERDICT_DEFAULT_DENY,
-    STYX_VERDICT_DNS_PIN, STYX_VERDICT_DROP, STYX_VERDICT_METADATA_VETO, EXEC_COMM_BYTES,
+    EgressDropEvent, FlowEvent, ACTION_DROP, EXEC_COMM_BYTES, LOCKDOWN_FLAG_ALLOW_LOOPBACK,
+    LOCKDOWN_FLAG_DROP_ALL, NETWORK_ADDRESS_BYTES, NETWORK_FAMILY_V4, NETWORK_FAMILY_V6,
+    NETWORK_PROTOCOL_TCP, STYX_DIR_EGRESS, STYX_FLAG_ALLOW_HOST_ALLOWLIST,
+    STYX_FLAG_ALLOW_METADATA, STYX_FLAG_DNS_RESOLVER, STYX_FLAG_LOG_FLOWS, STYX_MODE_ENFORCE,
+    STYX_MODE_MASK, STYX_MODE_MONITOR, STYX_MODE_OFF, STYX_PROTO_TCP, STYX_PROTO_UDP,
+    STYX_PROTO_UNKNOWN, STYX_VERDICT_ALLOW, STYX_VERDICT_AUDIT_DROP, STYX_VERDICT_DEFAULT_DENY,
+    STYX_VERDICT_DNS_PIN, STYX_VERDICT_DROP, STYX_VERDICT_METADATA_VETO,
 };
-use crate::ingress_xdp::lockdown_flags;
-use crate::maps::{
-    ALLOWLIST_V4, ALLOWLIST_V6, BLOCKLIST_V4, BLOCKLIST_V6, CELL_EGRESS_ALLOW_V4,
-    CELL_EGRESS_ALLOW_V6, CELL_EGRESS_MODE, EGRESS_DROPS_TOTAL, EGRESS_EVENTS, EGRESS_PARSE_ERRORS,
-    EGRESS_POLICY_DROPS, FLOW_AGG_INSERT_FAILURES, FLOW_AGG_V4, FLOW_AGG_V6, FLOW_EVENTS,
-    FLOW_EVENTS_EMITTED, FLOW_RING_DROPS, LOCKDOWN_DROPS, LOCKDOWN_WITNESS_PASSES, STYX_ALLOW_GLOBAL_V4,
-    STYX_ALLOW_GLOBAL_V6, STYX_BLOCK_V4, STYX_BLOCK_V6, STYX_GLOBAL, STYX_RESOLVED,
-    STYX_RESOLVER_V4, STYX_RESOLVER_V6,
-};
-use crate::net_parse::{Ipv4Hdr, Ipv6Hdr, TcpPrefix, UdpPrefix};
-use crate::util::{increment_counter, MAX_CGROUP_ANCESTOR_LEVELS, NS_PER_SECOND};
 
 // ---------------------------------------------------------------------------
 // Point 3 (Phase 1): per-cgroup egress enforcement and flow telemetry.
@@ -127,6 +127,17 @@ fn ipv6_loopback(address: &[u8; 16]) -> bool {
 
 #[cgroup_skb(egress)]
 pub fn gedefense_egress(ctx: SkBuffContext) -> i32 {
+    // S21: a task group tainted by repeated credential/honey reads loses its
+    // egress until the short taint window expires. This is intentionally
+    // independent of the StyX mode: the low-and-slow reader may be a local
+    // process whose target is a loopback sink, which the normal egress policy
+    // deliberately allows. Only an explicit repeated-read taint can reach this
+    // branch; single reads and trusted credential readers never arm it.
+    if crate::low_slow::low_slow_tainted() {
+        increment_counter(&EGRESS_DROPS_TOTAL);
+        increment_counter(&EGRESS_POLICY_DROPS);
+        return 0;
+    }
     // Point 5 (§4): lockdown precedes the Point-3 STYX_GLOBAL lookup and every
     // other egress decision. Only a proven loopback packet may pass while
     // ALLOW_LOOPBACK is set; everything else (including parse failures) drops.
@@ -259,7 +270,10 @@ fn scope_mode_flags(scope: &EgressScope, global_mode: u8, global_flags: u8) -> (
 fn resolve_egress_scope(ctx: &SkBuffContext, epoch: u32) -> EgressScope {
     let skb_cgroup = unsafe { bpf_skb_cgroup_id(ctx.as_ptr().cast()) };
     if skb_cgroup == 0 {
-        return EgressScope { cell_cgroup: 0, mode_flags: None };
+        return EgressScope {
+            cell_cgroup: 0,
+            mode_flags: None,
+        };
     }
     if let Some(cached) = unsafe { STYX_RESOLVED.get(&skb_cgroup) } {
         let cached_epoch = u32::from_le_bytes([cached[8], cached[9], cached[10], cached[11]]);
@@ -271,7 +285,10 @@ fn resolve_egress_scope(ctx: &SkBuffContext, epoch: u32) -> EgressScope {
             if let Some(mode_flags) = unsafe { CELL_EGRESS_MODE.get(&cell) } {
                 // Re-read the mode byte so STYX_MODE_SET/DEL takes effect for
                 // already-cached cgroups without waiting for an epoch change.
-                return EgressScope { cell_cgroup: cell, mode_flags: Some(*mode_flags) };
+                return EgressScope {
+                    cell_cgroup: cell,
+                    mode_flags: Some(*mode_flags),
+                };
             }
         }
     }
@@ -283,11 +300,17 @@ fn resolve_egress_scope(ctx: &SkBuffContext, epoch: u32) -> EgressScope {
         }
         if let Some(mode_flags) = unsafe { CELL_EGRESS_MODE.get(&ancestor) } {
             cache_egress_resolution(skb_cgroup, ancestor, epoch, *mode_flags);
-            return EgressScope { cell_cgroup: ancestor, mode_flags: Some(*mode_flags) };
+            return EgressScope {
+                cell_cgroup: ancestor,
+                mode_flags: Some(*mode_flags),
+            };
         }
         level += 1;
     }
-    EgressScope { cell_cgroup: skb_cgroup, mode_flags: None }
+    EgressScope {
+        cell_cgroup: skb_cgroup,
+        mode_flags: None,
+    }
 }
 
 #[inline(always)]
@@ -612,7 +635,11 @@ struct EgressDecision {
 
 impl EgressDecision {
     const fn allow() -> Self {
-        Self { verdict: STYX_VERDICT_ALLOW, drop: false, policy_drop: false }
+        Self {
+            verdict: STYX_VERDICT_ALLOW,
+            drop: false,
+            policy_drop: false,
+        }
     }
 }
 
@@ -707,7 +734,9 @@ fn egress_vetoed(packet: &EgressPacket, flags: u8) -> bool {
         return false;
     }
     let blocked = match packet.family {
-        NETWORK_FAMILY_V4 => STYX_BLOCK_V4.get(&Key::new(32, ipv4_octets(packet))).is_some(),
+        NETWORK_FAMILY_V4 => STYX_BLOCK_V4
+            .get(&Key::new(32, ipv4_octets(packet)))
+            .is_some(),
         NETWORK_FAMILY_V6 => STYX_BLOCK_V6.get(&Key::new(128, packet.dst)).is_some(),
         _ => false,
     };
@@ -725,7 +754,9 @@ fn dns_pinning_violated(packet: &EgressPacket, flags: u8, global_flags: u8) -> b
         return false;
     }
     let resolver_known = match packet.family {
-        NETWORK_FAMILY_V4 => STYX_RESOLVER_V4.get(&Key::new(32, ipv4_octets(packet))).is_some(),
+        NETWORK_FAMILY_V4 => STYX_RESOLVER_V4
+            .get(&Key::new(32, ipv4_octets(packet)))
+            .is_some(),
         NETWORK_FAMILY_V6 => STYX_RESOLVER_V6.get(&Key::new(128, packet.dst)).is_some(),
         _ => false,
     };
@@ -790,7 +821,9 @@ fn global_allow_matches(packet: &EgressPacket) -> bool {
 #[inline(always)]
 fn legacy_allowlist_matches(packet: &EgressPacket) -> bool {
     match packet.family {
-        NETWORK_FAMILY_V4 => ALLOWLIST_V4.get(&Key::new(32, ipv4_octets(packet))).is_some(),
+        NETWORK_FAMILY_V4 => ALLOWLIST_V4
+            .get(&Key::new(32, ipv4_octets(packet)))
+            .is_some(),
         NETWORK_FAMILY_V6 => ALLOWLIST_V6.get(&Key::new(128, packet.dst)).is_some(),
         _ => false,
     }
@@ -826,9 +859,7 @@ fn legacy_destination(packet: &EgressPacket) -> [u8; NETWORK_ADDRESS_BYTES] {
 fn is_loopback(packet: &EgressPacket) -> bool {
     match packet.family {
         NETWORK_FAMILY_V4 => packet.dst[12] == 127,
-        NETWORK_FAMILY_V6 => {
-            packet.dst[0..15].iter().all(|byte| *byte == 0) && packet.dst[15] == 1
-        }
+        NETWORK_FAMILY_V6 => packet.dst[0..15].iter().all(|byte| *byte == 0) && packet.dst[15] == 1,
         _ => false,
     }
 }

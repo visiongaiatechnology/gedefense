@@ -129,6 +129,7 @@ func (e *L7Engine) l7LargeBodyFastPath(req L7InspectionRequest, body []byte, sna
 	if e.xdr != nil {
 		e.xdr.RecordL7Inspection(normalized, response)
 	}
+	e.notifyHTTPBlock(normalized, response)
 	return response, true
 }
 

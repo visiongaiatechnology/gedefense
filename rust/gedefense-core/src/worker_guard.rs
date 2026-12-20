@@ -46,13 +46,16 @@ impl WorkerGuardCore {
                 .ok_or("WORKER_GUARD_STATE missing")?,
         )?;
         let comms = AyaHashMap::try_from(
-            ebpf.take_map(&crate::chameleon::map_name("WORKER_COMMS")).ok_or("WORKER_COMMS missing")?,
+            ebpf.take_map(&crate::chameleon::map_name("WORKER_COMMS"))
+                .ok_or("WORKER_COMMS missing")?,
         )?;
         let uids = AyaHashMap::try_from(
-            ebpf.take_map(&crate::chameleon::map_name("WORKER_UIDS")).ok_or("WORKER_UIDS missing")?,
+            ebpf.take_map(&crate::chameleon::map_name("WORKER_UIDS"))
+                .ok_or("WORKER_UIDS missing")?,
         )?;
         let events = RingBuf::try_from(
-            ebpf.take_map(&crate::chameleon::map_name("WORKER_CRASH_EVENTS")).ok_or("WORKER_CRASH_EVENTS missing")?,
+            ebpf.take_map(&crate::chameleon::map_name("WORKER_CRASH_EVENTS"))
+                .ok_or("WORKER_CRASH_EVENTS missing")?,
         )?;
         let emitted = PerCpuArray::try_from(
             ebpf.take_map(&crate::chameleon::map_name("WORKER_CRASH_EMITTED"))
@@ -62,7 +65,9 @@ impl WorkerGuardCore {
             ebpf.take_map(&crate::chameleon::map_name("WORKER_CRASH_RING_DROPS"))
                 .ok_or("WORKER_CRASH_RING_DROPS missing")?,
         )?;
-        let attached = match ebpf.program_mut(&crate::chameleon::program_name("gedefense_worker_signal")) {
+        let attached = match ebpf
+            .program_mut(&crate::chameleon::program_name("gedefense_worker_signal"))
+        {
             Some(program) => {
                 let program: &mut TracePoint = program.try_into()?;
                 program.load()?;

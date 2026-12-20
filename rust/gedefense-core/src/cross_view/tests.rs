@@ -827,7 +827,13 @@ fn debian_pkgdb_indexes_usrmerge_library_siblings() {
         &mut set,
         "/lib/x86_64-linux-gnu/security/pam_tmpdir.so",
     );
-    assert!(set.contains(&super::fnv64(b"/lib/x86_64-linux-gnu/security/pam_tmpdir.so")));
-    assert!(set.contains(&super::fnv64(b"/usr/lib/x86_64-linux-gnu/security/pam_tmpdir.so")));
-    assert!(!super::libraries::is_verified_local_ossl_provider("/usr/lib/libevil.so"));
+    assert!(set.contains(&super::fnv64(
+        b"/lib/x86_64-linux-gnu/security/pam_tmpdir.so"
+    )));
+    assert!(set.contains(&super::fnv64(
+        b"/usr/lib/x86_64-linux-gnu/security/pam_tmpdir.so"
+    )));
+    assert!(!super::libraries::is_verified_local_ossl_provider(
+        "/usr/lib/libevil.so"
+    ));
 }

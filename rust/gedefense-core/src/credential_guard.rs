@@ -24,7 +24,7 @@ use aya::{
     Btf, Ebpf,
 };
 use gedefense_common::{
-    decode_credential_guard_event, credential_identity_key, CredentialGuardEvent,
+    credential_identity_key, decode_credential_guard_event, CredentialGuardEvent,
     CRED_GUARD_PROTECTED_DIRS, CRED_GUARD_PROTECTED_FILES, CRED_GUARD_STATE_ABI,
     CRED_GUARD_STATE_ABI_SHIFT, CRED_GUARD_STATE_ARMED_SHIFT, CRED_GUARD_STATE_MAGIC,
     CRED_GUARD_STATE_MAGIC_SHIFT,
@@ -223,7 +223,10 @@ impl CredentialGuardCore {
             if let Err(error) =
                 self.insert_file_identity(&path.to_string_lossy(), metadata.dev(), metadata.ino())
             {
-                eprintln!("credential guard: map insert for {} failed: {error}", path.display());
+                eprintln!(
+                    "credential guard: map insert for {} failed: {error}",
+                    path.display()
+                );
             }
             scanned += 1;
         }
@@ -266,7 +269,9 @@ impl CredentialGuardCore {
             eprintln!("credential guard inactive: BPF LSM BTF unavailable");
             return;
         };
-        let Some(program) = ebpf.program_mut(&crate::chameleon::program_name(CREDENTIAL_GUARD_PROGRAM)) else {
+        let Some(program) =
+            ebpf.program_mut(&crate::chameleon::program_name(CREDENTIAL_GUARD_PROGRAM))
+        else {
             eprintln!("credential guard program {CREDENTIAL_GUARD_PROGRAM} missing; not attached");
             return;
         };

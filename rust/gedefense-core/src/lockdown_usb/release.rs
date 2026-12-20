@@ -14,7 +14,11 @@ pub(crate) fn release_tb(paths: &UsbPaths) -> PolicyReport {
 impl crate::lockdown::LockdownCore {
     /// §6.2 reversible release used by Clear and `LOCKDOWN_PHASE ... off`.
     pub(crate) fn usb_release(&mut self, thunderbolt: bool) -> (u8, &'static str) {
-        let report = if thunderbolt { release_tb(&self.config.usb) } else { release_usb(&self.config.usb) };
+        let report = if thunderbolt {
+            release_tb(&self.config.usb)
+        } else {
+            release_usb(&self.config.usb)
+        };
         (report.outcome, report.reason)
     }
 }

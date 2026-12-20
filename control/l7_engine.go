@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -31,6 +32,8 @@ type L7Engine struct {
 	airlock         *AirlockInspector
 	admissionSlots  chan struct{}
 	inspectionSlots chan struct{}
+	httpBlockSinkMu sync.RWMutex
+	httpBlockSink   func(clientIP, method, path string, score int, findings []L7Finding, now time.Time)
 }
 
 func NewL7Engine(cfg L7Config, xdr *XDREngine, release *ReleaseController) (*L7Engine, error) {
@@ -342,7 +345,31 @@ func (e *L7Engine) inspect(ctx context.Context, req L7InspectionRequest, body []
 	if e.xdr != nil && len(unique) > 0 {
 		e.xdr.RecordL7Inspection(normalized, response)
 	}
+	e.notifyHTTPBlock(normalized, response)
 	return response, normalized, nil
+}
+
+// SetHTTPBlockSink wires enforced HTTP L7 WAF blocks (non-rate-limit 403s) into
+// downstream Kinetic correlation without introducing a package cycle.
+func (e *L7Engine) SetHTTPBlockSink(sink func(clientIP, method, path string, score int, findings []L7Finding, now time.Time)) {
+	if e == nil {
+		return
+	}
+	e.httpBlockSinkMu.Lock()
+	e.httpBlockSink = sink
+	e.httpBlockSinkMu.Unlock()
+}
+
+func (e *L7Engine) notifyHTTPBlock(normalized l7NormalizedRequest, response L7InspectionResponse) {
+	if e == nil || !response.Enforced || response.RateLimit || response.Decision != "block" {
+		return
+	}
+	e.httpBlockSinkMu.RLock()
+	sink := e.httpBlockSink
+	e.httpBlockSinkMu.RUnlock()
+	if sink != nil {
+		sink(normalized.RemoteIP, normalized.Method, normalized.Path, response.Score, response.Findings, time.Now().UTC())
+	}
 }
 
 // InspectTLSHandshake evaluates one ClientHello against the active snapshot and

@@ -49,7 +49,10 @@ fn require_rejected(raw: &[u8]) {
 /// Every invariant §3.2 promises for an accepted record. A decoder that repairs
 /// instead of rejecting would still fail this check.
 fn assert_contract(event: &FlowEvent) {
-    assert!(matches!(event.family, NETWORK_FAMILY_V4 | NETWORK_FAMILY_V6));
+    assert!(matches!(
+        event.family,
+        NETWORK_FAMILY_V4 | NETWORK_FAMILY_V6
+    ));
     assert!(event.ts_ns > 0 && event.packets > 0);
     assert!(event.verdict <= STYX_VERDICT_DEFAULT_DENY);
     assert!(matches!(
@@ -99,8 +102,9 @@ fn valid_ipv4_record() -> [u8; STYX_FLOW_EVENT_WIRE_BYTES] {
 fn valid_ipv6_record() -> [u8; STYX_FLOW_EVENT_WIRE_BYTES] {
     let mut raw = valid_ipv4_record();
     raw[OFF_FAMILY] = NETWORK_FAMILY_V6;
-    raw[OFF_DST..OFF_DST + 16]
-        .copy_from_slice(&[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53]);
+    raw[OFF_DST..OFF_DST + 16].copy_from_slice(&[
+        0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x53,
+    ]);
     raw[OFF_SRC..OFF_SRC + 16]
         .copy_from_slice(&[0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10]);
     raw

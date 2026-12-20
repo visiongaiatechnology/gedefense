@@ -47,9 +47,8 @@ impl VmlinuxBtf {
         let file = self.struct_by_name("file")?;
         let inode = self.struct_by_name("inode")?;
         let super_block = self.struct_by_name("super_block")?;
-        let byte = |root: u32, path: &[&str]| -> Result<u32, String> {
-            Ok(self.field_ref(root, path)?.0)
-        };
+        let byte =
+            |root: u32, path: &[&str]| -> Result<u32, String> { Ok(self.field_ref(root, path)?.0) };
         let offsets = ExecInodeOffsets {
             task_mm_off: byte(task, &["mm"])?,
             task_size: self.type_size(task)?,

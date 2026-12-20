@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -72,9 +73,9 @@ type signedReleaseManifest struct {
 	Signature string                  `json:"signature"`
 }
 
-// expectedReleaseToolchains is the reviewed release toolchain policy. The
-// signed manifest must name exactly this set with exactly these values; a
-// different toolchain baseline requires a code change, not a manifest field.
+// expectedReleaseToolchains is the minimum reviewed release toolchain policy.
+// An A/B bundle must declare exactly this toolchain key set, with each version
+// at or above this floor so newer security patch toolchains remain installable.
 func expectedReleaseToolchains() map[string]string {
 	return map[string]string{
 		"go":         "go1.27.5",
@@ -83,6 +84,82 @@ func expectedReleaseToolchains() map[string]string {
 		"rust-ebpf":  "nightly-2026-07-16",
 		"bpf-linker": "0.10.3",
 	}
+}
+
+// ToolchainSatisfiesMinimum checks that an A/B manifest toolchain value meets
+// or exceeds the security floor while strictly validating its format.
+func ToolchainSatisfiesMinimum(name, actual, minimum string) bool {
+	if actual == minimum {
+		return true
+	}
+	switch name {
+	case "go":
+		actualTrimmed, okA := strings.CutPrefix(actual, "go")
+		minTrimmed, okM := strings.CutPrefix(minimum, "go")
+		return okA && okM && semverTripletAtLeast(actualTrimmed, minTrimmed)
+	case "node":
+		actualTrimmed, okA := strings.CutPrefix(actual, "v")
+		minTrimmed, okM := strings.CutPrefix(minimum, "v")
+		return okA && okM && semverTripletAtLeast(actualTrimmed, minTrimmed)
+	case "rust", "bpf-linker":
+		return semverTripletAtLeast(actual, minimum)
+	case "rust-ebpf":
+		actualDate, okA := parseNightlyToolchainDate(actual)
+		minDate, okM := parseNightlyToolchainDate(minimum)
+		return okA && okM && !actualDate.Before(minDate)
+	default:
+		return false
+	}
+}
+
+func semverTripletAtLeast(actual, minimum string) bool {
+	parse := func(value string) (int, int, int, bool) {
+		parts := strings.Split(value, ".")
+		if len(parts) != 3 {
+			return 0, 0, 0, false
+		}
+		var nums [3]int
+		for i, part := range parts {
+			if part == "" {
+				return 0, 0, 0, false
+			}
+			for j := 0; j < len(part); j++ {
+				if part[j] < '0' || part[j] > '9' {
+					return 0, 0, 0, false
+				}
+			}
+			n, err := strconv.Atoi(part)
+			if err != nil {
+				return 0, 0, 0, false
+			}
+			nums[i] = n
+		}
+		return nums[0], nums[1], nums[2], true
+	}
+	aMaj, aMin, aPatch, okA := parse(actual)
+	mMaj, mMin, mPatch, okM := parse(minimum)
+	if !okA || !okM {
+		return false
+	}
+	if aMaj != mMaj {
+		return aMaj > mMaj
+	}
+	if aMin != mMin {
+		return aMin > mMin
+	}
+	return aPatch >= mPatch
+}
+
+func parseNightlyToolchainDate(value string) (time.Time, bool) {
+	dateStr, ok := strings.CutPrefix(value, "nightly-")
+	if !ok || len(dateStr) != len("2006-01-02") {
+		return time.Time{}, false
+	}
+	parsed, err := time.Parse("2006-01-02", dateStr)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return parsed, true
 }
 
 // canonicalManifestBytes returns the exact signed bytes of the manifest
@@ -136,8 +213,8 @@ func validateManifestEnvelope(document signedReleaseManifest, version Version, n
 	}
 	for name, expectedVersion := range expectedToolchains {
 		actual, ok := envelope.Toolchains[name]
-		if !ok || actual != expectedVersion {
-			return fmt.Errorf("%w: toolchain %q is %q, expected %q", ErrManifestToolchain, name, actual, expectedVersion)
+		if !ok || !ToolchainSatisfiesMinimum(name, actual, expectedVersion) {
+			return fmt.Errorf("%w: toolchain %q is %q, minimum %q", ErrManifestToolchain, name, actual, expectedVersion)
 		}
 	}
 	if len(envelope.Artifacts) != len(payloadArtifactPaths) {
