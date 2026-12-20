@@ -149,7 +149,9 @@ GeDefense Linux 集成了 10 层协同的内核/用户态防御机制（`AP-0`�
 ## 06 · 基准测试结果 (`VGT HardRed 6.4.3` 与 `GoTestWAF` — `6.4.3` 基线)
 
 > [!NOTE]
-> **基准版本说明：** 以下 HardRed `1.3` 与 GoTestWAF 数据来自**已验证的 `6.4.3` 基线（`1215b30`）**；针对 `6.4.5`（含 `S20`/`S21`）的完整重跑尚未执行。
+> **基准版本说明（按套件区分）：**
+> - **反间谍 `S16`–`S21`（`6.4.4` 实测，作为 `6.4.5` 基线 — `6.4.5` 仅含 Bug 修复）：** 两次随机 seed VM 运行（`n=2`，`2026-12-18`，`9` 攻击 + `1` 正常）均达到 **`9/9` `DETECTED` & `PREVENTED`（`100.0%` TPR）**；`AS-BENIGN-01` 在 Run 1 触发 `TITAN.EXEC_DENIED`（`rc=126`，1 FP），在 Run 2 正常通过（`rc=0`，**`0.0%` FP**）。详情与 TTFA：[`docs/ANTISPYWARE.md`](docs/ANTISPYWARE.md#3-verification--benchmark-mapping-s16--s21-measured-on-644)。
+> - **7 系统综合榜单与 GoTestWAF（`6.4.3` 基线）：** 下方总榜（`92.00 ± 1.40`）与 GoTestWAF（`89.93% TP / 0.00% FP`）仍来自已验证的 **`6.4.3`（`1215b30`）** 基线。
 
 **`VGT HardRed`** 是一套开源、可复现的自动化安全评测编排框架（[`visiongaiatechnology/redhard`](https://github.com/visiongaiatechnology/redhard)），在快照隔离的 **Ubuntu 24.04（4 vCPU，4 GiB RAM，NGINX + PHP 8.3-FPM）** 虚拟机上集成多款业界公认的独立攻击与压测工具：
 - **Web / WAF：** `Wallarm GoTestWAF`（`675` 个攻击样本 + `141` 个正常样本）与 `OWASP CRS go-ftw`

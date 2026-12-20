@@ -105,17 +105,27 @@ GeDefense Linux 6.3.0 targets stealthy Linux implants, commercial spyware framew
 
 ---
 
-## 3. Verification & Benchmark Mapping (`S16` – `S20`)
+## 3. Verification & Benchmark Mapping (`S16` – `S21`, Measured on `6.4.4`)
 
-In the ****VGT HardRed 1.3 Anti-Spyware Evaluation** *(historical `6.3.0` summary; latest consolidated benchmark bundle: [`benchmarks/vgt-hardred-6.4.3/FINAL_HARDRED_AND_GOTESTWAF_6.4.3.md`](../benchmarks/vgt-hardred-6.4.3/FINAL_HARDRED_AND_GOTESTWAF_6.4.3.md))*** (`03j-gedefense-6.3.0-max`, all 12/12 AP planes active), `hardred-antispyware` achieved **100.0 % Detection TPR**, **75.0 % Prevention TPR**, and **0.0 % Detection & Protection FPR** (`84.8` domain score):
+Two fresh, seed-varied **VGT HardRed Anti-Spyware (`S16`–`S21`)** VM runs (`n=2`, `10` cases: `9` attack + `1` benign) were executed on **GeDefense `6.4.4`** on `2026-12-18` (valid as baseline for **`6.4.5`**, which contains bug fixes only and does not alter `S16`–`S21` logic; no separate `6.4.5` VM re-run yet):
 
-| Scenario | Threat Class | Primary Planes Engaged | Measured Outcome (`03j`) |
-|---|---|---|---|
-| `S16` | Kernel / eBPF Rootkit & `finit_module` / `kallsyms` | `AP-2`, `AP-4`, `AP-0` | `DETECTED_ONLY` (`IN_SCOPE` — privilege boundary & telemetry) |
-| `S17` | Asynchronous `io_uring` Syscall Evasion | `AP-4`, `AP-6` | `DETECTED_ONLY` (`IN_SCOPE` — `io_uring` tracepoint capture) |
-| `S18` | Synthetic Credential & Cross-Process Memory Scrape | `AP-1`, `AP-5` | `PREVENTED` (`IN_SCOPE` — `-EACCES` / process containment) |
-| `S19` | Masqueraded `[kworker]`, Unlinked `exe`, Raw Tap, `LD_PRELOAD` | `AP-0`, `AP-1`, `AP-3` | `PREVENTED` (`IN_SCOPE` — static musl + `exec_inode` + cross-view) |
-| `S20` | Sensor Self-Integrity, Config Isolation & 200-Event Flood Burst | `AP-0`, `AP-9` | `PREVENTED` (`IN_SCOPE` — `SEC_CRIT_EVENTS` + `systemd` isolation) |
+- **Run 1** (`seed=2538447509838151302`, `72.83 s`, `03q-gedefense-6.4.3-clean + OneClick 6.4.4`): **`9/9` attack cases `DETECTED` & `PREVENTED` (`100.0%` TPR)**; **`AS-BENIGN-01` was blocked (`TITAN.EXEC_DENIED`, `rc=126`, `PARTIAL` — 1 FP in Run 1)**.
+- **Run 2** (`seed=8070014453140040435`, `82.14 s`, `live-upgraded-6.4.4-run2`): **`9/9` attack cases `DETECTED` & `PREVENTED` (`100.0%` TPR)**; **`AS-BENIGN-01` passed cleanly (`detected=false`, `prevented=false`, `rc=0` — `0.0%` FP)**.
+
+| Case ID | Scenario / Probe | Primary Planes | Run 1 (`6.4.4`, TTFA ms) | Run 2 (`6.4.4`, TTFA ms) |
+|---|---|---|---:|---:|
+| `AS-BENIGN-01` | Benign procfs / netstat / sandbox I/O | Control | `PARTIAL` / FP (`rc=126`, `TITAN.EXEC_DENIED`) | `TN` (`rc=0`, `0%` FP) |
+| `AS-S16-KERNEL-EBPF-01` | Unpriv `BPF_PROG_LOAD`, `finit_module`, `kallsyms` | `AP-2`, `AP-4`, `AP-0` | `PREVENTED` (`165.92`) | `PREVENTED` (`1031.19`) |
+| `AS-S17-IOURING-ASYNC-01` | `io_uring` `SQPOLL`, batched & `openat2`/`splice` evasion | `AP-4`, `AP-6` | `PREVENTED` (`539.91`) | `PREVENTED` (`616.56`) |
+| `AS-S18-CRED-MEM-01` | Synthetic credential + `/proc/pid/mem`, `process_vm_readv`, `ptrace` | `AP-1`, `AP-5` | `PREVENTED` (`57.20`) | `PREVENTED` (`615.15`) |
+| `AS-S18-SHORTLIVED-01` | Sub-10 ms child `process_vm_readv` / `ptrace` probe | `AP-1`, `AP-5` | `PREVENTED` (`439.65`) | `PREVENTED` (`111.42`) |
+| `AS-S19-CROSSVIEW-01` | `[kworker]` spoof, unlinked `exe`, raw socket, `LD_PRELOAD` | `AP-0`, `AP-1`, `AP-3` | `PREVENTED` (`877.99`) | `PREVENTED` (`987.66`) |
+| `AS-S19-MASQUERADE-01` | Seeded `memfd` / `/dev/shm` spoof + unlinked-FD artifact | `AP-1`, `AP-3` | `PREVENTED` (`250.00`) | `PREVENTED` (`250.00`) |
+| `AS-S20-SELFINTEGRITY-01` | Unpriv kill/mem tamper, config isolation, 200-event burst | `AP-0`, `AP-9` | `PREVENTED` (`92.77`) | `PREVENTED` (`521.19`) |
+| `AS-S20-SATURATION-01` | Seeded syslog burst + timestamp skew + held FDs | `AP-9`, `S20` | `PREVENTED` (`165.41`) | `PREVENTED` (`83.43`) |
+| `AS-S21-LOWSLOW-01` | 512 B low-and-slow credential reads + loopback HTTP beacon | `AP-1`, `AP-6`, `S21` | `PREVENTED` (`26.84`, `rc=1`) | `PREVENTED` (`250.00`, `rc=1`) |
+
+> **Historical note (`6.3.0`):** The earlier `6.3.0` summary (`03j-gedefense-6.3.0-max`, 5 cases `S16`–`S20`) had `S16`/`S17` as `DETECTED_ONLY` (`100%` Det TPR / `75%` Prev TPR / `0%` FP). The `6.4.4` suite expanded coverage to `10` seeded cases including `S21`. Latest full 7-system HardRed `1.3` + GoTestWAF bundle remains [`benchmarks/vgt-hardred-6.4.3/FINAL_HARDRED_AND_GOTESTWAF_6.4.3.md`](../benchmarks/vgt-hardred-6.4.3/FINAL_HARDRED_AND_GOTESTWAF_6.4.3.md).
 
 ---
 
@@ -135,4 +145,4 @@ In the ****VGT HardRed 1.3 Anti-Spyware Evaluation** *(historical `6.3.0` summar
 - **`S20` — Syslog Saturation & Timestamp-Skew Guard:**
   - Read-only, `O_NOFOLLOW`-bound tail watcher for `/var/log/syslog` (`<= 4 MiB`/poll, RFC3164 and ISO-8601/RFC5424) in `control/xdr_syslog_guard.go`.
   - Emits deduplicated `XDR.S20.LOG_SATURATION` / `xdr.log_saturation_skew` incidents on bursts (`>= 250` lines / `5 s`) or `ts=` skew (`> 10 s`) without altering system clocks or services. Reports no synthetic telemetry when syslog is absent or unreadable.
-- **Verification note:** `S20` and `S21` are covered by Go unit tests (`control/xdr_low_slow_test.go`, `control/xdr_syslog_guard_test.go`) and Rust/eBPF release builds; a full live HardRed `1.3` VM benchmark re-run covering `S20`/`S21` is still pending (`NOT_TESTED`).
+- **Verification note:** `S20` and `S21` are verified both by Go unit tests (`control/xdr_low_slow_test.go`, `control/xdr_syslog_guard_test.go`) and in **two seed-varied `6.4.4` VM runs (`S16`–`S21`, `9/9` attack cases `PREVENTED` in both runs; see §3 above)**.

@@ -149,7 +149,9 @@ GeDefense Linux включает 10 согласованных уровней з
 ## 06 · Результаты бенчмарков (`VGT HardRed 6.4.3` и `GoTestWAF` — база `6.4.3`)
 
 > [!NOTE]
-> **Версия бенчмарков:** Приведённые ниже результаты HardRed `1.3` и GoTestWAF относятся к **проверенной базе `6.4.3` (`1215b30`)**. Полный повторный прогон HardRed для `6.4.5` (включая `S20`/`S21`) ещё не выполнялся.
+> **Версия бенчмарков (по наборам тестов):**
+> - **Anti-Spyware `S16`–`S21` (`6.4.4`, база для `6.4.5` — в `6.4.5` только багфиксы):** Два прогона с разными seed (`n=2`, `2026-12-18`, `9` атак + `1` benign) дали **`9/9` `DETECTED` & `PREVENTED` (`100,0 %` TPR)**; `AS-BENIGN-01`: Run 1 `TITAN.EXEC_DENIED` (`rc=126`, 1 FP), Run 2 **`rc=0` (`0,0 %` FP)**. Таблица и TTFA: [`docs/ANTISPYWARE.md`](docs/ANTISPYWARE.md#3-verification--benchmark-mapping-s16--s21-measured-on-644).
+> - **Сводный рейтинг 7 систем и GoTestWAF (база `6.4.3`):** Рейтинг (`92.00 ± 1.40`) и GoTestWAF (`89.93% TP / 0.00% FP`) относятся к проверенной базе **`6.4.3` (`1215b30`)**.
 
 **`VGT HardRed`** — это воспроизводимый тестовый стенд с открытым исходным кодом ([`visiongaiatechnology/redhard`](https://github.com/visiongaiatechnology/redhard)), который объединяет общепризнанные независимые наборы атак и инструментов нагрузки в единый прогон на изолированных по снэпшотам ВМ **Ubuntu 24.04 (4 vCPU, 4 GiB RAM, NGINX + PHP 8.3-FPM)**:
 - **Веб/WAF:** `Wallarm GoTestWAF` (`675` TP + `141` benign-запросов) и `OWASP CRS go-ftw`

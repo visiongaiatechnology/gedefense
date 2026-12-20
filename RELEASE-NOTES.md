@@ -22,7 +22,8 @@
 
 ### Live-Verifikation & Ehrlich `NOT_TESTED`
 - **Live-Server (`2026-12-20`, VGT-Produktivserver):** Upgrade `6.4.4` → `6.4.5`, 6/6 Pflichtchecks PASS (`phase=enforce`, `kernel_policy_state=verified-enforce`, `titan-exec:untrusted`, `attached=0x47f verify_errors=0`, `xdr startup baseline check: checked=5 mismatched=0 tampered=0`, `xdr-baseline.json` 3/3 SHA-256-Match, `gedefense-updater 6.4.5`, `525` aktive Blöcke erhalten).
-- **Noch `NOT_TESTED`:** Neuer vollständiger HardRed-`1.3`-Lauf für `6.4.5` (aktuelle Benchmark-Werte stammen aus `6.4.3`), Live-Web-UI-Upload eines `>= 6.4.5`-A/B-Bundles gegen das reparierte `>=`-Toolchain-Gate sowie Live-`enforce`-`403`-Probe für `BUG-02` auf der Labor-VM (Unit-/Race-Test PASS).
+- **Anti-Spyware-Benchmarks (`6.4.4`, Baseline für `6.4.5`, `n=2`, `S16`–`S21`):** Beide seed-variierten Läufe (`2026-12-18`) erreichen **`9/9` Attack `DETECTED` & `PREVENTED` (`100.0%` TPR)**; `AS-BENIGN-01`: Run 1 `TITAN.EXEC_DENIED` (`rc=126`, 1 FP), Run 2 **`rc=0` (`0.0%` FP)**. Details: [`docs/ANTISPYWARE.md`](docs/ANTISPYWARE.md).
+- **Noch `NOT_TESTED`:** Neuer vollständiger 7-System-HardRed-`1.3`-Lauf (WAF/NetIDS/Malware/Lynis/GoTestWAF stammen aus `6.4.3`), eigener `6.4.5`-VM-Re-Run für `S16`–`S21`, Live-Web-UI-Upload eines `>= 6.4.5`-A/B-Bundles sowie Live-`enforce`-`403`-Probe für `BUG-02` auf der Labor-VM (Unit-/Race-Test PASS).
 - **Follow-up `6.4.6`:** Wartungserkennung für nächtliche `unattended-upgrades`/`dpkg`-Läufe unter `ransom_sensor` (ein unter `6.4.4` per `SIGSTOP` pausierter `dpkg`-Lauf wurde im Wartungsfenster per `SIGCONT` sauber beendet) sowie CLI-Wartungsfenster für gepinntes `titan_exec`.
 
 Vollständiges Detail-Changelog: [`CHANGELOG.md`](CHANGELOG.md).

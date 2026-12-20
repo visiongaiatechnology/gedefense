@@ -148,7 +148,9 @@ GeDefense Linux bündelt 10 koordinierte Kernel-/Userspace-Schutzebenen (`AP-0`�
 ## 06 · Benchmark-Ergebnisse (`VGT HardRed 1.3` & `GoTestWAF` — `6.4.3`-Baseline)
 
 > [!NOTE]
-> **Hinweis zur Benchmark-Version:** Die untenstehenden HardRed-`1.3`- und GoTestWAF-Werte stammen aus der **verifizierten `6.4.3`-Baseline (`1215b30`)**. Ein neuer vollständiger HardRed-`1.3`-Lauf für `6.4.5` (inkl. Live-`S20`/`S21`-VM-Wertung) steht noch aus; die Ergebnisse sind daher transparent als `6.4.3`-Messwerte gekennzeichnet.
+> **Hinweis zur Benchmark-Version (nach Suite getrennt):**
+> - **Anti-Spyware `S16`–`S21` (`6.4.4`, gültig als `6.4.5`-Baseline — nur Bugfixes in `6.4.5`):** Zwei frische, seed-variierte VM-Läufe (`n=2`, `2026-12-18`, `10` Cases = `9` Attack + `1` Benign) erreichten beide **`9/9` Attack-Cases `DETECTED` & `PREVENTED` (`100,0 %` TPR)**; `AS-BENIGN-01` lief in Run 1 in `TITAN.EXEC_DENIED` (`rc=126`, 1 FP) und passierte in Run 2 sauber (`rc=0`, **`0,0 %` FP**). Details & TTFA-Werte: [`docs/ANTISPYWARE.md`](docs/ANTISPYWARE.md#3-verification--benchmark-mapping-s16--s21-measured-on-644).
+> - **7-System-Gesamtvergleich & GoTestWAF (`6.4.3`-Baseline):** Das vollständige 7-System-Ranking (`92,00 ± 1,40`) und GoTestWAF (`89,93 % TP / 0,00 % FP`) stammen unverändert aus der **`6.4.3`-Baseline (`1215b30`)**.
 
 > [!NOTE]
 > **Methodik, Rollen-Fairness & Einladung zum Nachbau durch Dritte:**  
