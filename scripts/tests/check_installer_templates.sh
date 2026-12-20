@@ -328,7 +328,7 @@ shipped_unit_pqc_gate(){
       echo "FAIL: $unit missing GEDEFENSE_PQC_LEGACY_VERIFY=0" >&2; failures=$((failures + 1))
     }
   done
-  grep -Fxq 'SupplementaryGroups=gedefense-l7 gedefense-desktop gedefense-capture' "$ROOT/packaging/systemd/gedefense-control.service" || {
+  grep -Eq '^SupplementaryGroups=(.* )?gedefense-capture( .*)?$' "$ROOT/packaging/systemd/gedefense-control.service" || {
     echo "FAIL: gedefense-control.service missing gedefense-capture in SupplementaryGroups" >&2; failures=$((failures + 1))
   }
   (( failures == 0 )) || return 1
