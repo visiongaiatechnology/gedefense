@@ -70,12 +70,10 @@ func TestUnresolvedExecutableIdentityIsNotEvaluated(t *testing.T) {
 }
 
 func TestBaselineDoesNotInventMissingParentEvidence(t *testing.T) {
-	baseline := &XDRBaseline{compiled: map[string]compiledBaseline{
-		"/usr/bin/example": {
-			profile: BaselineProfile{Executable: "/usr/bin/example"},
-			parents: map[string]struct{}{"/usr/lib/systemd/systemd": {}},
-		},
-	}}
+	baseline := newXDRBaselineForTest(
+		map[string]BaselineProfile{"/usr/bin/example": {Executable: "/usr/bin/example"}},
+		map[string]map[string]struct{}{"/usr/bin/example": {"/usr/lib/systemd/systemd": {}}},
+	)
 	matches := baseline.Evaluate(ProcessSample{Exe: "/usr/bin/example"}, nil)
 	for _, match := range matches {
 		if match.ID == "BASELINE.PARENT_MISMATCH" {

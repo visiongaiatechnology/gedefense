@@ -111,7 +111,7 @@ func TestSelfTestRecordsItsVerdict(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	service.recordSelfTestEvidence(L7SelfTestResult{Outcome: L7SelfTestPass})
+	service.RecordSelfTestEvidenceForTest(L7SelfTestResult{Outcome: L7SelfTestPass})
 	recorded := state.Snapshot().L7
 	if recorded.SelfTestOutcome != "PASS" {
 		t.Fatalf("the passing verdict was not recorded: %q", recorded.SelfTestOutcome)
@@ -121,7 +121,7 @@ func TestSelfTestRecordsItsVerdict(t *testing.T) {
 	}
 
 	// A later failure replaces it rather than leaving a stale pass in place.
-	service.recordSelfTestEvidence(L7SelfTestResult{Outcome: L7SelfTestFail})
+	service.RecordSelfTestEvidenceForTest(L7SelfTestResult{Outcome: L7SelfTestFail})
 	after := state.Snapshot().L7
 	if after.SelfTestOutcome != "FAIL" {
 		t.Fatalf("a failing verdict did not replace the passing one: %q", after.SelfTestOutcome)

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/parsercells"
 )
 
 func newParserCellAPIFixture(t *testing.T, enabled bool) (*APIServer, *SettingsStore, *parserCellFakeHelper, *ParserCellManager) {
@@ -29,14 +31,16 @@ func newParserCellAPIFixture(t *testing.T, enabled bool) (*APIServer, *SettingsS
 		}
 	}
 	helper := newParserCellFakeHelper(t)
-	manager := NewParserCellManager(helper.cfg, server.state, store, nil, nil)
 	client, err := newParserCellClient(helper.cfg)
 	if err != nil {
 		t.Fatalf("parser cell API client: %v", err)
 	}
-	manager.client = client
-	manager.clientErr = nil
-	manager.now = func() time.Time { return time.Now() }
+	manager := parsercells.NewParserCellManager(helper.cfg, parsercells.Ports{
+		State:    server.state,
+		Settings: store,
+		Client:   client,
+		Now:      func() time.Time { return time.Now() },
+	})
 	if err := server.state.AttachParserCells(manager); err != nil {
 		t.Fatalf("attach parser cell manager: %v", err)
 	}
@@ -305,10 +309,10 @@ func TestParserCellsAPIHelperMissingIs503(t *testing.T) {
 		t.Fatal(err)
 	}
 	missing := filepath.Join(t.TempDir(), "absent")
-	manager := NewParserCellManager(ParserCellsConfig{Socket: missing, AuthKeyFile: missing,
+	manager := parsercells.NewParserCellManager(ParserCellsConfig{Socket: missing, AuthKeyFile: missing,
 		InputDir: filepath.Join(t.TempDir(), "in"), ImportsDir: filepath.Join(t.TempDir(), "out"),
 		RequestTimeoutMillis: 500, PeerUID: -1},
-		server.state, store, nil, nil)
+		parsercells.Ports{State: server.state, Settings: store})
 	manager.Configure(store.Get())
 	if err := server.state.AttachParserCells(manager); err != nil {
 		t.Fatal(err)

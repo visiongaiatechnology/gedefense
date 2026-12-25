@@ -41,7 +41,7 @@ Hinweis: `gateway/` nutzt kein Ed25519 für Vertrauensanker; die dortige `HMAC-S
 
 ### 2.2 HMAC-SHA-256 (nicht-test Produktionsdateien)
 
-`control/behavior.go`, `control/coreipc.go`, `control/deception.go`, `control/fabric_surface.go`, `control/mitigation_restore.go`, `control/parser_cells_client.go`, `control/permit_store_validate.go`, `control/rbac_auth.go`, `control/review_queue_store.go`, `control/runtime_settings_store.go`, `control/server_handlers_middleware.go`, `control/storage_crypto.go`, `control/tuf_epoch.go`, `control/xdr_log.go`; Rust-Core: `rust/gedefense-core/src/main.rs` u. a. (VGT3-IPC-MAC). Domänen: u. a. `VGT-GEDEFENSE-KDF-V1\x00`, `VGT-GEDEFENSE-AES256GCM-KEY-V1\x00`, `VGT-GEDEFENSE-INCIDENT-V2\x00`.
+`control/behavior.go`, `control/coreipc.go`, `control/deception.go`, `control/fabric_surface.go`, `control/mitigation_restore.go`, `control/internal/parsercells/`, `control/permit_store_validate.go`, `control/rbac_auth.go`, `control/review_queue_store.go`, `control/runtime_settings_store.go`, `control/server_handlers_middleware.go`, `control/storage_crypto.go`, `control/tuf_epoch.go`, `control/xdr_log.go`; Rust-Core: `rust/gedefense-core/src/main.rs` u. a. (VGT3-IPC-MAC). Domänen: u. a. `VGT-GEDEFENSE-KDF-V1\x00`, `VGT-GEDEFENSE-AES256GCM-KEY-V1\x00`, `VGT-GEDEFENSE-INCIDENT-V2\x00`.
 
 ### 2.3 IPC-Protokoll
 
@@ -49,7 +49,7 @@ Hinweis: `gateway/` nutzt kein Ed25519 für Vertrauensanker; die dortige `HMAC-S
 
 ### 2.4 Doku-/Tooling-Referenzen
 
-`CRYPTOGRAPHY.md` (Verfahrensübersicht, Domänenbeispiele), `RELEASE-KEYS.md`, `scripts/release-tool.py`, `scripts/vgt_release_security.py`, `scripts/package-artifacts.sh`.
+`docs/security/CRYPTOGRAPHY.md` (Verfahrensübersicht, Domänenbeispiele), `docs/security/RELEASE-KEYS.md`, `scripts/release-tool.py`, `scripts/vgt_release_security.py`, `scripts/package-artifacts.sh`.
 
 ---
 
@@ -551,5 +551,5 @@ Grundregeln:
 - FIPS 205, *Stateless Hash-Based Digital Signature Standard* (SLH-DSA), NIST, 2024: <https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.205.pdf>
 - NIST SP 800-185, *SHA-3 Derived Functions: cSHAKE, KMAC, TupleHash and ParallelHash*, 2016: <https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-185.pdf>
 - NIST Example Values (KMAC/KMACXOF-Samples): <https://csrc.nist.gov/projects/cryptographic-standards-and-guidelines/example-values>
-- `GEDEFENSE_6.3.2_PLAN.md`, Abschnitt AP 5; `CRYPTOGRAPHY.md`; `RELEASE-KEYS.md`
+- `GEDEFENSE_6.3.2_PLAN.md`, Abschnitt AP 5; `docs/security/CRYPTOGRAPHY.md`; `docs/security/RELEASE-KEYS.md`
 - Go-Standardbibliothek: `crypto/mldsa`, `crypto/sha3` (Go 1.27)

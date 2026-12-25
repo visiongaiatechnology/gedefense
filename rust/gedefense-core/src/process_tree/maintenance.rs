@@ -137,6 +137,27 @@ fn verify_panel_executable(pid: i32) -> bool {
     panel_path_metadata_verified(Path::new(&*text), true)
 }
 
+/// Packaged coreutils helpers that a root-owned hosting-panel daemon (e.g.
+/// aaPanel `BT-Task`) legitimately executes inside its closed panel systemd
+/// unit during `XDR.RANSOM_RENAME_STORM`. The executable path must still match
+/// a trusted system root and match `comm`.
+const PANEL_MAINTENANCE_HELPER_COMMS: &[&str] =
+    &["rm", "mv", "cp", "find", "tar", "gzip", "bzip2", "xz", "unzip"];
+
+fn verify_panel_helper_binary(pid: i32, comm: &str) -> bool {
+    if !PANEL_MAINTENANCE_HELPER_COMMS.contains(&comm) {
+        return false;
+    }
+    let Ok(exe) = fs::read_link(format!("/proc/{pid}/exe")) else {
+        return false;
+    };
+    let text = exe.to_string_lossy();
+    if text.ends_with(" (deleted)") || !under_trusted_root(&text) {
+        return false;
+    }
+    maintenance_comm_matches_exe(comm, &text)
+}
+
 fn verify_panel_process(pid: i32, comm: &str, cgroup_unit: &str) -> bool {
     if !PANEL_MAINTENANCE_SYSTEMD_UNITS
         .iter()
@@ -144,7 +165,9 @@ fn verify_panel_process(pid: i32, comm: &str, cgroup_unit: &str) -> bool {
     {
         return false;
     }
-    verify_panel_executable(pid) || verify_panel_interpreter_script(pid, comm)
+    verify_panel_executable(pid)
+        || verify_panel_interpreter_script(pid, comm)
+        || verify_panel_helper_binary(pid, comm)
 }
 
 /// Pure per-entry contract for the panel-maintenance exemption.

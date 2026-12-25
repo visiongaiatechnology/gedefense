@@ -24,7 +24,7 @@ import (
 	"time"
 )
 
-const version = "6.4.5-access"
+const version = "7.0.0-access"
 const cookieName = "__Host-vgt_gedefense_session"
 const csrfCookieName = "vgt_gedefense_login_csrf"
 
@@ -41,6 +41,7 @@ var (
 	showVersionFlag      = flag.Bool("version", false, "show version")
 	generateCertFlag     = flag.Bool("generate-self-signed", false, "generate a self-signed certificate and exit")
 	selfTestFlag         = flag.Bool("self-test-backend", false, "verify authenticated backend access and exit")
+	probeLivezFlag       = flag.Bool("probe-livez", false, "probe local gateway /gateway/livez over PQC TLS 1.3 and exit")
 	hashPasswordFlag     = flag.Bool("hash-password-stdin", false, "read a password from stdin and print an Argon2id record")
 	verifyPasswordFlag   = flag.Bool("verify-password-stdin", false, "verify a password from stdin against the record and exit")
 )
@@ -146,6 +147,12 @@ func main() {
 	loopbackListener := isLoopbackHost(strings.Trim(listenHost, "[]"))
 	if *generateCertFlag {
 		if err := generateSelfSigned(publicHost, *tlsCertFlag, *tlsKeyFlag); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if *probeLivezFlag {
+		if err := probeLivez(publicHost, *tlsCertFlag); err != nil {
 			log.Fatal(err)
 		}
 		return

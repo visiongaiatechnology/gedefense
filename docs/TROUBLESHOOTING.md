@@ -33,7 +33,7 @@ cat /sys/kernel/security/lsm
   sudo /usr/libexec/gedefense/gedefense-aide-canary-exclusion --check
   sudo /usr/libexec/gedefense/gedefense-aide-canary-exclusion --apply
   ```
-  Hosts without `/etc/aide/aide.conf.d` need no exclusion. Uninstall removes only the managed file: `sudo /usr/libexec/gedefense/gedefense-aide-canary-exclusion --remove`. See [`../ONECLICK-INSTALL.md`](../ONECLICK-INSTALL.md).
+  Hosts without `/etc/aide/aide.conf.d` need no exclusion. Uninstall removes only the managed file: `sudo /usr/libexec/gedefense/gedefense-aide-canary-exclusion --remove`. See [`operations/ONECLICK-INSTALL.md`](operations/ONECLICK-INSTALL.md).
 
 ### Cannot Promote `Canary → Enforce`
 - **Symptom:** Promotion endpoint refuses transition with empty allowlist error.

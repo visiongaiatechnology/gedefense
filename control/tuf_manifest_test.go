@@ -212,7 +212,7 @@ func tufTestRequireReason(t *testing.T, err error, want string) {
 }
 
 func TestTufManifestAcceptsTwoDistinctRoles(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")
@@ -240,7 +240,7 @@ func TestTufManifestAcceptsTwoDistinctRoles(t *testing.T) {
 }
 
 func TestTufManifestRejectsInsufficientThreshold(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")
@@ -307,7 +307,7 @@ func TestTufManifestRejectsInsufficientThreshold(t *testing.T) {
 }
 
 func TestTufManifestRejectsExpiredAndAbsurdSnapshot(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")
@@ -341,7 +341,7 @@ func TestTufManifestRejectsExpiredAndAbsurdSnapshot(t *testing.T) {
 }
 
 func TestTufManifestEpochStrictlyMonotonic(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")
@@ -375,7 +375,7 @@ func TestTufManifestEpochStrictlyMonotonic(t *testing.T) {
 }
 
 func TestTufManifestRejectsContentBindingMismatch(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")

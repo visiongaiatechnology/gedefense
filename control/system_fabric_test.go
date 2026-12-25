@@ -221,7 +221,7 @@ func TestSystemDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 	legacy.FabricVersion = 8
 	legacy.System = nil
 	legacy.Kinetic.VelocityLimit = 222
-	mac, err := seeded.mac(legacy)
+	mac, err := seeded.MAC(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}

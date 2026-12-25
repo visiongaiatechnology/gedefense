@@ -3,7 +3,7 @@
 
 .overview-connections-panel {
   margin-top: 20px;
-  border-top: 2px solid rgba(76, 201, 255, 0.55);
+  border-top: 2px solid color-mix(in srgb, var(--v7-accent) 55%, transparent);
 }
 
 .overview-conn-header {
@@ -13,7 +13,7 @@
   justify-content: space-between;
   gap: 14px;
   padding-bottom: 14px;
-  border-bottom: 1px solid rgba(82, 199, 255, 0.14);
+  border-bottom: 1px solid color-mix(in srgb, var(--v7-accent) 14%, transparent);
 }
 
 .overview-conn-title h3 {
@@ -44,8 +44,8 @@
   gap: 4px;
   padding: 3px;
   border-radius: 999px;
-  background: rgba(4, 12, 24, 0.75);
-  border: 1px solid rgba(82, 199, 255, 0.16);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 16%, transparent);
 }
 
 .overview-conn-filter {
@@ -61,7 +61,7 @@
 }
 
 .overview-conn-filter[aria-pressed='true'] {
-  background: rgba(76, 201, 255, 0.18);
+  background: color-mix(in srgb, var(--v7-accent) 18%, transparent);
   color: var(--highlight-cyan);
 }
 
@@ -78,8 +78,8 @@
   gap: 6px;
   padding: 4px 10px;
   border-radius: 8px;
-  background: rgba(5, 16, 31, 0.72);
-  border: 1px solid rgba(82, 199, 255, 0.12);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 12%, transparent);
   font-size: 0.68rem;
   color: var(--muted);
 }
@@ -94,9 +94,9 @@
 .overview-conn-table-wrap {
   width: 100%;
   overflow-x: auto;
-  border: 1px solid rgba(82, 199, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 12%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(3, 11, 22, 0.52);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 52%, transparent);
 }
 
 .overview-conn-table {
@@ -108,23 +108,23 @@
 .overview-conn-table th {
   text-align: left;
   padding: 9px 12px;
-  background: rgba(6, 18, 34, 0.92);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)) 92%, transparent);
   color: var(--muted-dark);
   font: 700 0.6rem/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  border-bottom: 1px solid rgba(82, 199, 255, 0.14);
+  border-bottom: 1px solid color-mix(in srgb, var(--v7-accent) 14%, transparent);
 }
 
 .overview-conn-table td {
   padding: 9px 12px;
   font-size: 0.74rem;
-  border-bottom: 1px solid rgba(82, 199, 255, 0.08);
+  border-bottom: 1px solid color-mix(in srgb, var(--v7-accent) 8%, transparent);
   vertical-align: middle;
 }
 
 .overview-conn-table tbody tr:hover {
-  background: rgba(76, 201, 255, 0.05);
+  background: color-mix(in srgb, var(--v7-accent) 5%, transparent);
 }
 
 .overview-conn-app {
@@ -156,8 +156,8 @@
   min-width: 26px;
   padding: 2px 5px;
   border-radius: 5px;
-  background: rgba(76, 201, 255, 0.12);
-  border: 1px solid rgba(76, 201, 255, 0.24);
+  background: color-mix(in srgb, var(--v7-accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 24%, transparent);
   color: var(--primary-ice);
   font: 700 0.62rem/1.2 ui-monospace, SFMono-Regular, Consolas, monospace;
 }

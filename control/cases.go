@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	statecore "github.com/visiongaiatechnology/gedefense/control/internal/state"
 )
 
 const (
@@ -28,40 +30,13 @@ const (
 	caseListMaxLimit = 500
 )
 
-type CaseObservation struct {
-	At      time.Time `json:"at"`
-	Source  string    `json:"source"`
-	Message string    `json:"message"`
-	Target  string    `json:"target,omitempty"`
-}
-
-type SecurityCase struct {
-	ID              string            `json:"id"`
-	Fingerprint     string            `json:"fingerprint"`
-	Title           string            `json:"title"`
-	Status          string            `json:"status"`
-	Severity        string            `json:"severity"`
-	Confidence      string            `json:"confidence"`
-	CreatedAt       time.Time         `json:"created_at"`
-	UpdatedAt       time.Time         `json:"updated_at"`
-	Observations    []CaseObservation `json:"observations"`
-	EvidenceIDs     []string          `json:"evidence_ids"`
-	RuleIDs         []string          `json:"rule_ids"`
-	Categories      []string          `json:"categories"`
-	Recommended     []string          `json:"recommended_actions"`
-	Resolution      string            `json:"resolution,omitempty"`
-	OccurrenceCount uint64            `json:"occurrence_count"`
-}
-
-type CaseStatus struct {
-	Healthy  bool           `json:"healthy"`
-	Revision uint64         `json:"revision"`
-	Count    int            `json:"count"`
-	Open     int            `json:"open"`
-	Cases    []SecurityCase `json:"cases"`
-	Repaired int            `json:"repaired,omitempty"`
-	Error    string         `json:"error,omitempty"`
-}
+// Wave 3 / State-Hub S3a: the case status DTOs moved to internal/state. The
+// aliases stay in this defining file (alias anchor A, not state_compat.go) so
+// every root reference keeps the same file-level anchor and the JSON/persistence
+// wire format stays byte-identical.
+type CaseObservation = statecore.CaseObservation
+type SecurityCase = statecore.SecurityCase
+type CaseStatus = statecore.CaseStatus
 
 type caseStore struct {
 	Schema   string         `json:"schema"`
@@ -414,12 +389,12 @@ func (e *CaseEngine) IngestIncident(incident XDRIncident) error {
 	if e.integrity != nil {
 		return e.integrity
 	}
-	policy := e.policy.effective()
-	if !policy.autoCreate {
+	policy := e.policy.Effective()
+	if !policy.AutoCreate {
 		return nil
 	}
 	// The score gate is what keeps a noisy detector from opening cases on its own.
-	if incident.Score < policy.minimumScore {
+	if incident.Score < policy.MinimumScore {
 		return nil
 	}
 	fingerprint := caseFingerprint(incident)
@@ -441,8 +416,8 @@ func (e *CaseEngine) IngestIncident(incident XDRIncident) error {
 		record.UpdatedAt = now
 		record.OccurrenceCount++
 		record.Severity = maximumCaseSeverity(record.Severity, incident.Severity)
-		record.Observations = boundedObservations(record.Observations, incidentObservation(incident), policy.maxObservations)
-		record.EvidenceIDs = appendUniqueBounded(record.EvidenceIDs, policy.maxEvidence, incident.ID)
+		record.Observations = boundedObservations(record.Observations, incidentObservation(incident), policy.MaxObservations)
+		record.EvidenceIDs = appendUniqueBounded(record.EvidenceIDs, policy.MaxEvidence, incident.ID)
 		record.RuleIDs = appendUniqueBounded(record.RuleIDs, 128, incident.RuleIDs...)
 		record.Categories = appendUniqueBounded(record.Categories, 64, incident.Categories...)
 		e.cases[id] = record
@@ -453,7 +428,7 @@ func (e *CaseEngine) IngestIncident(incident XDRIncident) error {
 		}
 		return nil
 	}
-	if len(e.cases) >= policy.maxCases {
+	if len(e.cases) >= policy.MaxCases {
 		return errors.New("case capacity exhausted")
 	}
 	id := "CS-" + randomID()
@@ -465,7 +440,7 @@ func (e *CaseEngine) IngestIncident(incident XDRIncident) error {
 		Status: "open", Severity: incident.Severity,
 		Confidence: caseConfidence(incident), CreatedAt: now, UpdatedAt: now,
 		Observations: []CaseObservation{incidentObservation(incident)},
-		EvidenceIDs:  appendUniqueBounded(nil, policy.maxEvidence, incident.ID),
+		EvidenceIDs:  appendUniqueBounded(nil, policy.MaxEvidence, incident.ID),
 		RuleIDs:      appendUniqueBounded(nil, 128, incident.RuleIDs...),
 		Categories:   appendUniqueBounded(nil, 64, incident.Categories...),
 		Recommended:  caseRecommendations(incident), OccurrenceCount: 1,
@@ -531,8 +506,8 @@ func (e *CaseEngine) Status(limit int) CaseStatus {
 	defer e.mu.Unlock()
 	// The lock is already held here, so the policy is read directly: policySnapshot
 	// takes e.mu, and a non-reentrant mutex turns that call into a self-deadlock.
-	// IngestIncident reads e.policy.effective() the same way for the same reason.
-	if limit < 1 || limit > e.policy.effective().listMaxLimit {
+	// IngestIncident reads e.policy.Effective() the same way for the same reason.
+	if limit < 1 || limit > e.policy.Effective().ListMaxLimit {
 		limit = 100
 	}
 	records := make([]SecurityCase, 0, len(e.cases))

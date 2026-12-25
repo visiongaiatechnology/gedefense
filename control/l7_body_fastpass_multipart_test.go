@@ -61,12 +61,7 @@ func TestL7LargeMultipartBinaryPDFAllowsCleanUploadAndBlocksHostileCases(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.airlock = airlock
-	for i, d := range engine.detectors {
-		if _, ok := d.(l7UploadDetector); ok {
-			engine.detectors[i] = l7UploadDetector{live: engine.live, airlock: airlock}
-		}
-	}
+	engine.SetAirlockForTest(newL7AirlockAdapterForTest(airlock))
 
 	// Simulate a compressed PDF (> 64 KiB) containing binary bytes that would
 	// match L7.CMD.SUBSTITUTION (`...` and $(...)) if scanned as raw text.
@@ -220,12 +215,7 @@ func BenchmarkL7InspectLargeMultipartPDF2MiB(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	engine.airlock = airlock
-	for i, d := range engine.detectors {
-		if _, ok := d.(l7UploadDetector); ok {
-			engine.detectors[i] = l7UploadDetector{live: engine.live, airlock: airlock}
-		}
-	}
+	engine.SetAirlockForTest(newL7AirlockAdapterForTest(airlock))
 
 	pdfBytes := append([]byte("%PDF-1.7\n1 0 obj\n<</Filter/FlateDecode>>\nstream\n"), bytes.Repeat([]byte("abc`xyz$(123)<tag>1234567890"), 75000)...)
 	pdfBytes = append(pdfBytes, []byte("\nendstream\nendobj\n%%EOF\n")...)

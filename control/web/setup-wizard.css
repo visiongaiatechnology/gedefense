@@ -9,10 +9,10 @@
   gap: 14px;
   padding: 16px 20px;
   margin-bottom: 18px;
-  border: 1px solid rgba(76, 201, 255, 0.36);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 36%, transparent);
   border-left: 3px solid var(--highlight-cyan);
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, rgba(11, 31, 56, 0.92), rgba(5, 13, 27, 0.95));
+  background: linear-gradient(135deg, color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 8%, var(--bg-deep, #06050b)) 92%, transparent), color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 95%, transparent));
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
@@ -53,8 +53,8 @@
   text-align: left;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid rgba(82, 199, 255, 0.12);
-  background: rgba(5, 16, 30, 0.65);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 12%, transparent);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 65%, transparent);
   color: var(--muted);
   font-size: 0.76rem;
   font-weight: 650;
@@ -63,13 +63,13 @@
 }
 
 .wizard-step-btn:hover {
-  border-color: rgba(76, 201, 255, 0.35);
+  border-color: color-mix(in srgb, var(--v7-accent) 35%, transparent);
   color: var(--text-bright);
 }
 
 .wizard-step-btn.active {
-  border-color: rgba(76, 201, 255, 0.52);
-  background: linear-gradient(90deg, rgba(76, 201, 255, 0.18), rgba(76, 201, 255, 0.04));
+  border-color: color-mix(in srgb, var(--v7-accent) 52%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--v7-accent) 18%, transparent), color-mix(in srgb, var(--v7-accent) 4%, transparent));
   color: var(--text-bright);
 }
 
@@ -79,7 +79,7 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: rgba(76, 201, 255, 0.14);
+  background: color-mix(in srgb, var(--v7-accent) 14%, transparent);
   color: var(--highlight-cyan);
   font: 700 0.66rem/1 ui-monospace, SFMono-Regular, Consolas, monospace;
   flex-shrink: 0;
@@ -99,9 +99,9 @@
 
 .wizard-code-box {
   position: relative;
-  border: 1px solid rgba(82, 199, 255, 0.18);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 18%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(2, 9, 19, 0.88);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 88%, transparent);
   overflow: hidden;
 }
 
@@ -111,8 +111,8 @@
   justify-content: space-between;
   gap: 10px;
   padding: 8px 12px;
-  border-bottom: 1px solid rgba(82, 199, 255, 0.12);
-  background: rgba(6, 19, 36, 0.85);
+  border-bottom: 1px solid color-mix(in srgb, var(--v7-accent) 12%, transparent);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)) 85%, transparent);
   font: 700 0.64rem/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
   color: var(--primary-ice);
   text-transform: uppercase;
@@ -144,9 +144,9 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 12px;
-  border: 1px solid rgba(82, 199, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 12%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(4, 14, 27, 0.72);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 72%, transparent);
 }
 
 .wizard-check-item strong {
@@ -170,7 +170,7 @@
   justify-content: space-between;
   gap: 10px;
   padding-top: 12px;
-  border-top: 1px solid rgba(82, 199, 255, 0.14);
+  border-top: 1px solid color-mix(in srgb, var(--v7-accent) 14%, transparent);
 }
 
 /* Situational Traffic-Light Hero Cockpit Enhancements */
@@ -186,8 +186,8 @@
   gap: 6px;
   padding: 9px 7px;
   border-radius: 999px;
-  background: rgba(2, 9, 19, 0.9);
-  border: 1px solid rgba(82, 199, 255, 0.24);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 24%, transparent);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   flex-shrink: 0;
 }
@@ -230,8 +230,8 @@
   gap: 6px;
   padding: 4px 10px;
   border-radius: 8px;
-  background: rgba(4, 14, 28, 0.72);
-  border: 1px solid rgba(82, 199, 255, 0.14);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 72%, transparent);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 14%, transparent);
   font-size: 0.68rem;
   color: var(--muted);
 }
@@ -253,8 +253,8 @@
 .hero-kpi-mini {
   padding: 8px 10px;
   border-radius: var(--radius-sm);
-  background: rgba(4, 13, 26, 0.76);
-  border: 1px solid rgba(82, 199, 255, 0.14);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 76%, transparent);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 14%, transparent);
   text-align: right;
 }
 

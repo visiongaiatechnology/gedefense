@@ -9,8 +9,9 @@ root=Path(sys.argv[1])
 ebpf=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'rust'/'gedefense-ebpf'/'src').rglob('*.rs')) if p.is_file())
 core=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'rust'/'gedefense-core'/'src').rglob('*.rs')) if p.is_file() and (not p.name.endswith('_tests.rs') or p.name == 'main_tests.rs' or 'main_tests' in p.parts))
 xdr=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('xdr*.go')) if not p.name.endswith('_test.go'))
-ipc=(root/'control'/'coreipc.go').read_text(encoding='utf-8')
-packages=(root/'control'/'package_integrity_linux.go').read_text(encoding='utf-8')
+ipc=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'coreipc').glob('*.go')) if not p.name.endswith('_test.go'))
+ipc+=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('coreipc_compat*.go')))
+packages=(root/'control'/'internal'/'integrity'/'package_integrity_linux.go').read_text(encoding='utf-8')
 server=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('server*.go')) if not p.name.endswith('_test.go'))
 required={
     'eBPF exec sensor': ['#[tracepoint]', 'gedefense_exec', 'EXEC_EVENTS.output::<ExecEvent>'],
@@ -28,7 +29,7 @@ required={
         '["EGRESS_EVENTS"]', 'take_egress_events',
     ],
     'privileged GaiaCells LSM broker': [
-        # v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: the link-pin
+        # v6.4.0 AP6.4 â€” Anchor nachgezogen, keine AbschwÃ¤chung: the link-pin
         # handoff moves the concrete load into link_handoff::attach_lsm; the
         # program/hook binding and a real program.load stay separately pinned.
         'Btf::from_sys_fs()', 'attach_cell_socket_lsm',
@@ -37,15 +38,15 @@ required={
         '["CELL_POLICY_DEL", cgroup_id]', '["CELL_LSM_EVENTS"]',
         'flag("require-bpf-lsm")',
     ],
-    'authenticated event client': ['func (c *CoreClient) ExecEvents()', 'parseCoreExecEvents'],
+    'authenticated event client': ['func (c *Client) ExecEvents()', 'parseCoreExecEvents'],
     'authenticated egress client': [
-        'func (c *CoreClient) EgressEvents()', 'parseCoreEgressDropEvents',
+        'func (c *Client) EgressEvents()', 'parseCoreEgressDropEvents',
     ],
     'authenticated GaiaCells LSM client': [
-        'func (c *CoreClient) CellPolicyEpoch()',
-        'func (c *CoreClient) CellPolicySet(',
-        'func (c *CoreClient) CellPolicyDelete(',
-        'func (c *CoreClient) CellLSMEvents()',
+        'func (c *Client) CellPolicyEpoch()',
+        'func (c *Client) CellPolicySet(',
+        'func (c *Client) CellPolicyDelete(',
+        'func (c *Client) CellLSMEvents()',
         'parseCoreCellLSMDenyEvents',
     ],
     'XDR event pipeline': ['ebpf-exec+procfs-fallback', 'readExecProcess', 'xdr.exec_sensor_fallback'],
@@ -102,7 +103,51 @@ root=Path(sys.argv[1])
 missing=[]
 
 def read(relative):
-    return (root/relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
     if anchor not in text:
@@ -118,21 +163,27 @@ ebpf=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'rust'/'gedefen
 core=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'rust'/'gedefense-core'/'src').rglob('*.rs')) if p.is_file() and (not p.name.endswith('_tests.rs') or p.name == 'main_tests.rs' or 'main_tests' in p.parts))
 core_flow=read('rust/gedefense-core/src/styx_flow.rs')
 ipc=read('control/coreipc.go')
-beacon=read('control/styx_beacon.go')
-# The Go StyX policy/sync anchors live across the VGT line-limit split
-# (styx_settings.go, styx_policy_plan.go, styx_syncer.go,
-# styx_syncer_status.go, styx_policy.go). Concatenate every production
-# control/styx_*.go file so the anchors stay pinned to the whole subsystem and a
-# future split into even more files cannot silently satisfy the gate with an
-# empty file set.
-styx_sources=sorted((root/'control').glob('styx_*.go'))
+# The Go StyX policy/sync anchors live across the validated settings plan
+# (internal/settings/module_styx*.go), the pure core in control/internal/styx
+# (Welle 4 / S1+S2+S3: egress, beacon, phase-2, syncer and cgroup identity) and
+# the root bridge (styx_policy.go, styx_compat.go). Concatenate every production
+# control/styx_*.go file and every production internal/styx/*.go file so the
+# anchors stay pinned to the whole subsystem and a future split into even more
+# files cannot silently satisfy the gate with an empty file set.
+styx_internal=sorted(p for p in (root/'control'/'internal'/'styx').glob('*.go') if not p.name.endswith('_test.go'))
+if not styx_internal:
+    missing.append('go-beacon: control/internal/styx has no production Go files')
+beacon='\n'.join(p.read_text(encoding='utf-8') for p in styx_internal)
+styx_sources=(sorted((root/'control').glob('styx_*.go'))
+              + sorted((root/'control'/'internal'/'settings').glob('module_styx*.go'))
+              + styx_internal)
 styx_sources=[path for path in styx_sources if not path.name.endswith('_test.go')]
 if 'styx_policy.go' not in {path.name for path in styx_sources}:
     missing.append('go-policy: control/styx_policy.go missing from the StyX source set')
 policy='\n'.join(path.read_text(encoding='utf-8') for path in styx_sources)
 xdr=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('xdr*.go')) if not p.name.endswith('_test.go'))
-runtime=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('runtime_settings*.go')) if not p.name.endswith('_test.go'))
-schema=read('control/fabric_schema.go')
+runtime=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'settings').glob('*.go')) if not p.name.endswith('_test.go'))
+schema=read('control/fabric_schema.go') + read('control/fabric_schema_definitions.go')
 server=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('server*.go')) if not p.name.endswith('_test.go'))
 
 # ABI-1: one shared, exactly 104-byte FlowEvent contract with a rejecting decoder.
@@ -202,8 +253,8 @@ need_match('go-beacon', beacon, 'a degraded sensor suppresses incidents instead 
            r'if b\.degraded \{\s*b\.suppressed\+\+\s*return false')
 need_match('go-beacon', beacon, 'a repeated overflow poll series degrades the sensor',
            r'b\.overflowPolls\+\+.*?if b\.overflowPolls >= 3 \{\s*b\.degraded = true')
-need('go-policy', policy, 'type styxPolicySyncer struct {')
-need('go-policy', policy, 'func (s *styxPolicySyncer) SyncIfDue(ctx context.Context) StyxSyncStatus {')
+need('go-policy', policy, 'type PolicySyncer struct {')
+need('go-policy', policy, 'func (s *PolicySyncer) SyncIfDue(ctx context.Context) StyxSyncStatus {')
 need('go-policy', policy, 's.core.StyxGlobal(0, 0)')
 need('go-policy', policy, 's.core.StyxModeSet(cell.CgroupID, cell.Mode, cell.Flags)')
 need_match('go-policy', policy, 'default namespace is disabled and off (no behaviour change)',
@@ -212,7 +263,7 @@ need('go-policy', policy, 'IPv6 cell rules cannot carry port/protocol restrictio
 need('go-policy', policy, 'a port rule requires a host CIDR (/32 or /128)')
 need('go-policy', policy, 'port range must be a single port or 0-65535')
 need('go-xdr', xdr, 'e.styxBeacon = NewStyxBeaconEngine(StyxBeaconConfig{')
-need('go-xdr', xdr, 'e.styxPolicy = NewStyxPolicySyncer(core, state, runtime)')
+need('go-xdr', xdr, 'e.styxPolicy = NewStyxPolicySyncer(styxCore, state, runtime)')
 need('go-xdr', xdr, 'events, dropped, flowErr := e.core.StyxFlowEvents()')
 need('go-xdr', xdr, 'e.recordStyxFlowBatch(events, dropped, now)')
 need('go-xdr', xdr, 'noteVerificationFailure("styx_flow_sensor"')

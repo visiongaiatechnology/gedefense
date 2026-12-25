@@ -1,6 +1,6 @@
 # GeDefense Linux 6.3.0 — Developer & Release Verification Guide
 
-> **Canonical Sources:** [`../Makefile`](../Makefile) · [`../BUILD-RUNBOOK.md`](../BUILD-RUNBOOK.md) · [`../CI-POLICY.md`](../CI-POLICY.md) · [`../TOOLCHAINS.lock`](../TOOLCHAINS.lock) · [`../BETA-TEST-PLAN.md`](../BETA-TEST-PLAN.md)
+> **Canonical Sources:** [`../Makefile`](../Makefile) · [`operations/BUILD-RUNBOOK.md`](operations/BUILD-RUNBOOK.md) · [`operations/CI-POLICY.md`](operations/CI-POLICY.md) · [`../TOOLCHAINS.lock`](../TOOLCHAINS.lock) · [`audits/BETA-TEST-PLAN.md`](audits/BETA-TEST-PLAN.md)
 
 ---
 

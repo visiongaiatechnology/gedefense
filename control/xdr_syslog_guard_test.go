@@ -19,12 +19,12 @@ func TestSyslogGuardBurstAndSkewDetection(t *testing.T) {
 	detector := newSyslogGuardDetector()
 	var hit *syslogGuardHit
 	for i := 0; i < syslogGuardBurstLimit-1; i++ {
-		if got := detector.observe(syslogTestLine("hardred-s20-stress", i, now.Format(time.RFC3339Nano)), now); got != nil {
+		if got := detector.Observe(syslogTestLine("hardred-s20-stress", i, now.Format(time.RFC3339Nano)), now); got != nil {
 			t.Fatalf("burst fired below threshold at line %d: %+v", i, got)
 		}
 	}
 	for i := syslogGuardBurstLimit - 1; i < syslogGuardBurstLimit+5; i++ {
-		if got := detector.observe(syslogTestLine("hardred-s20-stress", i, now.Format(time.RFC3339Nano)), now); got != nil {
+		if got := detector.Observe(syslogTestLine("hardred-s20-stress", i, now.Format(time.RFC3339Nano)), now); got != nil {
 			hit = got
 			break
 		}
@@ -32,14 +32,14 @@ func TestSyslogGuardBurstAndSkewDetection(t *testing.T) {
 	if hit == nil || hit.Tag != "hardred-s20-stress" || hit.Lines < syslogGuardBurstLimit {
 		t.Fatalf("syslog burst was not detected: %+v", hit)
 	}
-	if again := detector.observe(syslogTestLine("hardred-s20-stress", 9999, now.Format(time.RFC3339Nano)), now.Add(time.Second)); again != nil {
+	if again := detector.Observe(syslogTestLine("hardred-s20-stress", 9999, now.Format(time.RFC3339Nano)), now.Add(time.Second)); again != nil {
 		t.Fatalf("burst detector fired again inside cooldown: %+v", again)
 	}
 
 	skewDetector := newSyslogGuardDetector()
 	var skewHit *syslogGuardHit
 	for i := 0; i < syslogGuardSkewLimit; i++ {
-		skewHit = skewDetector.observe(syslogTestLine("hardred-s20-stress", i, now.Add(30*time.Second).Format(time.RFC3339Nano)), now)
+		skewHit = skewDetector.Observe(syslogTestLine("hardred-s20-stress", i, now.Add(30*time.Second).Format(time.RFC3339Nano)), now)
 	}
 	if skewHit == nil || skewHit.Skew < syslogGuardSkewLimit {
 		t.Fatalf("timestamp skew burst was not detected: %+v", skewHit)
@@ -53,7 +53,7 @@ func TestSyslogGuardBurstAndSkewDetection(t *testing.T) {
 			"2026-12-18T11:00:00.123456+00:00 host hardred-s20-stress[%d]: VGT_HARDRED_S20_STRESS seq=%d ts=%s",
 			2000+i, i, now.Add(-25*time.Second).Format(time.RFC3339Nano),
 		)
-		isoHit = isoDetector.observe(isoLine, now)
+		isoHit = isoDetector.Observe(isoLine, now)
 	}
 	if isoHit == nil || isoHit.Tag != "hardred-s20-stress" || isoHit.Skew < syslogGuardSkewLimit {
 		t.Fatalf("ISO-8601 rsyslog timestamp skew burst was not detected: %+v", isoHit)
@@ -64,12 +64,12 @@ func TestSyslogGuardIgnoresNormalTimestampsAndMalformedLines(t *testing.T) {
 	now := time.Date(2026, 12, 18, 11, 0, 0, 0, time.UTC)
 	detector := newSyslogGuardDetector()
 	for i := 0; i < syslogGuardSkewLimit*2; i++ {
-		if got := detector.observe(syslogTestLine("normal", i, now.Add(time.Duration(i%3)*time.Second).Format(time.RFC3339Nano)), now); got != nil {
+		if got := detector.Observe(syslogTestLine("normal", i, now.Add(time.Duration(i%3)*time.Second).Format(time.RFC3339Nano)), now); got != nil {
 			t.Fatalf("normal timestamps produced a hit: %+v", got)
 		}
 	}
 	for i := 0; i < 50; i++ {
-		if got := detector.observe("not a syslog line", now); got != nil {
+		if got := detector.Observe("not a syslog line", now); got != nil {
 			t.Fatalf("malformed line produced a hit: %+v", got)
 		}
 	}

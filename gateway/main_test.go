@@ -8,13 +8,12 @@ import (
 	"testing"
 )
 
-func TestHardenedTLSConfigPrioritizesPostQuantumWithClassicalFallback(t *testing.T) {
+func TestHardenedTLSConfigPrioritizesPostQuantumWithMinimumMLKEM(t *testing.T) {
 	t.Parallel()
 	want := []tls.CurveID{
+		tls.MLKEM1024,
 		tls.SecP384r1MLKEM1024,
 		tls.X25519MLKEM768,
-		tls.X25519,
-		tls.CurveP384,
 	}
 	for _, loopback := range []bool{true, false} {
 		config := hardenedTLSConfig(loopback)
@@ -29,6 +28,45 @@ func TestHardenedTLSConfigPrioritizesPostQuantumWithClassicalFallback(t *testing
 				t.Fatalf("loopback=%v curve[%d]=%v want %v", loopback, i, config.CurvePreferences[i], want[i])
 			}
 		}
+	}
+}
+
+func TestHardenedTLSHandshakeEnforcesMLKEM(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	srv.TLS = hardenedTLSConfig(false)
+	srv.StartTLS()
+	defer srv.Close()
+
+	// Every allowed ML-KEM group (MLKEM1024, SecP384r1MLKEM1024, X25519MLKEM768)
+	// must succeed and negotiate that exact group.
+	for _, wantCurve := range []tls.CurveID{tls.MLKEM1024, tls.SecP384r1MLKEM1024, tls.X25519MLKEM768} {
+		pqcClient := srv.Client()
+		tr := pqcClient.Transport.(*http.Transport).Clone()
+		tr.TLSClientConfig.MinVersion = tls.VersionTLS13
+		tr.TLSClientConfig.CurvePreferences = []tls.CurveID{wantCurve}
+		pqcClient.Transport = tr
+		resp, err := pqcClient.Get(srv.URL)
+		if err != nil {
+			t.Fatalf("PQC client (%v) failed: %v", wantCurve, err)
+		}
+		_ = resp.Body.Close()
+		if resp.TLS == nil || resp.TLS.CurveID != wantCurve {
+			t.Fatalf("negotiated curve = %v, want %v", resp.TLS, wantCurve)
+		}
+	}
+
+	// Classical-only X25519 client must be rejected.
+	legacyClient := srv.Client()
+	ltr := legacyClient.Transport.(*http.Transport).Clone()
+	ltr.TLSClientConfig.MinVersion = tls.VersionTLS13
+	ltr.TLSClientConfig.CurvePreferences = []tls.CurveID{tls.X25519}
+	legacyClient.Transport = ltr
+	if r, err := legacyClient.Get(srv.URL); err == nil {
+		_ = r.Body.Close()
+		t.Fatal("classical-only X25519 client succeeded against PQC-only gateway")
 	}
 }
 

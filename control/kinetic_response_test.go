@@ -196,7 +196,7 @@ func TestKineticResponseTTLAndRollback(t *testing.T) {
 	// userspace removal, kernel removal, policy persistence and evidence.
 	core := &mockNetworkBlockCore{blocked: map[string]bool{"203.0.113.99/32": true}}
 	future := now.Add(6 * time.Second)
-	reconciled, err := reconcileExpiredNetworkBlocks(future, state, core, nil, resp.cfg, nil)
+	reconciled, err := reconcileExpiredNetworkBlocks(future, state, core, nil, resp.ConfigForTest(), nil)
 	if err != nil {
 		t.Fatalf("failed to reconcile expired block: %v", err)
 	}
@@ -464,8 +464,8 @@ func TestKineticRollbackDoesNotCreatePhantomRepeatOffender(t *testing.T) {
 	if err := resp.RollbackApplied(first); err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.reputation) != 0 {
-		t.Fatalf("rolled-back action advanced reputation: %+v", resp.reputation)
+	if got := resp.ReputationLenForTest(); got != 0 {
+		t.Fatalf("rolled-back action advanced reputation: %d entries", got)
 	}
 
 	decision.Timestamp = now.Add(10 * time.Minute)
@@ -513,7 +513,7 @@ func TestKineticKernelApplyFailureCompensatesAndSignalsDivergence(t *testing.T) 
 func TestKineticResponseHonorsAutoContainScopeControls(t *testing.T) {
 	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
-	runtime := defaultRuntimeSettings(resp.cfg)
+	runtime := defaultRuntimeSettings(resp.ConfigForTest())
 	runtime.Kinetic.AutoContainSingleIP = false
 	resp.UpdateConfig(runtime.Kinetic, runtime.Network)
 
@@ -540,7 +540,7 @@ func TestKineticResponseHonorsAutoContainScopeControls(t *testing.T) {
 func TestKineticResponseUsesRuntimeSubnetSourceGate(t *testing.T) {
 	t.Parallel()
 	resp, _ := newTestResponseEngine(t)
-	runtime := defaultRuntimeSettings(resp.cfg)
+	runtime := defaultRuntimeSettings(resp.ConfigForTest())
 	runtime.Kinetic.SubnetMinSources = 4
 	resp.UpdateConfig(runtime.Kinetic, runtime.Network)
 

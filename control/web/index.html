@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="de" data-v7-theme="obsidian-champagne">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -25,6 +25,7 @@
   <link rel="stylesheet" href="/assets/setup-wizard.css">
   <link rel="stylesheet" href="/assets/css/updates.css">
   <link rel="stylesheet" href="/assets/compliance.css">
+  <link rel="stylesheet" href="/assets/v7-themes.css">
 <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
@@ -38,26 +39,45 @@
           <img class="brand-logo" src="/assets/gedefense-logo.png" alt="">
         </div>
         <div class="brand-copy">
-          <strong class="brand-title">GeDefense</strong>
-          <small class="brand-sub" data-i18n="brand.sub">LINUX DEFENSE // V6.4 VASILI</small>
+          <strong class="brand-title">GeDefense <span class="brand-v7-pill">V7</span></strong>
+          <span class="brand-edition-badge" data-v7-i18n="brand.edition">Community Edition</span>
         </div>
       </div>
 
-      <nav class="nav-stack">
-        <div class="nav-group">
-          <span class="nav-group-title" data-i18n="nav.group.overview">ÜBERSICHT</span>
-          <button class="nav-item active" type="button" data-view="overview" aria-current="page">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-            <b data-i18n="nav.overview">Übersicht</b>
+      <div class="v7-nav-tools">
+        <div class="v7-nav-search-wrap">
+          <svg viewBox="0 0 24 24" class="v7-nav-search-icon" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>
+          <input type="search" id="v7NavSearch" class="v7-nav-search" placeholder="Menü filtern …" data-v7-i18n-placeholder="nav.filterPlaceholder" aria-label="Navigationspunkte filtern" data-v7-i18n-aria="nav.filterAria" autocomplete="off" spellcheck="false">
+        </div>
+        <button type="button" id="v7NavToggleAll" class="v7-nav-toggle-all" title="Alle Gruppen auf-/zuklappen" data-v7-i18n-title="nav.toggleAll" aria-label="Alle Gruppen auf-/zuklappen" data-v7-i18n-aria="nav.toggleAll" aria-controls="sidebarNav">−</button>
+      </div>
+
+      <nav class="nav-stack" id="sidebarNav">
+        <div class="nav-group v7-nav-collapsible" data-nav-group="overview">
+          <button class="nav-group-title v7-nav-group-btn" type="button" aria-expanded="true" aria-controls="v7-nav-panel-overview">
+            <span class="v7-nav-group-label" data-i18n="nav.group.overview">ÜBERSICHT</span>
+            <span class="v7-nav-group-meta"><span class="v7-nav-group-count">3</span><svg viewBox="0 0 24 24" class="v7-nav-chev" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></span>
           </button>
-          <button class="nav-item" type="button" data-view="setup-wizard">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 3l2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L4.8 8.2l5-.7z"/></svg>
-            <b data-i18n="wizard.navTitle">Einrichtungsassistent</b>
-            <span class="nav-badge">AGENTS.md</span>
-          </button>
+          <div class="v7-nav-group-panel" id="v7-nav-panel-overview">
+            <div class="v7-nav-group-inner">
+              <button class="nav-item active" type="button" data-view="home" aria-current="page">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                <b data-v7-i18n="nav.home">Übersicht</b>
+              </button>
+              <button class="nav-item" type="button" data-view="statistic">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><line x1="6" y1="19" x2="6" y2="11"/><line x1="12" y1="19" x2="12" y2="5"/><line x1="18" y1="19" x2="18" y2="9"/></svg>
+                <b data-v7-i18n="nav.statistic">Statistic</b>
+              </button>
+              <button class="nav-item" type="button" data-view="setup-wizard">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 3l2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L4.8 8.2l5-.7z"/></svg>
+                <b data-i18n="wizard.navTitle">Einrichtungsassistent</b>
+                <span class="nav-badge">AGENTS.md</span>
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div class="nav-group">
+        <div class="nav-group" data-nav-group="titan">
           <span class="nav-group-title" data-i18n="nav.group.titan">TITAN</span>
           <button class="nav-item nav-item-titan" type="button" data-view="titan">
             <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 2.2l8 4.2v7.2c0 4.6-3.4 8.1-8 9.4-4.6-1.3-8-4.8-8-9.4V6.4z"/><path d="M12 7.3l4.4 2.3v3.5c0 2.4-1.9 4.3-4.4 5-2.5-.7-4.4-2.6-4.4-5V9.6z"/><path d="M12 10.4v3.8"/></svg>
@@ -66,145 +86,185 @@
           </button>
         </div>
 
-        <div class="nav-group">
-          <span class="nav-group-title" data-i18n="v61.exposure.group">WEB POSTURE</span>
-          <button class="nav-item" type="button" data-view="web-exposure">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.4 3.6 3.4 14.4 0 18M12 3c-3.4 3.6-3.4 14.4 0 18"/></svg>
-            <b data-i18n="v61.exposure.title">Web-Exposition</b>
+        <div class="nav-group v7-nav-collapsible is-collapsed" data-nav-group="web-posture">
+          <button class="nav-group-title v7-nav-group-btn" type="button" aria-expanded="false" aria-controls="v7-nav-panel-web-posture">
+            <span class="v7-nav-group-label" data-i18n="v61.exposure.group">WEB POSTURE</span>
+            <span class="v7-nav-group-meta"><span class="v7-nav-group-count">5</span><svg viewBox="0 0 24 24" class="v7-nav-chev" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></span>
           </button>
-          <button class="nav-item" type="button" data-view="worker-guard">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 21v-1.6a6.2 6.2 0 0 1 6.2-6.2h2.6a6.2 6.2 0 0 1 6.2 6.2V21"/></svg>
-            <b data-i18n="v61.workers.title">Worker-Integrität</b>
-          </button>
-          <button class="nav-item" type="button" data-view="tls-sensor">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M4 9a12 12 0 0 1 16 0M7 13a7 7 0 0 1 10 0M10.5 17a3 3 0 0 1 3 0"/><circle cx="12" cy="20" r="1"/></svg>
-            <b data-i18n="v61.tls.title">TLS-Sensor</b>
-          </button>
-          <button class="nav-item" type="button" data-view="lpe-guard">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l3 3"/></svg>
-            <b data-i18n="v61.lpe.title">LPE-Guard</b>
-          </button>
-          <button class="nav-item" type="button" data-view="edge-proxy">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M3 8h13M3 8l4-4M3 8l4 4M21 16H8M21 16l-4-4M21 16l-4 4"/></svg>
-            <b data-i18n="v61.edge.title">Edge-Proxy</b>
-          </button>
+          <div class="v7-nav-group-panel" id="v7-nav-panel-web-posture">
+            <div class="v7-nav-group-inner">
+              <button class="nav-item" type="button" data-view="web-exposure">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.4 3.6 3.4 14.4 0 18M12 3c-3.4 3.6-3.4 14.4 0 18"/></svg>
+                <b data-i18n="v61.exposure.title">Web-Exposition</b>
+              </button>
+              <button class="nav-item" type="button" data-view="worker-guard">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 21v-1.6a6.2 6.2 0 0 1 6.2-6.2h2.6a6.2 6.2 0 0 1 6.2 6.2V21"/></svg>
+                <b data-i18n="v61.workers.title">Worker-Integrität</b>
+              </button>
+              <button class="nav-item" type="button" data-view="tls-sensor">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M4 9a12 12 0 0 1 16 0M7 13a7 7 0 0 1 10 0M10.5 17a3 3 0 0 1 3 0"/><circle cx="12" cy="20" r="1"/></svg>
+                <b data-i18n="v61.tls.title">TLS-Sensor</b>
+              </button>
+              <button class="nav-item" type="button" data-view="lpe-guard">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14 9l3 3"/></svg>
+                <b data-i18n="v61.lpe.title">LPE-Guard</b>
+              </button>
+              <button class="nav-item" type="button" data-view="edge-proxy">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M3 8h13M3 8l4-4M3 8l4 4M21 16H8M21 16l-4-4M21 16l-4 4"/></svg>
+                <b data-i18n="v61.edge.title">Edge-Proxy</b>
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div class="nav-group">
-          <span class="nav-group-title" data-i18n="nav.group.protection">SCHUTZEBENEN</span>
-          <button class="nav-item" type="button" data-view="protection">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <b data-i18n="nav.protectionCenter">Protection Center</b>
+        <div class="nav-group v7-nav-collapsible" data-nav-group="protection">
+          <button class="nav-group-title v7-nav-group-btn" type="button" aria-expanded="true" aria-controls="v7-nav-panel-protection">
+            <span class="v7-nav-group-label" data-i18n="nav.group.protection">SCHUTZEBENEN</span>
+            <span class="v7-nav-group-meta"><span class="v7-nav-group-count">9</span><svg viewBox="0 0 24 24" class="v7-nav-chev" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></span>
           </button>
-          <button class="nav-item" type="button" data-view="compliance">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 3l8 4v5c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
-            <b data-i18n="nav.compliance">Compliance</b>
-            <span class="nav-badge-l7">EU</span>
-          </button>
-          <button class="nav-item" type="button" data-view="l7">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-            <b data-i18n="nav.applicationDefense">Application Defense</b>
-            <span class="nav-badge-l7">L7</span>
-          </button>
-          <button class="nav-item" type="button" data-view="cms">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
-            <b data-i18n="nav.cms">CMS Defense</b>
-            <span class="nav-badge-l7">CMS</span>
-          </button>
-          <button class="nav-item" type="button" data-view="xdr">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-            <b data-i18n="nav.xdr">GeDefense XDR</b>
-          </button>
-          <button class="nav-item" type="button" data-view="antispyware">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            <b data-i18n="nav.antispyware">Antispyware</b>
-            <span class="nav-badge-l7">AP-9</span>
-          </button>
-          <button class="nav-item" type="button" data-view="kinetic">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            <b data-i18n="nav.kinetic">Kinetic Defense</b>
-            <span class="nav-badge-l7">LIVE</span>
-          </button>
-          <button class="nav-item" type="button" data-view="threat-intel">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
-            <b data-i18n="nav.threatIntel">Threat Intelligence</b>
-          </button>
-          <button class="nav-item" type="button" data-view="network">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
-            <b data-i18n="nav.network">Netzwerk</b>
-          </button>
+          <div class="v7-nav-group-panel" id="v7-nav-panel-protection">
+            <div class="v7-nav-group-inner">
+              <button class="nav-item" type="button" data-view="protection">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <b data-i18n="nav.protectionCenter">Protection Center</b>
+              </button>
+              <button class="nav-item" type="button" data-view="compliance">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 3l8 4v5c0 5-3.5 8.5-8 9-4.5-.5-8-4-8-9V7l8-4z"/><path d="M9 12l2 2 4-4"/></svg>
+                <b data-i18n="nav.compliance">Compliance</b>
+                <span class="nav-badge-l7">EU</span>
+              </button>
+              <button class="nav-item" type="button" data-view="l7">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                <b data-i18n="nav.applicationDefense">Application Defense</b>
+                <span class="nav-badge-l7">L7</span>
+              </button>
+              <button class="nav-item" type="button" data-view="cms">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M4 4h16v16H4z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+                <b data-i18n="nav.cms">CMS Defense</b>
+                <span class="nav-badge-l7">CMS</span>
+              </button>
+              <button class="nav-item" type="button" data-view="xdr">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                <b data-i18n="nav.xdr">GeDefense XDR</b>
+              </button>
+              <button class="nav-item" type="button" data-view="antispyware">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                <b data-i18n="nav.antispyware">Antispyware</b>
+                <span class="nav-badge-l7">AP-9</span>
+              </button>
+              <button class="nav-item" type="button" data-view="kinetic">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <b data-i18n="nav.kinetic">Kinetic Defense</b>
+                <span class="nav-badge-l7">LIVE</span>
+              </button>
+              <button class="nav-item" type="button" data-view="threat-intel">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+                <b data-i18n="nav.threatIntel">Threat Intelligence</b>
+              </button>
+              <button class="nav-item" type="button" data-view="network">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+                <b data-i18n="nav.network">Netzwerk</b>
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div class="nav-group">
-          <span class="nav-group-title" data-i18n="nav.group.systemSecurity">SYSTEMSICHERHEIT</span>
-          <button class="nav-item" type="button" data-view="hardening">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-            <b data-i18n="view.hardening.title">Härtung</b>
+        <div class="nav-group v7-nav-collapsible is-collapsed" data-nav-group="system-security">
+          <button class="nav-group-title v7-nav-group-btn" type="button" aria-expanded="false" aria-controls="v7-nav-panel-system-security">
+            <span class="v7-nav-group-label" data-i18n="nav.group.systemSecurity">SYSTEMSICHERHEIT</span>
+            <span class="v7-nav-group-meta"><span class="v7-nav-group-count">5</span><svg viewBox="0 0 24 24" class="v7-nav-chev" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></span>
           </button>
-          <button class="nav-item" type="button" data-view="detection">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
-            <b data-i18n="view.detection.title">Angriffserkennung</b>
-          </button>
-          <button class="nav-item" type="button" data-view="integrity">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-            <b data-i18n="view.integrity.title">Integrität</b>
-          </button>
-          <button class="nav-item" type="button" data-view="boot">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-            <b data-i18n="view.boot.title">Boot Trust</b>
-          </button>
-          <button class="nav-item" type="button" data-view="policy">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="8" r="6"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>
-            <b data-i18n="nav.policy">Policy Trust</b>
-          </button>
+          <div class="v7-nav-group-panel" id="v7-nav-panel-system-security">
+            <div class="v7-nav-group-inner">
+              <button class="nav-item" type="button" data-view="hardening">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <b data-i18n="view.hardening.title">Härtung</b>
+              </button>
+              <button class="nav-item" type="button" data-view="detection">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                <b data-i18n="view.detection.title">Angriffserkennung</b>
+              </button>
+              <button class="nav-item" type="button" data-view="integrity">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                <b data-i18n="view.integrity.title">Integrität</b>
+              </button>
+              <button class="nav-item" type="button" data-view="boot">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                <b data-i18n="view.boot.title">Boot Trust</b>
+              </button>
+              <button class="nav-item" type="button" data-view="policy">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="8" r="6"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></svg>
+                <b data-i18n="nav.policy">Policy Trust</b>
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div class="nav-group">
-          <span class="nav-group-title" data-i18n="nav.group.operations">BETRIEB & INVESTIGATION</span>
-          <button class="nav-item" type="button" data-view="forensics">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <b data-i18n="nav.forensics">Forensik</b>
+        <div class="nav-group v7-nav-collapsible is-collapsed" data-nav-group="operations">
+          <button class="nav-group-title v7-nav-group-btn" type="button" aria-expanded="false" aria-controls="v7-nav-panel-operations">
+            <span class="v7-nav-group-label" data-i18n="nav.group.operations">BETRIEB &amp; INVESTIGATION</span>
+            <span class="v7-nav-group-meta"><span class="v7-nav-group-count">6</span><svg viewBox="0 0 24 24" class="v7-nav-chev" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></span>
           </button>
-          <button class="nav-item" type="button" data-view="release">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            <b data-i18n="nav.release">Beta Release</b>
-          </button>
-          <button class="nav-item" type="button" data-view="updates">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
-            <b data-i18n="nav.updates">Updates</b>
-          </button>
-          <button class="nav-item" type="button" data-view="settings">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            <b data-i18n="nav.settings">Fabric Settings</b>
-          </button>
-          <button class="nav-item" type="button" data-view="system">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-            <b data-i18n="nav.system">System</b>
-          </button>
+          <div class="v7-nav-group-panel" id="v7-nav-panel-operations">
+            <div class="v7-nav-group-inner">
+              <button class="nav-item" type="button" data-view="forensics">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <b data-i18n="nav.forensics">Forensik</b>
+              </button>
+              <button class="nav-item" type="button" data-view="release">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                <b data-i18n="nav.release">Beta Release</b>
+              </button>
+              <button class="nav-item" type="button" data-view="updates">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 16V4"/><path d="M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+                <b data-i18n="nav.updates">Updates</b>
+              </button>
+              <button class="nav-item" type="button" data-view="settings">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <b data-i18n="nav.settings">Fabric Settings</b>
+              </button>
+              <button class="nav-item" type="button" data-view="system">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                <b data-i18n="nav.system">System</b>
+              </button>
+              <button class="nav-item" type="button" data-view="guardian">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/><path d="M9 7h6"/></svg>
+                <b data-v7-i18n="guardian.nav">Guardian</b>
+                <span class="nav-badge">P2P</span>
+              </button>
+            </div>
+          </div>
         </div>
 
-        <div class="nav-group">
-          <span class="nav-group-title" data-i18n="v61.v6.group">V6.3 FABRIC</span>
-          <button class="nav-item" type="button" data-view="styx">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M3 7c3.5 0 3.5 5 7 5s3.5-5 7-5M3 17c3.5 0 3.5-5 7-5s3.5 5 7 5"/></svg>
-            <b data-i18n="v61.v6.styx.title">StyX Egress</b>
+        <div class="nav-group v7-nav-collapsible is-collapsed" data-nav-group="fabric">
+          <button class="nav-group-title v7-nav-group-btn" type="button" aria-expanded="false" aria-controls="v7-nav-panel-fabric">
+            <span class="v7-nav-group-label" data-i18n="v61.v6.group">V6.3 FABRIC</span>
+            <span class="v7-nav-group-meta"><span class="v7-nav-group-count">5</span><svg viewBox="0 0 24 24" class="v7-nav-chev" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></span>
           </button>
-          <button class="nav-item" type="button" data-view="titan-exec">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10l3 2.5-3 2.5M13 15h4"/></svg>
-            <b data-i18n="v61.v6.titan.title">Titan Exec</b>
-          </button>
-          <button class="nav-item" type="button" data-view="parser-cells">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><circle cx="17" cy="17" r="4"/></svg>
-            <b data-i18n="v61.v6.cells.title">Parser Cells</b>
-          </button>
-          <button class="nav-item" type="button" data-view="lockdown">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 2.2l8 4.2v7.2c0 4.6-3.4 8.1-8 9.4-4.6-1.3-8-4.8-8-9.4V6.4z"/><path d="M9.4 9.4l5.2 5.2M14.6 9.4l-5.2 5.2"/></svg>
-            <b data-i18n="v61.v6.lockdown.title">Lockdown</b>
-          </button>
-          <button class="nav-item" type="button" data-view="witness">
-            <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="10" r="6"/><path d="M9.2 10l2 2 3.6-3.6M8 15.6L7 22l5-3 5 3-1-6.4"/></svg>
-            <b data-i18n="v61.v6.witness.title">Witness</b>
-          </button>
+          <div class="v7-nav-group-panel" id="v7-nav-panel-fabric">
+            <div class="v7-nav-group-inner">
+              <button class="nav-item" type="button" data-view="styx">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M3 7c3.5 0 3.5 5 7 5s3.5-5 7-5M3 17c3.5 0 3.5-5 7-5s3.5 5 7 5"/></svg>
+                <b data-i18n="v61.v6.styx.title">StyX Egress</b>
+              </button>
+              <button class="nav-item" type="button" data-view="titan-exec">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 10l3 2.5-3 2.5M13 15h4"/></svg>
+                <b data-i18n="v61.v6.titan.title">Titan Exec</b>
+              </button>
+              <button class="nav-item" type="button" data-view="parser-cells">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><circle cx="17" cy="17" r="4"/></svg>
+                <b data-i18n="v61.v6.cells.title">Parser Cells</b>
+              </button>
+              <button class="nav-item" type="button" data-view="lockdown">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><path d="M12 2.2l8 4.2v7.2c0 4.6-3.4 8.1-8 9.4-4.6-1.3-8-4.8-8-9.4V6.4z"/><path d="M9.4 9.4l5.2 5.2M14.6 9.4l-5.2 5.2"/></svg>
+                <b data-i18n="v61.v6.lockdown.title">Lockdown</b>
+              </button>
+              <button class="nav-item" type="button" data-view="witness">
+                <svg viewBox="0 0 24 24" class="nav-icon-svg"><circle cx="12" cy="10" r="6"/><path d="M9.2 10l2 2 3.6-3.6M8 15.6L7 22l5-3 5 3-1-6.4"/></svg>
+                <b data-i18n="v61.v6.witness.title">Witness</b>
+              </button>
+            </div>
+          </div>
         </div>
       </nav>
 
@@ -221,6 +281,7 @@
       </div>
     </aside>
 
+
     <div class="main-column">
       <header class="topbar">
         <div class="topbar-left">
@@ -228,8 +289,8 @@
             <svg viewBox="0 0 24 24" class="nav-icon-svg"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
           <div>
-            <p id="viewEyebrow" class="eyebrow" data-i18n="view.overview.eyebrow">SOVEREIGN DEFENSE FABRIC</p>
-            <h1 id="viewTitle" data-i18n="view.overview.title">Übersicht</h1>
+            <p id="viewEyebrow" class="eyebrow">SCHUTZKOMMANDO · V7</p>
+            <h1 id="viewTitle">Übersicht</h1>
           </div>
         </div>
 
@@ -251,6 +312,18 @@
         </div>
       </header>
 
+      <!-- Test-mode warning: informational and non-blocking. It stays hidden until
+           /api/v1/status reports test_mode.active === true; content is written as
+           text only (no inline handlers, no HTML sinks). -->
+      <div id="testModeBanner" class="test-mode-banner" role="status" aria-live="polite" aria-atomic="true" hidden>
+        <span class="test-mode-indicator" aria-hidden="true"></span>
+        <div class="test-mode-copy">
+          <strong id="testModeTitle" data-i18n="testMode.title">WARNUNG: TEST-MODE AKTIV (block_without_ban)</strong>
+          <span id="testModeDetail" class="test-mode-detail"></span>
+          <span class="test-mode-note" data-i18n="testMode.note">Erkennung, Incidents und Evidence bleiben aktiv.</span>
+        </div>
+      </div>
+
       <div id="connectionBanner" class="connection-banner" role="status" aria-live="polite" hidden>
         <span class="connection-indicator" aria-hidden="true"></span>
         <div class="connection-copy">
@@ -270,8 +343,79 @@
       </div>
 
       <main id="workspace" class="workspace">
-        <!-- 1. OVERVIEW VIEW -->
-        <section class="view active" data-page="overview" aria-labelledby="overviewHeading">
+        <!-- 0. V7 HOME OVERVIEW (default landing route #home) -->
+        <section class="view active v7-home" id="v7HomeView" data-page="home" aria-labelledby="homeHeading">
+          <h2 id="homeHeading" class="sr-only" data-v7-i18n="home.title">Übersicht</h2>
+
+          <section id="v7HomeHero" class="v7h-hero is-neutral" aria-live="polite">
+            <div class="v7h-ring-wrap">
+              <svg viewBox="0 0 160 160" class="v7h-ring" aria-hidden="true">
+                <circle cx="80" cy="80" r="74" class="v7h-ring-orbit"/>
+                <circle cx="80" cy="80" r="62" class="v7h-ring-track"/>
+                <circle id="v7HomeRingProgress" cx="80" cy="80" r="62" class="v7h-ring-progress" stroke-dasharray="389.56" stroke-dashoffset="389.56"/>
+              </svg>
+              <div class="v7h-ring-center">
+                <strong id="v7HomeScore" class="v7h-ring-val">—</strong>
+                <span id="v7HomeScoreLabel" class="v7h-ring-lbl">—</span>
+              </div>
+            </div>
+            <div class="v7h-hero-body">
+              <div class="v7h-hero-pills">
+                <span id="v7HomeVerdictPill" class="v7h-state-pill is-neutral">STATUS UNBEKANNT</span>
+                <span id="v7HomeNodeMeta" class="v7h-node-meta"></span>
+              </div>
+              <h3 id="v7HomeVerdict" class="v7h-hero-title">Schutzlage wird geladen …</h3>
+              <p id="v7HomeSummary" class="v7h-hero-desc"></p>
+              <div class="v7h-hero-stats">
+                <div class="v7h-stat"><span data-v7-i18n="home.kpi.modules">Module aktiv</span><strong id="v7HomeKpiModules">—</strong></div>
+                <div class="v7h-stat"><span data-v7-i18n="home.kpi.blocked24h">Abgewehrt 24h</span><strong id="v7HomeKpiBlocked">—</strong></div>
+                <div class="v7h-stat"><span data-v7-i18n="home.kpi.hardening">Hardening</span><strong id="v7HomeKpiHardening">—</strong></div>
+                <div class="v7h-stat"><span data-v7-i18n="home.kpi.evidence">Evidence</span><strong id="v7HomeKpiEvidence">—</strong></div>
+              </div>
+            </div>
+            <div class="v7h-hero-actions">
+              <button id="v7HomeOpenStatistic" class="button button-primary" type="button" data-v7-i18n="home.action.statistic">Statistic &amp; Weltkarte →</button>
+              <button id="v7HomeOpenProtection" class="button button-quiet" type="button" data-v7-i18n="home.action.protection">Protection Center</button>
+              <button id="v7HomeRefresh" class="button button-quiet" type="button" data-v7-i18n="home.action.refresh">Aktualisieren</button>
+            </div>
+          </section>
+
+          <section class="v7h-panel" aria-labelledby="v7HomeChainHeading">
+            <div class="v7h-panel-head">
+              <span class="v7h-eyebrow" data-v7-i18n="home.chain.eyebrow">ABWEHRKETTE · ECHTZEIT</span>
+              <h3 id="v7HomeChainHeading" data-v7-i18n="home.chain.title">Vom Netzwerkpaket bis zur signierten Beweiskette</h3>
+            </div>
+            <div id="v7HomeChain" class="v7h-chain"></div>
+          </section>
+
+          <section aria-labelledby="v7HomeModulesHeading">
+            <h2 id="v7HomeModulesHeading" class="sr-only" data-v7-i18n="home.moduleHeading">Modulstatus</h2>
+            <div id="v7HomeModules" class="v7h-matrix"></div>
+          </section>
+
+          <section class="v7h-bottom">
+            <div class="v7h-panel">
+              <div class="v7h-panel-head">
+                <span class="v7h-eyebrow" data-v7-i18n="home.gaps.eyebrow">HANDLUNGSBEDARF</span>
+                <h3 data-v7-i18n="home.gaps.title">Schutzlücken &amp; Hinweise</h3>
+              </div>
+              <div id="v7HomeGaps"></div>
+            </div>
+            <div class="v7h-panel">
+              <div class="v7h-panel-head v7h-head-row">
+                <div>
+                  <span class="v7h-eyebrow" data-v7-i18n="home.events.eyebrow">LETZTE EREIGNISSE</span>
+                  <h3 data-v7-i18n="home.events.title">Live-Sicherheitsmeldungen</h3>
+                </div>
+                <button id="v7HomeAllEvents" class="v7h-link-btn" type="button" data-v7-i18n="home.events.all">Alle in Statistic →</button>
+              </div>
+              <ul id="v7HomeEvents" class="v7h-ev-list"></ul>
+            </div>
+          </section>
+        </section>
+
+        <!-- 1. STATISTIC VIEW (the unchanged legacy overview dashboard, #statistic) -->
+        <section class="view" data-page="overview" aria-labelledby="overviewHeading" hidden>
           <div id="overviewFirstRunWizard" class="wizard-first-run" hidden>
             <div>
               <p class="eyebrow m-0" data-i18n="wizard.firstRun.kicker">NEUE INSTALLATION // SCHNELLSTART</p>
@@ -4138,6 +4282,8 @@
     </article>
   </section>
 
+  <section class="view" id="view-guardian" data-page="guardian" aria-labelledby="guardianHeading" hidden></section>
+
       </main>
     </div>
   </div>
@@ -4539,5 +4685,7 @@
   </div>
 
   <div id="toastRegion" class="toast-region" aria-live="polite"></div>
+  <script src="/assets/v7-i18n.js"></script>
+  <script src="/assets/v7-switcher.js"></script>
 </body>
 </html>

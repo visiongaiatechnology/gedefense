@@ -130,6 +130,7 @@ func TestPermitV2TamperAndDowngradeRejected(t *testing.T) {
 }
 
 func TestPermitV1LegacyDualVerifyWindow(t *testing.T) {
+	t.Setenv(pqcLegacyVerifyEnv, "1")
 	dir := t.TempDir()
 	verifyKey, signKey := permitTestKeypair(t)
 	broker := newBoundPermitTestBroker(t, dir, verifyKey, signKey)

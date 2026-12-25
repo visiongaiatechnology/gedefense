@@ -15,7 +15,96 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	statecore "github.com/visiongaiatechnology/gedefense/control/internal/state"
+	titanexec "github.com/visiongaiatechnology/gedefense/control/internal/titan/exec"
+	titanintegrity "github.com/visiongaiatechnology/gedefense/control/internal/titan/integrity"
 )
+
+// titanExecEventSink returns an untyped nil interface when state is nil so the
+// Layer-3 syncer never receives a typed-nil EventSink.
+func titanExecEventSink(state *State) statecore.EventSink {
+	if state == nil {
+		return nil
+	}
+	return state
+}
+
+type titanExecPackageVerifier struct {
+	inner titanPackageVerifier
+}
+
+func (a titanExecPackageVerifier) Owner(ctx context.Context, path string) (titanexec.PackageOwner, bool, error) {
+	if a.inner == nil {
+		return titanexec.PackageOwner{}, false, nil
+	}
+	owner, owned, err := a.inner.Owner(ctx, path)
+	return titanexec.PackageOwner{Manager: owner.Manager, Package: owner.Package}, owned, err
+}
+
+type titanExecBaselineLookup struct {
+	fim *FIMEngine
+}
+
+func (a *titanExecBaselineLookup) TitanBaselineRecord(path string) (titanexec.BaselineRecord, uint64, bool) {
+	if a == nil || a.fim == nil {
+		return titanexec.BaselineRecord{}, 0, false
+	}
+	record, generation, exists := a.fim.TitanBaselineRecord(path)
+	if !exists {
+		return titanexec.BaselineRecord{}, generation, false
+	}
+	return titanexec.BaselineRecord{SHA256: record.SHA256, Size: record.Size}, generation, true
+}
+
+func titanExecReadIdentity(path string, maxBytes int64) titanexec.FileIdentity {
+	id := titanintegrity.ReadFileIdentity(path, maxBytes)
+	return titanexec.FileIdentity{
+		SHA256:  id.SHA256,
+		Size:    id.Size,
+		Exists:  id.Exists,
+		Regular: id.Regular,
+		Symlink: id.Symlink,
+		Error:   id.Error,
+	}
+}
+
+func newTitanExecPlanDeps(state *State) titanexec.PlanDeps {
+	deps := titanexec.PlanDeps{
+		Packages:     titanExecPackageVerifier{inner: newTitanPackageVerifier()},
+		ReadIdentity: titanExecReadIdentity,
+	}
+	if state != nil {
+		if fim := state.FIM(); fim != nil {
+			deps.FIM = &titanExecBaselineLookup{fim: fim}
+		}
+	}
+	return deps
+}
+
+// titanIntegrityBaselineLookup adapts *FIMEngine to the narrow Layer-3 port
+// without altering the integrityErr -> false fail-closed semantics.
+type titanIntegrityBaselineLookup struct {
+	fim *FIMEngine
+}
+
+func newTitanIntegrityBaselineLookup(fim *FIMEngine) titanintegrity.BaselineLookup {
+	if fim == nil {
+		return nil
+	}
+	return &titanIntegrityBaselineLookup{fim: fim}
+}
+
+func (a *titanIntegrityBaselineLookup) TitanBaselineRecord(path string) (titanintegrity.BaselineRecord, uint64, bool) {
+	if a == nil || a.fim == nil {
+		return titanintegrity.BaselineRecord{}, 0, false
+	}
+	record, generation, exists := a.fim.TitanBaselineRecord(path)
+	if !exists {
+		return titanintegrity.BaselineRecord{}, generation, false
+	}
+	return titanintegrity.BaselineRecord{SHA256: record.SHA256, Size: record.Size}, generation, true
+}
 
 // titanStateContext exposes only the time of recent XDR incidents. It is used as
 // a temporal risk input, never as actor attribution.

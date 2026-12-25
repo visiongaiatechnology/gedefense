@@ -4,9 +4,7 @@
 package main
 
 import (
-	"errors"
 	"fmt"
-	"syscall"
 	"time"
 )
 
@@ -204,7 +202,7 @@ func (e *XDREngine) SecCritQuotaReport() SecCritQuotaReport {
 	// 3. Quarantine filesystem reserve minimum. Report-only: a low reserve is
 	//    surfaced as degraded capability but never changes quarantine behaviour.
 	if e.airlock != nil {
-		report.QuarantineDir = e.airlock.quarantineDir
+		report.QuarantineDir = e.airlock.QuarantineDir()
 		if report.QuarantineDir == "" {
 			report.QuarantineOK = false
 			addReason("quarantine directory is not configured")
@@ -223,17 +221,4 @@ func (e *XDREngine) SecCritQuotaReport() SecCritQuotaReport {
 	}
 	report.Degraded = reasons
 	return report
-}
-
-// secCritFilesystemFreeBytes returns the unprivileged-available free bytes of
-// the filesystem containing path (statfs, no shell).
-func secCritFilesystemFreeBytes(path string) (uint64, error) {
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(path, &stat); err != nil {
-		return 0, err
-	}
-	if stat.Bsize <= 0 {
-		return 0, errors.New("filesystem block size is not positive")
-	}
-	return stat.Bavail * uint64(stat.Bsize), nil
 }

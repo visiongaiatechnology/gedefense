@@ -12,7 +12,7 @@ func TestStyxEgress_CloudMetadataSSRFBlock(t *testing.T) {
 	correlator := NewIncidentCorrelator(1800 * time.Second)
 	var capturedIncident *XDRIncident
 
-	engine := NewStyxEngine(EgressModeDefaultDeny, correlator, func(inc XDRIncident) error {
+	engine := NewStyxEngine(EgressModeDefaultDeny, styxStoryIngestor{correlator}, func(inc XDRIncident) error {
 		capturedIncident = &inc
 		return nil
 	})
@@ -104,7 +104,7 @@ func TestStyxEgress_ThreatIntelBlock(t *testing.T) {
 	var capturedIncident *XDRIncident
 
 	// Engine in Monitored mode (which normally permits all traffic)
-	engine := NewStyxEngine(EgressModeMonitored, correlator, func(inc XDRIncident) error {
+	engine := NewStyxEngine(EgressModeMonitored, styxStoryIngestor{correlator}, func(inc XDRIncident) error {
 		capturedIncident = &inc
 		return nil
 	})

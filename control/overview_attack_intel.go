@@ -68,11 +68,11 @@ type OverviewAttackCounters struct {
 
 // OverviewAttackTelemetry backs the live attack classification panel on Overview.
 type OverviewAttackTelemetry struct {
-	WindowHours     int                      `json:"window_hours"`
-	WindowMode      string                   `json:"window_mode"` // 24h | history
-	Counters        OverviewAttackCounters   `json:"counters"`
-	TopAttackTypes  []OverviewAttackTypeStat `json:"top_attack_types"`
-	GeneratedAt     time.Time                `json:"generated_at"`
+	WindowHours    int                      `json:"window_hours"`
+	WindowMode     string                   `json:"window_mode"` // 24h | history
+	Counters       OverviewAttackCounters   `json:"counters"`
+	TopAttackTypes []OverviewAttackTypeStat `json:"top_attack_types"`
+	GeneratedAt    time.Time                `json:"generated_at"`
 }
 
 type attackObservation struct {
@@ -423,12 +423,12 @@ type attackTypeAcc struct {
 	blocked     int
 	observeOnly int
 	hits        int
-	localOnly int
-	latestAt  time.Time
-	ips       map[string]struct{}
-	rules     []string
-	ruleSet   map[string]struct{}
-	countries map[string]*attackCountryAcc
+	localOnly   int
+	latestAt    time.Time
+	ips         map[string]struct{}
+	rules       []string
+	ruleSet     map[string]struct{}
+	countries   map[string]*attackCountryAcc
 }
 
 func aggregateAttackTelemetryObservations(

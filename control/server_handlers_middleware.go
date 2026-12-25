@@ -368,7 +368,7 @@ func (s *APIServer) auth(next http.HandlerFunc) http.HandlerFunc {
 			// reaches this branch, so another source's failures cannot lock the
 			// operator out of their own platform: the lockout bounds guessing, it is
 			// not a second factor.
-			if locked, retryAfter := s.tokenLockout().locked(remote); locked {
+			if locked, retryAfter := s.tokenLockout().Locked(remote); locked {
 				w.Header().Set("Retry-After", retryAfterSeconds(retryAfter))
 				http.Error(w, "authentication temporarily locked", http.StatusTooManyRequests)
 				return
@@ -381,7 +381,7 @@ func (s *APIServer) auth(next http.HandlerFunc) http.HandlerFunc {
 				http.Error(w, "authentication rate limit exceeded", http.StatusTooManyRequests)
 				return
 			}
-			if _, _, fresh := s.tokenLockout().fail(remote); fresh {
+			if _, _, fresh := s.tokenLockout().Fail(remote); fresh {
 				s.reportRBACEvent("warning", "rbac.lockout",
 					"Management-API authentication locked out a source after repeated unknown credentials")
 			}
@@ -390,7 +390,7 @@ func (s *APIServer) auth(next http.HandlerFunc) http.HandlerFunc {
 			http.Error(w, "authorization required", http.StatusUnauthorized)
 			return
 		}
-		s.tokenLockout().success(remoteIdentity(r.RemoteAddr))
+		s.tokenLockout().Success(remoteIdentity(r.RemoteAddr))
 		if !s.limiter.Allow(s.authenticatedRateIdentity(r, got), now) {
 			w.Header().Set("Retry-After", "2")
 			http.Error(w, "rate limit exceeded", http.StatusTooManyRequests)

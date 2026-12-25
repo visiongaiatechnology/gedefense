@@ -239,8 +239,7 @@ export const getFabricDrift = () => api('/api/v1/settings/drift');
 export const exportFabricSettings = () => api('/api/v1/settings/export', { method: 'POST', json: {} });
 export const previewFabricImport = bundle => api('/api/v1/settings/import/preview', {
   method: 'POST',
-  body: JSON.stringify(bundle),
-  headers: { 'Content-Type': 'application/json' }
+  json: bundle
 });
 export const applyFabricImport = (token, expectedRevision) => api('/api/v1/settings/import/apply', {
   method: 'POST',

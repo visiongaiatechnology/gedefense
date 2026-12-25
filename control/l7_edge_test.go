@@ -113,7 +113,7 @@ func TestL7EdgeForwardsAllowedRequestAndStripsInternalMetadata(t *testing.T) {
 	if observedForwardedFor != "198.51.100.44" || observedForwardedProto != "https" {
 		t.Fatalf("untrusted forwarding headers survived: for=%q proto=%q", observedForwardedFor, observedForwardedProto)
 	}
-	if status := service.state.L7Status(); !status.InlineHealthy || status.InlineRequestsTotal != 1 {
+	if status := l7EdgeState(service).L7Status(); !status.InlineHealthy || status.InlineRequestsTotal != 1 {
 		t.Fatalf("unexpected inline status: %#v", status)
 	}
 }
@@ -123,7 +123,7 @@ func TestL7EdgeBlocksBeforeUpstreamWhenReleaseGateAllows(t *testing.T) {
 	_, engine, client, hits := newL7EdgeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "block")
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 	req := newL7EdgeRequest(t, http.MethodGet, "/?q=%2555NION%2520SELECT%2520password%2520FROM%2520users--", nil)
 	resp, err := client.Do(req)
 	if err != nil {
@@ -143,7 +143,7 @@ func TestL7EdgeInspectsGzipBodyWithoutChangingUpstreamPayload(t *testing.T) {
 	_, engine, client, hits := newL7EdgeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "block")
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 	var compressed bytes.Buffer
 	zw := gzip.NewWriter(&compressed)
 	_, _ = zw.Write([]byte(`{"value":"<script>alert(1)</script>"}`))
@@ -200,7 +200,7 @@ func TestL7EdgeObservesResponseLeakWithoutCorruptingBody(t *testing.T) {
 	if string(data) != "SQLSTATE[42000]: syntax error near secret_table" {
 		t.Fatalf("response body changed during inspection: %q", data)
 	}
-	status := service.state.L7Status()
+	status := l7EdgeState(service).L7Status()
 	if status.ResponsesInspectedTotal != 1 || status.ResponseFindingsTotal == 0 {
 		t.Fatalf("response inspection metrics missing: %#v", status)
 	}
@@ -237,7 +237,7 @@ func TestL7EdgeInspectsCompressedResponseAndPreservesWireBody(t *testing.T) {
 	if !bytes.Equal(data, wire) {
 		t.Fatal("compressed response changed during inspection")
 	}
-	status := service.state.L7Status()
+	status := l7EdgeState(service).L7Status()
 	if status.ResponsesInspectedTotal != 1 || status.ResponseFindingsTotal == 0 {
 		t.Fatalf("compressed response was not inspected: %#v", status)
 	}
@@ -342,7 +342,7 @@ func TestL7EdgeBodyRequestDoesNotTripDuplicateContentLength(t *testing.T) {
 	service, engine, client, hits := newL7EdgeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}), "block")
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 
 	req := newL7EdgeRequest(t, http.MethodPost, "/wp-login.php", []byte("log=test&pwd=test&wp-submit=Log+In"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -357,7 +357,7 @@ func TestL7EdgeBodyRequestDoesNotTripDuplicateContentLength(t *testing.T) {
 	if hits.Load() != 1 {
 		t.Fatalf("normal body request did not reach upstream: hits=%d", hits.Load())
 	}
-	if status := service.state.L7Status(); status.InlineBlockedTotal != 0 {
+	if status := l7EdgeState(service).L7Status(); status.InlineBlockedTotal != 0 {
 		t.Fatalf("normal body request was counted as a security block: %#v", status)
 	}
 }

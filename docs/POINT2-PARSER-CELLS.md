@@ -40,7 +40,7 @@ gedefense-cell-helper (root, eigene systemd-Unit)
    ├─ CELL_EXPORT_READ: sealed memfd via SCM_RIGHTS + size/sha256
    └─ Burn-Ledger (JSONL, fsync) + Health/Status
 ```
-Die externe AstraeaOS-Runtime bleibt unberührt; `parser-ephemeral`-Zellen sind GeDefense-lokale Zellen (Doku-Abgrenzung zu `GEDEFENSE-ASTRAEAOS-INTEGRATION.md`).
+Die externe AstraeaOS-Runtime bleibt unberührt; `parser-ephemeral`-Zellen sind GeDefense-lokale Zellen (Doku-Abgrenzung zu `docs/architecture/GEDEFENSE-ASTRAEAOS-INTEGRATION.md`).
 
 ## 3. VGTGC2-Protokoll (Helper ↔ Go)
 
@@ -99,6 +99,8 @@ Spawn (Kind nach `clone3`/`fork`):
 - Credentials/Cgroup-ID: `cgroup_id` = kernfs-Inode des Helfer-Cgroups (real); UUID/gen vom Helper; Go verifiziert per LIST.
 
 ## 6. Go-Control (ParserCellManager)
+
+> **Welle 3A (2026-12-24):** Der VGT5-Client/Codec/Payload-Kern liegt jetzt in `control/internal/parsercells/` (Layer 3, stdlib-only); Root-Fassade `control/parser_cells_client_compat.go`. Die folgende Tabelle beschreibt den historischen Welle-2-Stand.
 
 Neue Dateien (≤500 Z./Datei): `parser_cells_settings.go` (Settings-Namespace), `parser_cells_client.go` (VGTGC2-Client/Parse/Validation), `parser_cells_manager.go` (State-Machine/Admission/TTL/Burn/Evidence), `parser_cells_api.go` (HTTP), `parser_cells_kernel.go` (StyX/Titan/LSM-Policy-Anbindung), Tests.
 - Settings v15 Namespace `parser_cells` (Pointer-Muster): `Enabled=false`, `Profiles []string` (Allowlist aus Helper-Capabilities, Default leer ⇒ alle Helper-Profile), `TTLSeconds=120`, `MaxConcurrent=4`, `MaxInputBytes=8MiB`, `MaxExportBytes=2MiB`, `BurnOnIncident=true`, `IncidentScore=80`, `CooldownSeconds=300`, `RequireHostLayers bool` (Default false: L1 genügt; true: L2/L3/L4 müssen applied sein). Validierung reject-not-repair, Caps, Migration v14→v15.

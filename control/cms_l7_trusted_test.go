@@ -30,7 +30,7 @@ func TestTrustedCMSEditorRequestBypassesPatternDetector(t *testing.T) {
 	cms.mu.Lock()
 	cms.leases[cmsLeaseKey(lease.IP, lease.Host)] = lease
 	cms.mu.Unlock()
-	engine.AttachCMS(cms)
+	attachL7CMS(engine, cms)
 
 	body := []byte("action=vgt_render_preview&nonce=test&html=%3Cdiv%3Ehello%3Cscript%3Ealert(1)%3C%2Fscript%3E%3C%2Fdiv%3E")
 	req := L7InspectionRequest{
@@ -52,7 +52,7 @@ func TestTrustedCMSEditorRequestBypassesPatternDetector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	untrusted.AttachCMS(NewCMSEngine(filepath.Join(t.TempDir(), "cms.json"), filepath.Join(t.TempDir(), "bridge.key")))
+	attachL7CMS(untrusted, NewCMSEngine(filepath.Join(t.TempDir(), "cms.json"), filepath.Join(t.TempDir(), "bridge.key")))
 	response, _, err = untrusted.InspectRaw(context.Background(), req, body)
 	if err != nil {
 		t.Fatal(err)

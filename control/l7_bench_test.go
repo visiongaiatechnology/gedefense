@@ -25,7 +25,7 @@ func l7BenchEngine(b testing.TB, cfg L7Config) *L7Engine {
 	if err != nil {
 		b.Fatal(err)
 	}
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 	return engine
 }
 
@@ -82,7 +82,7 @@ func TestL7WAF643RateLimitIsSeparatedFromWAFDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 	request := l7Request("/index.php?q=hello")
 	if _, err := engine.Inspect(context.Background(), request); err != nil {
 		t.Fatal(err)

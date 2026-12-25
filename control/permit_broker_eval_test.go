@@ -21,6 +21,7 @@ import (
 // --------------------------------------------------------- engine integration
 
 func TestPermitAuthorizedSuppressionRecordsEvidenceNoResponse(t *testing.T) {
+	t.Setenv(pqcLegacyVerifyEnv, "1")
 	dir := t.TempDir()
 	e := newAP7TestEngine(t, dir)
 	publicKey, privateKey := permitTestKeypair(t)
@@ -43,6 +44,7 @@ func TestPermitAuthorizedSuppressionRecordsEvidenceNoResponse(t *testing.T) {
 }
 
 func TestPermitToleratedDowngradesToAlertAndKeepsEvidence(t *testing.T) {
+	t.Setenv(pqcLegacyVerifyEnv, "1")
 	dir := t.TempDir()
 	e := newAP7TestEngine(t, dir)
 	publicKey, privateKey := permitTestKeypair(t)

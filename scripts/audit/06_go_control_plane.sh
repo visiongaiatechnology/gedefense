@@ -12,9 +12,56 @@ missing = []
 
 def read(relative):
     path = root / relative
-    if not path.is_file():
-        missing.append(f'missing file: {relative}')
-        return ''
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3D-5 (S4f): the lockdown engine moved into internal/lockdown; root
+    # keeps lockdown_api.go (exists, so it is read directly above). The settings
+    # namespace stays in internal/settings (lockdown_settings is excluded here).
+    if name.startswith('lockdown') and not name.startswith('lockdown_settings'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'lockdown').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
     return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
@@ -29,7 +76,7 @@ def forbid(component, text, pattern, label):
     if re.search(pattern, text, re.S) is not None:
         missing.append(f'{component}: forbidden {label}')
 
-# --- ABI-1: shared constants, epoch/flag word and the 64-byte event (§3) -----
+# --- ABI-1: shared constants, epoch/flag word and the 64-byte event (Â§3) -----
 common_lib = read('rust/gedefense-common/src/lib.rs')
 common = read('rust/gedefense-common/src/lockdown.rs')
 if 'mod lockdown;' not in common_lib or 'pub use lockdown::*;' not in common_lib:
@@ -50,7 +97,7 @@ for anchor in (
 ):
     need('rust-common-lockdown', common, anchor)
 
-# --- ABI-2: eBPF fastpath in XDP, TC-ingress and cgroup egress (§4) ----------
+# --- ABI-2: eBPF fastpath in XDP, TC-ingress and cgroup egress (Â§4) ----------
 # Default word 0 = OFF; a foreign magic/ABI/mode or a zero word returns None so
 # the pre-existing verdict path stays byte-identical (fail-safe, no claim).
 ebpf = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'rust'/'gedefense-ebpf'/'src').rglob('*.rs')) if p.is_file())
@@ -73,7 +120,7 @@ need_match('rust-ebpf', ebpf, 'TC-ingress shots before the pre-existing policy p
 need_match('rust-ebpf', ebpf, 'cgroup egress consults the lockdown verdict before the Point 3 policy',
            r'pub fn gedefense_egress\(ctx: SkBuffContext\) -> i32 \{.*?if let Some\(verdict\) = lockdown_egress_verdict\(&ctx\) \{.*?match inspect_egress\(&ctx\)')
 
-# --- ABI-3: core LOCKDOWN_* command family, state file and re-arm (§5) -------
+# --- ABI-3: core LOCKDOWN_* command family, state file and re-arm (Â§5) -------
 core = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'rust'/'gedefense-core'/'src').rglob('*.rs')) if p.is_file() and (not p.name.endswith('_tests.rs') or p.name == 'main_tests.rs' or 'main_tests' in p.parts))
 lockdown = read('rust/gedefense-core/src/lockdown.rs')
 usb = ''.join(p.read_text(encoding='utf-8') for p in sorted(list((root/'rust'/'gedefense-core'/'src').glob('lockdown_usb*.rs')) + list((root/'rust'/'gedefense-core'/'src'/'lockdown_usb').rglob('*.rs'))))
@@ -94,7 +141,7 @@ for command in (
 ):
     need('rust-core', core, command)
 need('rust-core', core, '[command, ..] if command.starts_with("LOCKDOWN_") => {')
-# v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: rustfmt reflowed the
+# v6.4.0 AP6.4 â€” Anchor nachgezogen, keine AbschwÃ¤chung: rustfmt reflowed the
 # three map takes; take and missing-map error stay pinned per map.
 need_match('rust-core', core, 'lockdown state map is taken from the object',
            r'ebpf\.take_map\("LOCKDOWN_STATE"\)\s*\.ok_or\("LOCKDOWN_STATE missing"\)\?')
@@ -123,7 +170,7 @@ need('rust-core', core, 'if core.phase_outcome(LOCKDOWN_PHASE_CELLS) == lockdown
 need('rust-core', core, '[LOCKDOWN_PHASE_SESSIONS, LOCKDOWN_PHASE_DM]')
 need('rust-core', core, 'const LOCKDOWN_KERNEL_LOCKDOWN_REASON: &str = "boot-parameter-immutable";')
 
-# --- USB/Thunderbolt policy + lossy uevent handling + rescan (§6.2) ---------
+# --- USB/Thunderbolt policy + lossy uevent handling + rescan (Â§6.2) ---------
 for anchor in (
     'self.sys_root.join("bus/usb/drivers_autoprobe")',
     'self.sys_root.join("bus/thunderbolt/devices")',
@@ -167,13 +214,16 @@ for anchor in (
     need('rust-core-brokers', brokers, anchor)
 need('rust-core', core, 'fn lockdown_modules_never_use_shell_or_kill_primitives() {')
 
-# --- Go control plane: default-off settings, latch, triggers, API (§7) --------
+# --- Go control plane: default-off settings, latch, triggers, API (Â§7) --------
 settings = read('control/lockdown_settings.go')
-runtime_settings = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('runtime_settings*.go')) if not p.name.endswith('_test.go'))
+runtime_settings = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'settings').glob('*.go')) if not p.name.endswith('_test.go'))
 engine = read('control/lockdown.go')
 engine_ops = read('control/lockdown_engine.go')
 phases = read('control/lockdown_phases.go')
-triggers = read('control/lockdown_triggers.go')
+# Welle 2A: the pure wire parser parseCoreLockdownEvents moved to
+# internal/coreipc; keep the root engine triggers plus the extracted parser in
+# the audited source set.
+triggers = read('control/lockdown_triggers.go') + read('control/coreipc_lockdown_events.go')
 api = read('control/lockdown_api.go')
 status = read('control/lockdown_status.go')
 coreipc = read('control/coreipc.go')
@@ -181,8 +231,8 @@ server = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').
 xdr=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('xdr*.go')) if not p.name.endswith('_test.go'))
 main = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('main*.go')) if not p.name.endswith('_test.go'))
 state = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('state*.go')) if not p.name.endswith('_test.go'))
-schema = read('control/fabric_schema.go')
-fabric_settings = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('fabric_settings*.go')) if not p.name.endswith('_test.go'))
+schema = read('control/fabric_schema.go') + read('control/fabric_schema_definitions.go')
+fabric_settings = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'settings').glob('fabric_*.go')) if not p.name.endswith('_test.go'))
 need_match('go-settings', settings, 'lockdown defaults are disabled and disarmed (inert upgrade)',
            r'func defaultLockdownFabricSettings\(\) LockdownFabricSettings \{.*?Enabled:\s+false,.*?AutoArm:\s+false,')
 need_match('go-settings', settings, 'the panic loopback drop is opt-in and hardening is off by default',
@@ -190,16 +240,16 @@ need_match('go-settings', settings, 'the panic loopback drop is opt-in and harde
 for anchor in (
     'func validateLockdownFabricSettings(', 'func cloneLockdownFabricSettings(',
     'func effectiveLockdownSettings(',
-    'lockdownConfirmationTrigger = "TRIGGER LOCKDOWN"',
-    'lockdownConfirmationClear   = "CLEAR:LOCKDOWN"',
-    'lockdownMaxRequireSources   = 4', 'lockdownMaxTargetsCap',
+    'LockdownConfirmationTrigger = "TRIGGER LOCKDOWN"',
+    'LockdownConfirmationClear   = "CLEAR:LOCKDOWN"',
+    'LockdownMaxRequireSources   = 4', 'LockdownMaxTargetsCap',
 ):
     need('go-settings', settings, anchor)
 need_match('go-runtime', runtime_settings, 'settings schema version is at least v16 (lockdown namespace)',
-           r'const fabricSettingsVersion = (?:1[6-9]|[2-9][0-9])')
+           r'const FabricSettingsVersion = (?:1[6-9]|[2-9][0-9])')
 need('go-runtime', runtime_settings, 'Lockdown *LockdownFabricSettings `json:"lockdown,omitempty"`')
 need('go-runtime', runtime_settings, 'if settings.Lockdown == nil {')
-need('go-runtime', runtime_settings, 'settings.Migrations = append(settings.Migrations, lockdownMigrationNote)')
+need('go-runtime', runtime_settings, 'settings.Migrations = append(settings.Migrations, LockdownMigrationNote)')
 need('go-runtime', runtime_settings, 'if err := validateLockdownFabricSettings(&lockdown); err != nil {')
 for anchor in (
     'type LockdownEngine struct {', 'func NewLockdownEngine(',
@@ -262,9 +312,9 @@ need('go-schema', schema, '{module: "lockdown", group: "Emergency Lockdown", key
 need('go-fabric-settings', fabric_settings, 'case "lockdown":')
 for anchor in (
     'var ErrLockdownUnavailable = errors.New("lockdown capability unavailable")',
-    'func (c *CoreClient) LockdownStatus() (CoreLockdownStatus, error) {',
-    'func (c *CoreClient) LockdownTrigger(source, reason string, flags uint8) (CoreLockdownTriggerResult, error) {',
-    'func (c *CoreClient) LockdownClear(expectedEpoch, reason string) (string, error) {',
+    'func (c *Client) LockdownStatus() (CoreLockdownStatus, error) {',
+    'func (c *Client) LockdownTrigger(source, reason string, flags uint8) (CoreLockdownTriggerResult, error) {',
+    'func (c *Client) LockdownClear(expectedEpoch, reason string) (string, error) {',
     'func parseCoreLockdownStatus(payload string) (CoreLockdownStatus, error) {',
     'lockdownPhaseNameCells',
 ):
@@ -320,7 +370,7 @@ if missing:
 PYP5
 pass 'Point 5 lockdown ABI, fail-safe eBPF fastpath, core state/re-arm, Go latch/API and packaging grants present'
 
-# POINT 4 (P4-T3, docs/POINT4-WITNESS.md §3-§8, §11): mandatory anchors for the
+# POINT 4 (P4-T3, docs/POINT4-WITNESS.md Â§3-Â§8, Â§11): mandatory anchors for the
 # Out-of-Band Witness. Additive gate only - every pre-existing Point 1/2/3/5
 # anchor above stays unchanged. Each anchor pins a definition, a decision, a
 # hard bound or an honest capability boundary (never a bare comment or a test

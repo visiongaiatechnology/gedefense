@@ -68,6 +68,7 @@ import { loadWitnessView } from '../v61/v6-witness.js';
 import { loadUpdatesView } from '../updates/updates-view.js';
 import { loadSetupWizard } from '../setup-wizard.js';
 import { loadComplianceView } from '../compliance.js';
+import { loadGuardianView } from '../v7-guardian.js';
 
 // F-22: one protection-reducing removal is surfaced with its server-side undo
 // window at a time. The token is opaque and only the control plane can redeem it.
@@ -75,7 +76,8 @@ let removalState = { kind: '', target: '', blockID: '', expected: '', busy: fals
 let undoState = { token: '', kind: '', target: '', expiresAt: 0, timer: 0 };
 
 const viewMeta = {
-  overview: ['view.overview.eyebrow', 'view.overview.title'],
+  home: ['v7:home.eyebrow', 'v7:home.title'],
+  statistic: ['v7:home.statisticEyebrow', 'v7:home.statisticTitle'],
   compliance: ['compliance.eyebrow', 'compliance.title'],
   protection: ['view.protection.eyebrow', 'view.protection.title'],
   l7: ['view.l7.eyebrow', 'view.l7.title'],
@@ -106,15 +108,32 @@ const viewMeta = {
   'parser-cells': ['v61.v6.cells.eyebrow', 'v61.v6.cells.title'],
   lockdown: ['v61.v6.lockdown.eyebrow', 'v61.v6.lockdown.title'],
   witness: ['v61.v6.witness.eyebrow', 'v61.v6.witness.title'],
-  'setup-wizard': ['wizard.eyebrow', 'wizard.title']
+  'setup-wizard': ['wizard.eyebrow', 'wizard.title'],
+  guardian: ['v7:guardian.eyebrow', 'v7:guardian.title']
 };
 
 function number(value) {
   return Number(value || 0).toLocaleString(locale());
 }
 
+// New V7 dashboard labels live in v7-i18n.js; legacy views keep the core
+// catalogue. The "v7:" prefix keeps both namespaces unambiguous.
+function trKey(key) {
+  const name = String(key || '');
+  if (!name.startsWith('v7:')) return t(name);
+  const v7 = globalThis.GeDefenseV7I18n;
+  const id = name.slice(3);
+  return v7 && typeof v7.text === 'function' ? v7.text(id) : id;
+}
+
 function activateView(name) {
-  const selected = Object.prototype.hasOwnProperty.call(viewMeta, name) ? name : 'overview';
+  const requested = String(name || '').replace(/^#/, '');
+  const canonical = requested === 'overview' ? 'statistic' : (requested === 'dashboard' ? 'home' : requested);
+  const selected = Object.prototype.hasOwnProperty.call(viewMeta, canonical) ? canonical : 'home';
+  // The legacy telemetry dashboard keeps data-page="overview" so every existing
+  // overview-map / overview-connections selector stays untouched; its public
+  // route and sidebar entry are "#statistic" / "Statistic".
+  const pageName = selected === 'statistic' ? 'overview' : selected;
   const sidebar = byID('sidebar');
   const backdrop = byID('sidebarMobileBackdrop');
   if (sidebar?.classList.contains('mobile-open')) {
@@ -122,7 +141,7 @@ function activateView(name) {
     if (backdrop) backdrop.classList.remove('active');
   }
   document.querySelectorAll('[data-page]').forEach(page => {
-    const active = page.getAttribute('data-page') === selected;
+    const active = page.getAttribute('data-page') === pageName;
     page.hidden = !active;
     page.classList.toggle('active', active);
   });
@@ -132,10 +151,10 @@ function activateView(name) {
     if (active) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   });
-  text('viewEyebrow', t(viewMeta[selected][0]));
-  text('viewTitle', t(viewMeta[selected][1]));
+  text('viewEyebrow', trKey(viewMeta[selected][0]));
+  text('viewTitle', trKey(viewMeta[selected][1]));
   { const url = new URL(location.href); url.hash = selected; history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`); }
-  if (selected === 'overview') requestAnimationFrame(() => drawTraffic(byID('trafficChart')));
+  if (selected === 'statistic') requestAnimationFrame(() => drawTraffic(byID('trafficChart')));
   if (selected === 'protection') loadProtectionState(snapshot).catch(handleActionError);
   if (selected === 'compliance') loadComplianceView().catch(handleActionError);
   if (selected === 'l7') loadL7View(snapshot).catch(handleActionError);
@@ -163,6 +182,10 @@ function activateView(name) {
   if (selected === 'witness') loadWitnessView().catch(handleActionError);
   if (selected === 'updates') loadUpdatesView().catch(handleActionError);
   if (selected === 'setup-wizard') loadSetupWizard().catch(handleActionError);
+  if (selected === 'guardian') loadGuardianView().catch(handleActionError);
+  if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+    document.dispatchEvent(new CustomEvent('gedefense:view-changed', { detail: { view: selected, page: pageName } }));
+  }
 }
 
 function setChecked(id, value) {

@@ -20,6 +20,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/httpapi"
 )
 
 var (
@@ -128,18 +130,18 @@ func (s *APIServer) clientSnapshot() Snapshot {
 
 func (s *APIServer) status(w http.ResponseWriter, _ *http.Request) {
 	snapshot := s.clientSnapshot()
-	// POINT 3 / P3-T5: a bounded StyX projection is attached when the engine carries
-	// the kernel sensor. It is a separate field on purpose - SetXDRStatus/xdrSensorMode
-	// are test-pinned and a kernel egress sensor must not overwrite the XDR sensor
-	// label. Without StyX wiring the payload stays byte-identical to before.
-	if styx := s.xdr.StyxStatusSnapshot(); styx != nil {
-		writeJSON(w, http.StatusOK, struct {
-			Snapshot
-			Styx *StyxStatus `json:"styx,omitempty"`
-		}{Snapshot: snapshot, Styx: styx})
-		return
+	now := time.Now().UTC()
+	testView := TestModeStatusView{AllowedCIDRs: []string{}}
+	if s.state != nil {
+		s.state.reconcileTestModeExpiry(now)
+		testView = s.state.testModeStatus(now)
 	}
-	writeJSON(w, http.StatusOK, snapshot)
+	// POINT 3 / P3-T5: a bounded StyX projection is attached when the engine carries
+	// the kernel sensor. test_mode is always present and honestly reports active,
+	// allowed CIDRs, expiry and the suppressed-ban counter.
+	writeJSON(w, http.StatusOK, statusWithTestMode{
+		Snapshot: snapshot, Styx: s.xdr.StyxStatusSnapshot(), TestMode: testView,
+	})
 }
 
 // liveness and readiness deliberately expose only the minimum a supervisor needs: an
@@ -308,82 +310,27 @@ func (s *APIServer) metrics(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	snap := s.state.Snapshot()
-	core := 0
-	if snap.CoreConnected {
-		core = 1
+	in := httpapi.MetricsInput{
+		CoreConnected:     snap.CoreConnected,
+		PolicyVerified:    snap.Policy.Verified,
+		PolicyGeneration:  snap.Policy.Generation,
+		BlocksActive:      len(snap.Blocks),
+		FeedVectors:       snap.FeedVectors,
+		CPUPercent:        snap.Telemetry.CPUPercent,
+		MemoryPercent:     snap.Telemetry.MemoryPercent,
+		XDR:               snap.XDR,
+		XDRDegraded:       isXDROperationallyDegraded(snap.XDR),
+		Kinetic:           snap.Kinetic,
+		L7:                snap.L7,
+		ReleaseReady:      snap.Release.Ready,
+		ReleaseCoreMisses: snap.Release.CoreMisses,
 	}
-	xdrDegraded := 0
-	if isXDROperationallyDegraded(snap.XDR) {
-		xdrDegraded = 1
+	if s.state != nil {
+		testView := s.state.testModeStatus(time.Now().UTC())
+		in.HasTestMode = true
+		in.TestModeSuppressed = testView.SuppressedBansTotal
 	}
-	policyVerified := 0
-	if snap.Policy.Verified {
-		policyVerified = 1
-	}
-	fmt.Fprintf(w, "# HELP gedefense_up Control plane health.\n# TYPE gedefense_up gauge\ngedefense_up 1\n")
-	fmt.Fprintf(w, "# TYPE gedefense_core_connected gauge\ngedefense_core_connected %d\n", core)
-	fmt.Fprintf(w, "# TYPE gedefense_policy_verified gauge\ngedefense_policy_verified %d\n", policyVerified)
-	fmt.Fprintf(w, "# TYPE gedefense_policy_generation gauge\ngedefense_policy_generation %d\n", snap.Policy.Generation)
-	fmt.Fprintf(w, "# TYPE gedefense_blocks_active gauge\ngedefense_blocks_active %d\n", len(snap.Blocks))
-	fmt.Fprintf(w, "# TYPE gedefense_feed_vectors gauge\ngedefense_feed_vectors %d\n", snap.FeedVectors)
-	fmt.Fprintf(w, "# TYPE gedefense_cpu_percent gauge\ngedefense_cpu_percent %.2f\n", snap.Telemetry.CPUPercent)
-	fmt.Fprintf(w, "# TYPE gedefense_memory_percent gauge\ngedefense_memory_percent %.2f\n", snap.Telemetry.MemoryPercent)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_incidents_total counter\ngedefense_xdr_incidents_total %d\n", snap.XDR.IncidentsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_actions_total counter\ngedefense_xdr_actions_total %d\n", snap.XDR.ActionsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_degraded gauge\ngedefense_xdr_degraded %d\n", xdrDegraded)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_processes gauge\ngedefense_xdr_processes %d\n", snap.XDR.Processes)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_external_connections gauge\ngedefense_xdr_external_connections %d\n", snap.XDR.OpenConnections)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_evaluations_total counter\ngedefense_xdr_evaluations_total %d\n", snap.XDR.EvaluationsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_evaluation_drops_total counter\ngedefense_xdr_evaluation_drops_total %d\n", snap.XDR.EvaluationDrops)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_anomalies_total counter\ngedefense_xdr_anomalies_total %d\n", snap.XDR.AnomaliesTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_queue_depth gauge\ngedefense_xdr_queue_depth %d\n", snap.XDR.QueueDepth)
-	fmt.Fprintf(w, "# TYPE gedefense_xdr_behavior_profiles gauge\ngedefense_xdr_behavior_profiles %d\n", snap.XDR.Behavior.Profiles)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_hits_total counter\ngedefense_kinetic_hits_total %d\n", snap.Kinetic.HitsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_velocity_bursts_total counter\ngedefense_kinetic_velocity_bursts_total %d\n", snap.Kinetic.VelocityBurstsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_portscans_total counter\ngedefense_kinetic_portscans_total %d\n", snap.Kinetic.PortscansTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_subnet_strikes_total counter\ngedefense_kinetic_subnet_strikes_total %d\n", snap.Kinetic.SubnetStrikesTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_active_tracking_ips gauge\ngedefense_kinetic_active_tracking_ips %d\n", snap.Kinetic.ActiveTrackingIPs)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_tracking_drops_total counter\ngedefense_kinetic_tracking_drops_total %d\n", snap.Kinetic.TrackingDropsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_tracking_evictions_total counter\ngedefense_kinetic_tracking_evictions_total %d\n", snap.Kinetic.TrackingEvictionsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_aggregate_evictions_total counter\ngedefense_kinetic_aggregate_evictions_total %d\n", snap.Kinetic.AggregateEvictionsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_kernel_ring_drops_total counter\ngedefense_kinetic_kernel_ring_drops_total %d\n", snap.Kinetic.KernelRingDrops)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_kernel_track_insert_failures_total counter\ngedefense_kinetic_kernel_track_insert_failures_total %d\n", snap.Kinetic.KernelTrackInsertFailures)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_bans_enforced_total counter\ngedefense_kinetic_bans_enforced_total %d\n", snap.Kinetic.BansEnforcedTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_bans_expired_total counter\ngedefense_kinetic_bans_expired_total %d\n", snap.Kinetic.BansExpiredTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_response_applied_total counter\ngedefense_kinetic_response_applied_total %d\n", snap.Kinetic.ResponseAppliedTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_response_suppressed_total counter\ngedefense_kinetic_response_suppressed_total %d\n", snap.Kinetic.ResponseSuppressedTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_kinetic_response_failed_total counter\ngedefense_kinetic_response_failed_total %d\n", snap.Kinetic.ResponseFailedTotal)
-	l7Healthy := 0
-	if snap.L7.Healthy {
-		l7Healthy = 1
-	}
-	fmt.Fprintf(w, "# TYPE gedefense_l7_healthy gauge\ngedefense_l7_healthy %d\n", l7Healthy)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_requests_total counter\ngedefense_l7_requests_total %d\n", snap.L7.RequestsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_findings_total counter\ngedefense_l7_findings_total %d\n", snap.L7.FindingsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_blocked_total counter\ngedefense_l7_blocked_total %d\n", snap.L7.BlockedTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_rate_limited_total counter\ngedefense_l7_rate_limited_total %d\n", snap.L7.RateLimitedTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_rejected_total counter\ngedefense_l7_rejected_total %d\n", snap.L7.RejectedTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_active_requests gauge\ngedefense_l7_active_requests %d\n", snap.L7.ActiveConnections)
-	inlineHealthy := 0
-	if snap.L7.InlineHealthy {
-		inlineHealthy = 1
-	}
-	fmt.Fprintf(w, "# TYPE gedefense_l7_inline_healthy gauge\ngedefense_l7_inline_healthy %d\n", inlineHealthy)
-	// The inline counter is a subset of gedefense_l7_requests_total, which now
-	// aggregates socket and inline inspection. Kept as a separate series for
-	// dashboards that track the inline producer specifically.
-	fmt.Fprintf(w, "# HELP gedefense_l7_inline_requests_total Inline-edge subset of gedefense_l7_requests_total counter\n# TYPE gedefense_l7_inline_requests_total counter\ngedefense_l7_inline_requests_total %d\n", snap.L7.InlineRequestsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_inline_blocked_total counter\ngedefense_l7_inline_blocked_total %d\n", snap.L7.InlineBlockedTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_inline_upstream_errors_total counter\ngedefense_l7_inline_upstream_errors_total %d\n", snap.L7.InlineUpstreamErrorsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_responses_inspected_total counter\ngedefense_l7_responses_inspected_total %d\n", snap.L7.ResponsesInspectedTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_response_findings_total counter\ngedefense_l7_response_findings_total %d\n", snap.L7.ResponseFindingsTotal)
-	fmt.Fprintf(w, "# TYPE gedefense_l7_response_inspection_errors_total counter\ngedefense_l7_response_inspection_errors_total %d\n", snap.L7.ResponseInspectionErrorsTotal)
-	releaseReady := 0
-	if snap.Release.Ready {
-		releaseReady = 1
-	}
-	fmt.Fprintf(w, "# TYPE gedefense_release_ready gauge\ngedefense_release_ready %d\n", releaseReady)
-	fmt.Fprintf(w, "# TYPE gedefense_release_core_misses gauge\ngedefense_release_core_misses %d\n", snap.Release.CoreMisses)
+	httpapi.WritePrometheusMetrics(w, in)
 }
 
 func (s *APIServer) platformCapabilities(w http.ResponseWriter, r *http.Request) {

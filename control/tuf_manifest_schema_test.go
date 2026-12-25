@@ -11,7 +11,7 @@ import (
 )
 
 func TestTufManifestRejectsNonCanonicalAndMalformedInput(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")
@@ -117,7 +117,7 @@ func TestTufManifestDeterministicCanonicalBytes(t *testing.T) {
 }
 
 func TestTufManifestRootBindsSnapshotKey(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")
@@ -160,18 +160,18 @@ func TestTufManifestTrustSetDerivation(t *testing.T) {
 		tufTestRequireReason(t, err, TUFReasonSchema)
 	}
 	for _, role := range []string{tufRoleRoot, tufRoleContent, tufRoleSnapshot} {
-		key, keyID, known := roles.trust.keyForRole(role)
+		key, keyID, known := tufTrustKeyForRole(roles.trust, role)
 		if !known || len(key) != ed25519.PublicKeySize || keyID != tufKeyID(key) {
 			t.Fatalf("keyForRole(%q) mapping is inconsistent", role)
 		}
 	}
-	if _, _, known := roles.trust.keyForRole("timestamp"); known {
+	if _, _, known := tufTrustKeyForRole(roles.trust, "timestamp"); known {
 		t.Fatal("unknown role mapped to a trusted key")
 	}
 }
 
 func TestTufManifestRejectsDuplicateRoleKeyAndRoleOrder(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	roles := newTufTestRoles(t)
 	now := tufTestNow()
 	digest := tufTestDigest("content")

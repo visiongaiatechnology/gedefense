@@ -133,8 +133,8 @@ func TestReplayGuardStaysAvailableButNeverForgetsReplay(t *testing.T) {
 	t.Parallel()
 	const capacity = 256
 	guard := NewReplayGuard(10 * time.Minute)
-	guard.maxEntries = capacity
-	guard.maxRetained = capacity
+	guard.SetMaxEntriesForTest(capacity)
+	guard.SetMaxRetainedForTest(capacity)
 	now := time.Now()
 
 	firstID := replayTestID(1)
@@ -173,7 +173,7 @@ func TestReplayGuardStaysAvailableButNeverForgetsReplay(t *testing.T) {
 func TestReplayGuardPerScopeQuotaBoundsOneCredential(t *testing.T) {
 	t.Parallel()
 	guard := NewReplayGuard(time.Hour)
-	guard.maxPerScope = 4
+	guard.SetMaxPerScopeForTest(4)
 	now := time.Now()
 	for index := 0; index < 4; index++ {
 		if !guard.ClaimFor("operator:a", replayTestID(index), now) {
@@ -348,7 +348,7 @@ func tlsStatusFixture(t *testing.T, cfg L7Config) *State {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.publishStatus(true)
+	service.PublishStatusForTest(true)
 	return state
 }
 
@@ -389,7 +389,7 @@ func TestL7SelfTestAuthorizationRequiresEphemeralToken(t *testing.T) {
 		t.Fatal("self-test token is the historical static header value")
 	}
 	cred := l7PeerCredentials{PID: int32(os.Getpid()), UID: uint32(os.Geteuid()), GID: uint32(os.Getegid())}
-	ctx := context.WithValue(context.Background(), l7PeerContextKey{}, cred)
+	ctx := withL7PeerCredentials(context.Background(), cred)
 
 	request := func(path, header string) *http.Request {
 		req := httptest.NewRequest(http.MethodPost, "http://unix"+path, nil)
@@ -423,12 +423,12 @@ func TestL7SelfTestAuthorizationRequiresEphemeralToken(t *testing.T) {
 
 	foreignUID := cred
 	foreignUID.UID++
-	if l7SelfTestPeerAuthorized(context.WithValue(context.Background(), l7PeerContextKey{}, foreignUID), request(l7SelfTestPath, token)) {
+	if l7SelfTestPeerAuthorized(withL7PeerCredentials(context.Background(), foreignUID), request(l7SelfTestPath, token)) {
 		t.Fatal("a same-UUID-shaped but foreign peer identity was accepted")
 	}
 	foreignPID := cred
 	foreignPID.PID = int32(os.Getpid()) + 1
-	if l7SelfTestPeerAuthorized(context.WithValue(context.Background(), l7PeerContextKey{}, foreignPID), request(l7SelfTestPath, token)) {
+	if l7SelfTestPeerAuthorized(withL7PeerCredentials(context.Background(), foreignPID), request(l7SelfTestPath, token)) {
 		t.Fatal("a foreign process with the same UID was accepted by the self-test bypass")
 	}
 	if l7SelfTestPeerAuthorized(ctx, nil) {

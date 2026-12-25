@@ -55,22 +55,6 @@ func (s *State) AddBlockAt(target, reason, source string, ttl time.Duration, enf
 	return b, nil
 }
 
-// blockExpiryDeadline returns the monotonic deadline when the entry still carries one.
-func (s *State) blockExpiryDeadline(target string, entry BlockEntry) time.Time {
-	if deadline, ok := s.blockDeadlines[target]; ok && !deadline.IsZero() {
-		return deadline
-	}
-	return entry.ExpiresAt
-}
-
-// blockExpired evaluates expiry against the monotonic reading when both sides carry one.
-func blockExpired(deadline, wallNow, monoNow time.Time) bool {
-	if deadline.Round(0) != deadline {
-		return !deadline.After(monoNow)
-	}
-	return !deadline.After(wallNow)
-}
-
 func (s *State) BlockByID(id string) (BlockEntry, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -433,4 +417,15 @@ func (s *State) EvidenceLedger() *EvidenceLedger {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.evidence
+}
+
+// EvidenceLedgerPresent reports whether the mandatory evidence ledger is
+// attached right now, without exposing the root *EvidenceLedger to Layer 3.
+// Lockdown's old `state != nil && state.EvidenceLedger() != nil` check is
+// dynamic: a missing ledger must not look like a successful RecordEvidence.
+func (s *State) EvidenceLedgerPresent() bool {
+	if s == nil {
+		return false
+	}
+	return s.EvidenceLedger() != nil
 }

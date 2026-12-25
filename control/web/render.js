@@ -295,3 +295,81 @@ export function renderReleaseBlockers(blockers = [], release = {}) {
   });
   root.replaceChildren(...items);
 }
+
+// ---------------------------------------------------------------------------
+// Test-mode warning banner (Welle 7)
+//
+// The backend exposes the authoritative state as `test_mode` on
+// /api/v1/status. The model below is pure (no DOM) so the wording and the
+// active/inactive decision are testable without a browser; the state layer owns
+// freshness (last authoritative view, polling/expiry refresh). Everything is
+// written as text only: no inline handlers and no HTML sinks.
+// ---------------------------------------------------------------------------
+
+export function testModeBannerModel(testMode) {
+  if (!testMode || typeof testMode !== 'object' || testMode.active !== true) {
+    return { active: false, detail: '' };
+  }
+  const scopes = [];
+  if (testMode.suppress_kinetic_bans === true) scopes.push(t('testMode.scope.kinetic'));
+  if (testMode.suppress_xdr_ip_bans === true) scopes.push(t('testMode.scope.xdr'));
+  const scope = scopes.length ? scopes.join(' + ') : t('testMode.scope.none');
+  const cidrs = Array.isArray(testMode.allowed_cidrs)
+    ? testMode.allowed_cidrs.map(value => String(value ?? '').trim()).filter(Boolean)
+    : [];
+  const cidrText = cidrs.length ? cidrs.join(', ') : t('testMode.cidrsUnknown');
+  const rawExpiry = String(testMode.expires_at ?? '').trim();
+  const formattedExpiry = formatTime(rawExpiry);
+  const expiryText = formattedExpiry === '---' ? t('testMode.expiryUnknown') : formattedExpiry;
+  return {
+    active: true,
+    detail: t('testMode.detail', { scope, cidrs: cidrText, expires: expiryText })
+  };
+}
+
+// resolveTestModeView keeps the freshness rule pure and testable: only a payload
+// that actually carries `test_mode` is authoritative. The SSE snapshot stream
+// sends the Snapshot without that top-level field, so it must preserve the last
+// /api/v1/status view instead of hiding an active warning. An explicit
+// test_mode object (active true or false) replaces the view; a null/malformed
+// value clears it and therefore hides the banner.
+export function resolveTestModeView(previous, payload) {
+  if (!payload || typeof payload !== 'object' || !Object.prototype.hasOwnProperty.call(payload, 'test_mode')) {
+    return previous ?? null;
+  }
+  const view = payload.test_mode;
+  return view && typeof view === 'object' ? view : null;
+}
+
+// testModeExpiryDelay returns the one-shot delay after which the authoritative
+// /status should be re-read: one second after `expires_at`, clamped for
+// setTimeout. Zero means no expiry timer is needed (inactive, missing/invalid
+// expiry, or already due — the periodic poll then remains the fallback).
+export function testModeExpiryDelay(testMode, now = Date.now()) {
+  if (!testMode || typeof testMode !== 'object' || testMode.active !== true) return 0;
+  const expiresAt = Date.parse(String(testMode.expires_at ?? ''));
+  if (!Number.isFinite(expiresAt)) return 0;
+  const untilExpiry = expiresAt - now;
+  if (untilExpiry <= 0) return 0;
+  return Math.min(untilExpiry + 1000, 2147483000);
+}
+
+// renderTestModeBanner reflects one authoritative view into the served DOM and
+// reports whether the banner is visible. It deliberately has no fallback text of
+// its own: when no active view is known the banner stays hidden rather than
+// claiming a test mode that was never reported.
+export function renderTestModeBanner(testMode) {
+  const banner = byID('testModeBanner');
+  if (!banner) return false;
+  const model = testModeBannerModel(testMode);
+  if (!model.active) {
+    banner.hidden = true;
+    text('testModeDetail', '');
+    return false;
+  }
+  // Fill the live region before exposing it so assistive technology receives
+  // the complete CIDR/expiry sentence, not an empty status element.
+  text('testModeDetail', model.detail);
+  banner.hidden = false;
+  return true;
+}

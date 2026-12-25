@@ -18,6 +18,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/guardian"
+	"github.com/visiongaiatechnology/gedefense/control/internal/kinetic"
+	"github.com/visiongaiatechnology/gedefense/control/internal/preconfig"
+	"github.com/visiongaiatechnology/gedefense/control/internal/witness"
 )
 
 //go:embed web
@@ -77,14 +82,13 @@ type APIServer struct {
 	kineticRules         *KineticRuleRegistry
 	kineticRuntimeMu     sync.Mutex
 	kineticCancel        context.CancelFunc
-	// kineticContextSeen bounds the M5.2 XDR correlation of applied kinetic
-	// blocks (one incident/story per rule+target per window). It is independent of
-	// the XDR dedupe settings, so a zero-value runtime settings document cannot
-	// turn the correlation into an incident flood.
-	kineticContextMu   sync.Mutex
-	kineticContextSeen map[string]time.Time
-	geo                *GeoResolver
-	l7                 *L7Engine
+	// kineticXDR is the read-only M5.2 kinetic-to-XDR context correlator (K3a).
+	// It carries its own bounded per-rule dedupe map and is only wired when an
+	// XDREngine exists; a nil field keeps the observation path a no-op without a
+	// typed nil in the XDRContextSink interface.
+	kineticXDR *kinetic.XDRContext
+	geo        *GeoResolver
+	l7         *L7Engine
 	// restartHook is invoked immediately before an internal restart exits the process.
 	// It exists so a test can observe the restart without ending the test process.
 	restartHook  func()
@@ -115,7 +119,7 @@ type APIServer struct {
 	// witness is the Out-of-Band Witness engine (POINT 4 / P4-T2). Optional: a
 	// server built without it reports an honest disabled/unwired status instead
 	// of creating checkpoints it cannot send.
-	witness *WitnessEngine
+	witness *witness.WitnessEngine
 	// witnessLimiter is the dedicated push budget. A checkpoint push leaves the
 	// host, so one operator click is fine but a loop of them is not.
 	witnessLimiter *RateLimiter
@@ -155,7 +159,12 @@ type APIServer struct {
 	// hardeningMemo suppresses repeated posture events for a domain that keeps
 	// reporting the same state, so the event stream stays readable.
 	hardeningMemo  map[string]string
-	hardeningLevel string
+	hardeningLevel    string
+	preconfigMu       sync.Mutex
+	preconfig         *preconfig.Manager
+	preconfigLoopOnce sync.Once
+	guardianMu        sync.Mutex
+	guardian          *guardian.Manager
 }
 
 func NewAPIServer(cfg Config, state *State, core *CoreClient, feeds *FeedManager, policy *PolicyStore, xdr *XDREngine, release *ReleaseController, settings *SettingsStore, token string) *APIServer {
@@ -212,9 +221,33 @@ func NewAPIServer(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	}
 	s.kinetic = NewKineticEngine(effectiveKinetic, state, rules, effectiveAllowlist)
 	if feeds != nil {
-		s.kinetic.SetThreatIntel(feeds.BlockIndex(), feeds.CorrelateIndex(), feeds.AnnotateIndex())
+		// Feed indexes are concrete pointers in production, but a bare FeedManager
+		// could expose nil indexes. Assign only non-nil pointers to the
+		// kinetic.ThreatMatcher interfaces so the engine's nil guards stay honest
+		// instead of receiving a typed nil that would panic on ContainsString.
+		var block, correlate, annotate kinetic.ThreatMatcher
+		if idx := feeds.BlockIndex(); idx != nil {
+			block = idx
+		}
+		if idx := feeds.CorrelateIndex(); idx != nil {
+			correlate = idx
+		}
+		if idx := feeds.AnnotateIndex(); idx != nil {
+			annotate = idx
+		}
+		s.kinetic.SetThreatIntel(block, correlate, annotate)
 	}
-	s.kineticResponse = NewKineticResponseEngine(cfg, state, core)
+	// *CoreClient is a concrete pointer; a nil core passed to NewAPIServer would
+	// become a non-nil interface holding a typed nil and bypass the response
+	// engine's r.core == nil guard. Only a non-nil client enters the interface.
+	var blockCore kinetic.BlockCore
+	if core != nil {
+		blockCore = core
+	}
+	s.kineticResponse = NewKineticResponseEngine(cfg, state, blockCore)
+	if xdr != nil {
+		s.kineticXDR = kinetic.NewXDRContext(xdr)
+	}
 	if settings != nil {
 		s.kineticResponse.UpdateConfig(persisted.Kinetic, persisted.Network)
 		s.kineticResponse.UpdateAllowlist(persisted.ManagementAllowlist)
@@ -376,6 +409,27 @@ func NewAPIServer(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	mux.HandleFunc("POST /api/v1/allowlist", s.auth(s.addAllowlist))
 	mux.HandleFunc("POST /api/v1/allowlist/temporary", s.auth(s.addTemporaryAllowlist))
 	mux.HandleFunc("POST /api/v1/allowlist/temporary/remove", s.auth(s.removeTemporaryAllowlist))
+	// Test-only block_without_ban: authenticated routes; mutations require the
+	// operator role via the common auth/RBAC middleware. Never anonymous.
+	mux.HandleFunc("GET /api/v1/test-mode", s.auth(s.testModeStatus))
+	mux.HandleFunc("POST /api/v1/test-mode", s.auth(s.testModeEnable))
+	mux.HandleFunc("DELETE /api/v1/test-mode", s.auth(s.testModeDisable))
+	// V7.0.0 role-based pre-configuration wizard, dead-man's-switch rollback,
+	// staged observe -> canary -> enforce promotion and zero-MCP AGENTS.md prompt.
+	mux.HandleFunc("GET /api/v1/preconfig/profiles", s.auth(s.preconfigProfiles))
+	mux.HandleFunc("POST /api/v1/preconfig/apply", s.auth(s.requireRole(RoleOperator, s.preconfigApply)))
+	mux.HandleFunc("POST /api/v1/preconfig/confirm", s.auth(s.requireRole(RoleOperator, s.preconfigConfirm)))
+	mux.HandleFunc("POST /api/v1/preconfig/cancel", s.auth(s.requireRole(RoleOperator, s.preconfigCancel)))
+	mux.HandleFunc("GET /api/v1/preconfig/agent-prompt", s.auth(s.preconfigAgentPrompt))
+	s.startPreconfigLoop()
+	// V7.0.0 GeDefense Guardian P2P read-only sender (default-off, PQC-only TLS 1.3
+	// + ML-DSA-87 challenge-response, local QR matrix, hardened POST download).
+	mux.HandleFunc("GET /api/v1/guardian/status", s.auth(s.guardianStatus))
+	mux.HandleFunc("PUT /api/v1/guardian/config", s.auth(s.requireRole(RoleOperator, s.guardianUpdateConfig)))
+	mux.HandleFunc("POST /api/v1/guardian/pair", s.auth(s.requireRole(RoleOperator, s.guardianStartPairing)))
+	mux.HandleFunc("POST /api/v1/guardian/pair/download", s.auth(s.requireRole(RoleOperator, s.guardianDownloadPairing)))
+	mux.HandleFunc("POST /api/v1/guardian/pair/cancel", s.auth(s.requireRole(RoleOperator, s.guardianCancelPairing)))
+	mux.HandleFunc("DELETE /api/v1/guardian/clients/{id}", s.auth(s.requireRole(RoleOperator, s.guardianRevokeClient)))
 	mux.HandleFunc("POST /api/v1/allowlist/remove", s.auth(s.removeAllowlist))
 	mux.HandleFunc("POST /api/v1/allowlist/undo", s.auth(s.undoAllowlist))
 	mux.HandleFunc("POST /api/v1/blocks", s.auth(s.addBlock))

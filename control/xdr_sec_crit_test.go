@@ -9,6 +9,7 @@ package main
 // review. Synthetic core answers only: no socket, no kernel.
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -443,16 +444,25 @@ func TestSecCritPollRespectsRetryAndRuntimeGate(t *testing.T) {
 	}
 }
 
+// fakeParserCellsRuntime is the three-method fake for the engine-local
+// parserCellsRuntime port (Welle 3D-4 / S4e): the quota report only reads the
+// manager's local Status() snapshot, so the test no longer writes unexported
+// manager fields.
+type fakeParserCellsRuntime struct {
+	status ParserCellsStatus
+}
+
+func (f fakeParserCellsRuntime) Configure(RuntimeSettings) {}
+func (f fakeParserCellsRuntime) Run(context.Context)       {}
+func (f fakeParserCellsRuntime) Status() ParserCellsStatus { return f.status }
+
 func TestSecCritQuotaReportIsHonestAndReportOnly(t *testing.T) {
 	t.Parallel()
 	engine := newSecCritTestEngine(&fakeSecCritCore{})
-	// Parser cells: enabled with a configured limit, forced over the limit.
-	manager := NewParserCellManager(ParserCellsConfig{}, nil, nil, nil, nil)
-	manager.clientErr = nil
-	manager.desired.Enabled = true
-	manager.desired.MaxConcurrent = 2
-	manager.active = 3
-	engine.parserCells = manager
+	// Parser cells: enabled with a configured limit, forced over the limit. The
+	// engine only needs the narrow runtime view (Configure/Run/Status), so the
+	// test injects a fake instead of reaching into manager internals.
+	engine.parserCells = fakeParserCellsRuntime{status: ParserCellsStatus{Enabled: true, MaxConcurrent: 2, Active: 3}}
 	// Review queue: not bound yet -> byte quota honestly unobservable.
 	engine.reviewQueue = NewReviewQueue()
 	// Quarantine: a real directory (statfs works) then a missing one.
@@ -486,7 +496,7 @@ func TestSecCritQuotaReportIsHonestAndReportOnly(t *testing.T) {
 	}
 
 	// Healthy parser cells and a loaded review queue report OK.
-	manager.active = 1
+	engine.parserCells = fakeParserCellsRuntime{status: ParserCellsStatus{Enabled: true, MaxConcurrent: 2, Active: 1}}
 	engine.reviewQueue.mu.Lock()
 	engine.reviewQueue.loaded = true
 	engine.reviewQueue.maxBytes = 1 << 20

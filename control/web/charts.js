@@ -26,6 +26,13 @@ function line(ctx, values, width, height, maximum, color) {
   ctx.shadowBlur = 0;
 }
 
+function hexToRgba(hex, alpha) {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim());
+  if (!m) return `rgba(167, 139, 250, ${alpha})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
 export function drawTraffic(canvas) {
   if (!(canvas instanceof HTMLCanvasElement)) return;
   const ratio = Math.max(1, globalThis.devicePixelRatio || 1);
@@ -38,9 +45,12 @@ export function drawTraffic(canvas) {
   }
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
+  const cs = getComputedStyle(document.documentElement);
+  const accent1 = cs.getPropertyValue('--v7-accent').trim() || '#a78bfa';
+  const accent2 = cs.getPropertyValue('--v7-accent-2').trim() || '#dfc498';
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  ctx.strokeStyle = 'rgba(105, 220, 255, .08)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, .055)';
   ctx.lineWidth = 1;
   for (let y = 12; y < height; y += Math.max(34, height / 6)) {
     ctx.beginPath();
@@ -50,8 +60,8 @@ export function drawTraffic(canvas) {
   }
   const maximum = Math.max(1, ...history.rx, ...history.tx);
   const fill = ctx.createLinearGradient(0, 0, 0, height);
-  fill.addColorStop(0, 'rgba(71, 225, 255, .12)');
-  fill.addColorStop(1, 'rgba(71, 225, 255, 0)');
+  fill.addColorStop(0, hexToRgba(accent1, 0.16));
+  fill.addColorStop(1, hexToRgba(accent1, 0));
   if (history.rx.length > 1) {
     ctx.beginPath();
     history.rx.forEach((value, index) => {
@@ -66,6 +76,6 @@ export function drawTraffic(canvas) {
     ctx.fillStyle = fill;
     ctx.fill();
   }
-  line(ctx, history.rx, width, height, maximum, '#47e1ff');
-  line(ctx, history.tx, width, height, maximum, '#9a7cff');
+  line(ctx, history.rx, width, height, maximum, accent1);
+  line(ctx, history.tx, width, height, maximum, accent2);
 }

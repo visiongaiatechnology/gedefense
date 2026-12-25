@@ -1640,9 +1640,11 @@ def build_provenance(
     toolchains = release_toolchains(repository)
     lock_sha = sha256_file(repository / "TOOLCHAINS.lock")
     makefile = repository / "Makefile"
+    # GF-009 (Welle 7): mirror the hardened Makefile targets. The ELF result
+    # (PIE, full RELRO, NX, stripped symbols) is enforced by scripts/checksec-gate.sh.
     build_flags = {
-        "go": ["-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid="],
-        "go_gateway": ["-trimpath", "-buildvcs=false", "-ldflags=-s -w -buildid= -extldflags=-Wl,--build-id=none"],
+        "go": ["-trimpath", "-buildvcs=false", "-buildmode=pie", "-ldflags=-s -w -buildid= -bindnow"],
+        "go_gateway": ["-trimpath", "-buildvcs=false", "-buildmode=pie", "-ldflags=-s -w -buildid= -bindnow -linkmode=external -extldflags=-Wl,-z,relro,-z,now,--build-id=none"],
         "rust_ebpf": ["--locked", "--release", "--target", "bpfel-unknown-none", "-Z", "build-std=core"],
         "rust_core": ["--locked", "--release"],
         "cargo_lock_sha256": sha256_file(repository / "rust" / "Cargo.lock"),

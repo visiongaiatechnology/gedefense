@@ -2,68 +2,17 @@
 package main
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
-	"log"
-	"net"
 	"sync"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/kinetic"
+	"github.com/visiongaiatechnology/gedefense/control/internal/testmode"
 )
 
-type Event struct {
-	ID       string    `json:"id"`
-	Time     time.Time `json:"time"`
-	Severity string    `json:"severity"`
-	Kind     string    `json:"kind"`
-	Source   string    `json:"source"`
-	Message  string    `json:"message"`
-	Target   string    `json:"target,omitempty"`
-}
-
-type BlockEntry struct {
-	ID        string    `json:"id"`
-	Target    string    `json:"target"`
-	Reason    string    `json:"reason"`
-	Source    string    `json:"source"`
-	CreatedAt time.Time `json:"created_at"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Enforced  bool      `json:"enforced"`
-}
-
-type Telemetry struct {
-	CPUPercent    float64 `json:"cpu_percent"`
-	MemoryPercent float64 `json:"memory_percent"`
-	MemoryUsed    uint64  `json:"memory_used"`
-	MemoryTotal   uint64  `json:"memory_total"`
-	RXBytes       uint64  `json:"rx_bytes"`
-	TXBytes       uint64  `json:"tx_bytes"`
-	RXRate        float64 `json:"rx_rate"`
-	TXRate        float64 `json:"tx_rate"`
-	Interface     string  `json:"interface"`
-}
-
-// ProtectionDomain is one layer whose enforcement the operator relies on when
-// the product claims "full protection".
-type ProtectionDomain struct {
-	Name   string `json:"name"`
-	Active bool   `json:"active"`
-	Mode   string `json:"mode"`
-	Detail string `json:"detail,omitempty"`
-}
-
-// ProtectionStatus is the single honest answer to "is full protection active?".
-//
-// It is derived from the effective enforcement state, never from a single release
-// phase flag: a release in enforce whose XDR layer is still in observe (or whose
-// core/censor/evidence layer is down) is restricted, and the gaps name exactly why.
-type ProtectionStatus struct {
-	Effective bool               `json:"effective"`
-	Level     string             `json:"level"`
-	Summary   string             `json:"summary"`
-	Domains   []ProtectionDomain `json:"domains"`
-	Gaps      []string           `json:"gaps"`
-}
+// BlockEntry is the historical package-main name for one block entry. Since
+// Welle 2B it is an alias to the Layer-1 neutral contracts.PolicyBlock (see
+// policy_compat.go), shared with the signed policy envelope.
 
 type Snapshot struct {
 	Version              string        `json:"version"`
@@ -132,24 +81,6 @@ type Snapshot struct {
 	Startup *StartupStatus `json:"startup,omitempty"`
 }
 
-type DetectionRulesCount struct {
-	BuiltinXDR  int `json:"builtin_xdr"`
-	Custom      int `json:"custom"`
-	Behavior    int `json:"behavior"`
-	Kinetic     int `json:"kinetic"`
-	L7          int `json:"l7"`
-	ThreatFeeds int `json:"threat_feeds"`
-	Total       int `json:"total"`
-}
-
-type StreamDiagnostics struct {
-	ActiveClients    int        `json:"active_clients"`
-	TotalConnects    int64      `json:"total_connects"`
-	TotalDisconnects int64      `json:"total_disconnects"`
-	LastHeartbeatAt  *time.Time `json:"last_heartbeat_at,omitempty"`
-	WriteErrors      int64      `json:"write_errors"`
-}
-
 type State struct {
 	mu                                       sync.RWMutex
 	version, nodeName, nodeMode, enforcement string
@@ -192,6 +123,7 @@ type State struct {
 	policy              PolicyStatus
 	release             ReleaseStatus
 	settings            RuntimeSettings
+	testMode            testModeRuntimeState
 	evidence            *EvidenceLedger
 	evidenceStatus      EvidenceStatus
 	evidenceErr         error
@@ -199,7 +131,7 @@ type State struct {
 	titan               *TitanEngine
 	transactions        *TransactionEngine
 	cases               *CaseEngine
-	cells               *GaiaCellsAdapter
+	cells               CellsSource
 	parserCells         *ParserCellManager
 	kinetic             KineticTelemetry
 	sensors             map[string]SensorCoverage
@@ -222,55 +154,6 @@ func NewState(version string, cfg Config) *State {
 		s.sensors[k] = v
 	}
 	return s
-}
-
-// randomID returns the identifier carried by evidence records: block entries,
-// incidents, quarantine objects, transactions and cases.
-//
-// A failure of the system random source is fatal on purpose. The previous clock
-// fallback made every subsequent identifier predictable, and an identifier an
-// attacker can pre-compute is exactly what is needed to collide or forge audit
-// records. There is no safe degraded mode for a value that must be unguessable,
-// so the process stops instead of continuing with weak identifiers.
-//
-// The width is eight bytes because the identifier format is a contract: the
-// CS-, TX- and QV- prefixes are validated at exactly nineteen characters.
-//
-// Entropy boundary: eight bytes is 64 bits. That is ample for correlation - the
-// chance of a collision stays negligible far beyond any realistic number of
-// records - and it is NOT adequate for a value an attacker could profit from
-// guessing. These identifiers are not secrets and must never become one: no
-// endpoint may authorise an action on an identifier alone, and no identifier may
-// be accepted as a capability. Authorisation is carried by the bearer token
-// compared in constant time in tokenEqual. A future feature that needs an
-// unguessable handle must mint its own value from crypto/rand with at least 128
-// bits rather than reuse this function.
-func randomID() string {
-	b := make([]byte, 8)
-	if _, err := rand.Read(b); err != nil {
-		log.Fatalf("system random source unavailable, refusing to mint evidence identifiers: %v", err)
-	}
-	return hex.EncodeToString(b)
-}
-
-func normalizeTarget(target string) (string, error) {
-	if ip := net.ParseIP(target); ip != nil {
-		if ip.IsUnspecified() {
-			return "", errors.New("blocking the unspecified address is not allowed")
-		}
-		if ip.To4() != nil {
-			return ip.String() + "/32", nil
-		}
-		return ip.String() + "/128", nil
-	}
-	_, network, err := net.ParseCIDR(target)
-	if err != nil {
-		return "", errors.New("target must be an IPv4/IPv6 address or CIDR")
-	}
-	if network.IP.IsUnspecified() {
-		return "", errors.New("blocking the unspecified address is not allowed")
-	}
-	return network.String(), nil
 }
 
 func (s *State) SetModes(enforcement, xdrMode string) {
@@ -427,17 +310,22 @@ func (s *State) Cases() *CaseEngine {
 	return s.cases
 }
 
-func (s *State) AttachCells(adapter *GaiaCellsAdapter) error {
-	if adapter == nil {
+// AttachCells binds the read port of the Gaia Cells engine. The State only
+// needs Status/List (CellsSource); the concrete *gaiacells.Adapter stays in
+// Layer 3 and is never imported by this Layer-2c file.
+func (s *State) AttachCells(source CellsSource) error {
+	if source == nil {
 		return errors.New("Gaia Cells adapter is required")
 	}
 	s.mu.Lock()
-	s.cells = adapter
+	s.cells = source
 	s.mu.Unlock()
 	return nil
 }
 
-func (s *State) Cells() *GaiaCellsAdapter {
+// Cells returns the attached Gaia Cells read port, or nil when no adapter is
+// part of this composition. Callers keep their explicit unavailable branch.
+func (s *State) Cells() CellsSource {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.cells
@@ -496,4 +384,79 @@ func (s *State) L7Status() L7Status {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.l7
+}
+
+// ---- Kinetic response host adapters (Welle 4 / K2) -------------------------
+//
+// StatePort (the four-method detection port in internal/kinetic) stays
+// unchanged. These seven thin adapters complete the wider ResponseHost:
+// existing *State methods already satisfy the other ResponseStatePort methods
+// through alias-identical signatures (BlockEntry=contracts.PolicyBlock,
+// EvidenceRecord=evidence.Record, KineticTelemetry=state.KineticTelemetry).
+
+// KineticResponseReadiness projects State.Modes() and State.Snapshot() for the
+// internal response readiness gate. ReleaseEnforcing is the exact former
+// Phase==enforce && Ready && !EmergencyStop comparison; the portable root
+// ReleasePhaseEnforce value is applied here, not in the Layer-3 engine.
+func (s *State) KineticResponseReadiness() kinetic.ResponseReadiness {
+	var readiness kinetic.ResponseReadiness
+	if s == nil {
+		return readiness
+	}
+	networkMode, _ := s.Modes()
+	readiness.NetworkMode = networkMode
+	snap := s.Snapshot()
+	readiness.ReleasePhase = snap.Release.Phase
+	readiness.ReleaseReady = snap.Release.Ready
+	readiness.ReleaseEmergencyStop = snap.Release.EmergencyStop
+	readiness.ReleaseEnforcing = snap.Release.Phase == ReleasePhaseEnforce && snap.Release.Ready && !snap.Release.EmergencyStop
+	if cov, ok := snap.Coverage.Sensors["xdp_ingress"]; ok {
+		readiness.IngressSensorPresent = true
+		readiness.IngressSensorStatus = cov.Status
+		readiness.IngressSensorRequired = cov.Required
+	}
+	readiness.AllowlistReady = snap.AllowlistReady
+	readiness.PolicyVerified = snap.Policy.Verified
+	readiness.CoreConnected = snap.CoreConnected
+	return readiness
+}
+
+// KineticResponseTestMode returns the already-cloned test-mode settings block
+// from the runtime settings snapshot; nil stays nil.
+func (s *State) KineticResponseTestMode() *testmode.Settings {
+	if s == nil {
+		return nil
+	}
+	rt := s.runtimeSettingsSnapshot()
+	return rt.TestMode
+}
+
+// ReconcileKineticTestModeExpiry emits MODE.TEST_MODE_EXPIRED at most once per
+// expires_at value (existing State adapter).
+func (s *State) ReconcileKineticTestModeExpiry(now time.Time) {
+	s.reconcileTestModeExpiry(now)
+}
+
+// NoteKineticTestModeSuppression bumps the test-mode suppression counter.
+func (s *State) NoteKineticTestModeSuppression(target, source, ruleID string, now time.Time) uint64 {
+	return s.noteTestModeSuppression(target, source, ruleID, now)
+}
+
+// RecordKineticTestModeAudit appends the evidence record and matching event
+// for a test-mode suppression (existing State adapter).
+func (s *State) RecordKineticTestModeAudit(kind, severity, message, target, ruleID, action string, wouldTTL int64, now time.Time) {
+	s.recordTestModeAudit(kind, severity, message, target, ruleID, action, wouldTTL, now)
+}
+
+// KineticHostSelfIPMatch projects the root GF-004 self-IP guard. The guard
+// implementation stays in self_ip_guard.go; the response engine never owns or
+// duplicates it. This is the single new root-file edge state.go -> self_ip_guard.go.
+func (s *State) KineticHostSelfIPMatch(target string) (bool, string, error) {
+	return selfIPGuardMatch(target)
+}
+
+// RecordKineticSelfBanPrevented writes the dedicated KINETIC.SELF_BAN_PREVENTED
+// evidence/event through the existing State audit method.
+func (s *State) RecordKineticSelfBanPrevented(target, ruleID, source, detail string, now time.Time) {
+	s.recordSelfBanPrevented(target, ruleID, source, detail, now)
 }

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# VGT GeDefense 6.4.5 Universal Linux One-Click Installer
+# VGT GeDefense 7.0.0 Universal Linux One-Click Installer
 set -Eeuo pipefail
 umask 0077
 
-readonly SETUP_VERSION="6.4.5"
-readonly PRODUCT_VERSION="6.4.5"
+readonly SETUP_VERSION="7.0.0"
+readonly PRODUCT_VERSION="7.0.0"
 readonly PAYLOAD_SHA256="__PAYLOAD_SHA256__"
 readonly CONTROL_SHA256="__CONTROL_SHA256__"
 readonly ACCESS_SHA256="__ACCESS_SHA256__"
@@ -1678,8 +1678,8 @@ activate_release(){
   printf '%s\n' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["core_connected"] is True, d; parts=str(d.get("core_mode") or "").split("+"); assert parts[0] in ("native","generic") and all(p in ("styx-rx","bpf-lsm-cell") or p.startswith(("titan-exec:","lockdown:","link-handoff:","map-pins:")) for p in parts[1:]), d; print("authenticated core/xdp status:",d["core_mode"])' | tee -a "$LOG_FILE"
   "$CURRENT/bin/gedefense-access" --listen="127.0.0.1:0" --backend="http://127.0.0.1:${BACKEND_PORT}" --public-host="${PUBLIC_HOST}:${PUBLIC_PORT}" --password-file="$PASSWORD_FILE" --session-key-file="$SESSION_KEY_FILE" --backend-token-file="$TOKEN_FILE" --tls-cert="$CERT_FILE" --tls-key="$TLS_KEY_FILE" --self-test-backend | tee -a "$LOG_FILE"
   systemctl start gedefense-access.service
-  for _ in $(seq 1 40); do curl -fsS --cacert "$CERT_FILE" --resolve "${PUBLIC_HOST}:${PUBLIC_PORT}:127.0.0.1" "https://${PUBLIC_HOST}:${PUBLIC_PORT}/gateway/livez" >/dev/null 2>&1 && break; sleep .5; done
-  curl -fsS --cacert "$CERT_FILE" --resolve "${PUBLIC_HOST}:${PUBLIC_PORT}:127.0.0.1" "https://${PUBLIC_HOST}:${PUBLIC_PORT}/gateway/livez" | tee -a "$LOG_FILE"
+  for _ in $(seq 1 40); do "$CURRENT/bin/gedefense-access" --probe-livez --public-host="${PUBLIC_HOST}:${PUBLIC_PORT}" --tls-cert="$CERT_FILE" >/dev/null 2>&1 && break; sleep .5; done
+  "$CURRENT/bin/gedefense-access" --probe-livez --public-host="${PUBLIC_HOST}:${PUBLIC_PORT}" --tls-cert="$CERT_FILE" | tee -a "$LOG_FILE"
   systemctl is-active --quiet gedefense-core.service
   systemctl is-active --quiet gedefense-control.service
   systemctl is-active --quiet gedefense-access.service

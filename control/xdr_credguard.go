@@ -26,24 +26,6 @@ type credGuardCore interface {
 	CredGuardStatus() (CoreCredGuardStatus, error)
 }
 
-// CredentialGuardStatus is the bounded operator projection. Active is only
-// claimed when the sensor is armed, attached and actually watches files.
-type CredentialGuardStatus struct {
-	State        string     `json:"state"` // active | degraded | disarmed | unavailable
-	Capability   string     `json:"capability"`
-	Active       bool       `json:"active"`
-	Attached     bool       `json:"attached"`
-	Armed        bool       `json:"armed"`
-	Files        uint64     `json:"files"`
-	Dirs         uint64     `json:"dirs"`
-	Emitted      uint64     `json:"emitted"`
-	Drops        uint64     `json:"drops"`
-	Denied       uint64     `json:"denied"`
-	ReadFailures uint64     `json:"read_failures"`
-	Reason       string     `json:"reason,omitempty"`
-	SampledAt    *time.Time `json:"sampled_at,omitempty"`
-}
-
 func (e *XDREngine) consumeCredGuardStatus(status CoreCredGuardStatus, statusErr error, now time.Time) {
 	if e == nil {
 		return

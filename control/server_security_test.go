@@ -224,7 +224,7 @@ func TestTransactionAPIRequiresPreviewAndExactConfirmation(t *testing.T) {
 func TestBoundedGuardsFailClosedAtCapacity(t *testing.T) {
 	t.Parallel()
 	limiter := NewRateLimiter(6000, 10)
-	limiter.maxVisitors = 2
+	limiter.SetMaxVisitorsForTest(2)
 	now := time.Now()
 	if !limiter.Allow("one", now) || !limiter.Allow("two", now) {
 		t.Fatal("rate limiter refused a fresh identity")
@@ -243,8 +243,8 @@ func TestBoundedGuardsFailClosedAtCapacity(t *testing.T) {
 	// table so a replay inside the window is still refused, and admits the new
 	// one. This is the availability half of the bounded-cache trade-off.
 	guard := NewReplayGuard(time.Hour)
-	guard.maxEntries = 2
-	guard.maxRetained = 2
+	guard.SetMaxEntriesForTest(2)
+	guard.SetMaxRetainedForTest(2)
 	firstReplayID := "request_0000000000000001"
 	if !guard.Claim(firstReplayID, now) || !guard.Claim("request_0000000000000002", now) {
 		t.Fatal("replay guard refused an identifier below capacity")

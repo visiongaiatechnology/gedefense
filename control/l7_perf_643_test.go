@@ -23,25 +23,25 @@ func BenchmarkPanelPreflightReadOnly(b *testing.B) {
 func BenchmarkL7UpstreamWatchdogObserve(b *testing.B) {
 	cfg := l7TestConfig()
 	state := NewState("bench", Config{L7: cfg, XDR: defaultConfig().XDR, Release: defaultConfig().Release})
-	service := &L7EdgeService{state: state, cfg: cfg}
+	service := newL7EdgeServiceForTest(cfg, state)
 	now := time.Unix(1_800_000_000, 0).UTC()
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		service.observeInlineUpstreamProbe(nil, now)
+		service.ObserveInlineUpstreamProbeForTest(nil, now)
 	}
 }
 
 func BenchmarkL7UpstreamWatchdogProbeStateLock(b *testing.B) {
 	cfg := l7TestConfig()
 	state := NewState("bench", Config{L7: cfg, XDR: defaultConfig().XDR, Release: defaultConfig().Release})
-	service := &L7EdgeService{state: state, cfg: cfg}
+	service := newL7EdgeServiceForTest(cfg, state)
 	now := time.Unix(1_800_000_000, 0).UTC()
 	b.ReportAllocs()
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			service.observeInlineUpstreamProbe(nil, now)
+			service.ObserveInlineUpstreamProbeForTest(nil, now)
 		}
 	})
 }

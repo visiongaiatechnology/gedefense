@@ -90,15 +90,19 @@ if 'v2$argon2id$v=19$m=%d,t=%d,p=%d' not in gw or 'memoryKiB uint32 = 65536' not
     raise SystemExit('Argon2id password policy missing or changed')
 if 'argon2id_hash_raw' not in argon or 'libargon2.so.1' not in argon:
     raise SystemExit('Argon2id implementation/runtime binding missing')
-crypto=(root/'control'/'storage_crypto.go').read_text(encoding='utf-8')
+secguard=(root/'control'/'internal'/'secguard')
+# Welle 1 splits the KDF helpers (kdf_storage.go) from the envelope format
+# (storage_crypto.go) inside the same secguard package; read both so the
+# existing strength anchors remain enforced under their exported names.
+crypto=(secguard/'storage_crypto.go').read_text(encoding='utf-8') + (secguard/'kdf_storage.go').read_text(encoding='utf-8')
 # v6.4.0 AP5f: the storage envelope is schema/KDF-token bound (KMAC256-v2 via
 # DeriveKeyV2, with a v1 LegacyPurposeKey dual-read path). The former generic
 # 'purposeKey' token no longer exists literally; the stronger anchors below prove
 # the same property (AES-256-GCM + AAD binding + per-purpose key derivation +
 # schema/KDF binding). Change them only together with a real storage-crypto change,
 # never to weaken the gate; the AES-GCM/AAD/authentication anchors stay mandatory.
-for anchor in ['aes.NewCipher', 'cipher.NewGCM', 'storageAAD', 'AADHash', 'encrypted storage authentication failed',
-               'DeriveKeyV2', 'LegacyPurposeKey', 'encryptedStorageSchemaV2', 'storageKDFTokenV2', 'isEncryptedStorageSchema']:
+for anchor in ['aes.NewCipher', 'cipher.NewGCM', 'StorageAAD', 'AADHash', 'encrypted storage authentication failed',
+               'DeriveKeyV2', 'LegacyPurposeKey', 'EncryptedStorageSchemaV2', 'StorageKDFTokenV2', 'isEncryptedStorageSchema']:
     if anchor not in crypto:
         raise SystemExit('storage encryption anchor missing: '+anchor)
 PY
@@ -108,8 +112,10 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import json, sys
 root=Path(sys.argv[1])
-ledger_files = sorted(p for p in (root/'control').glob('evidence_ledger*.go') if not p.name.endswith('_test.go'))
-ledger = ''.join(p.read_text(encoding='utf-8') for p in ledger_files) + (root/'control'/'pqc_evidence.go').read_text(encoding='utf-8')
+# Welle 2A: ledger/crypto/verify live in internal/evidence; keep the root PQC
+# key facade and compatibility wrappers in the audited source set.
+ledger_files = sorted(p for p in (root/'control'/'internal'/'evidence').glob('*.go') if not p.name.endswith('_test.go'))
+ledger = ''.join(p.read_text(encoding='utf-8') for p in ledger_files) + (root/'control'/'pqc_evidence.go').read_text(encoding='utf-8') + (root/'control'/'evidence_compat.go').read_text(encoding='utf-8')
 # v6.4.0 AP5b — Anchor nachgezogen, keine Abschwächung: V2 records verify only as
 # ML-DSA-87 in the evidence-ledger domain, V1 only as Ed25519 while the
 # dual-verify window is open; both verifier branches and the version switch are
@@ -121,7 +127,7 @@ for anchor in [
     '"evidence-record"', '"evidence-head"',
     'evidence checkpoint does not match verified ledger head',
     'evidence ledger size changed outside the trusted writer',
-    'file.Sync()', 'atomicWriteFile',
+    'file.Sync()', 'secguard.AtomicWriteFile',
 ]:
     if anchor not in ledger:
         raise SystemExit('Evidence Ledger v2 anchor missing: '+anchor)
@@ -133,9 +139,9 @@ for anchor in [
 ]:
     if anchor not in server:
         raise SystemExit('mandatory mutation evidence gate missing: '+anchor)
-fim=(root/'control'/'fim.go').read_text(encoding='utf-8')
+fim=(root/'control'/'internal'/'integrity'/'fim.go').read_text(encoding='utf-8')
 for anchor in [
-    'policy.maxFiles', 'policy.maxTotalBytes', 'file identity changed while hashing',
+    'policy.MaxFiles', 'policy.MaxTotalBytes', 'file identity changed while hashing',
     'e.storage.Encrypt(e.baselinePath, fimPurpose, generation, plaintext)',
     'unencrypted baselines are rejected',
 ]:
@@ -159,7 +165,7 @@ python3 - "$ROOT" <<'PY'
 from pathlib import Path
 import sys
 root=Path(sys.argv[1])
-transactions=(root/'control'/'transactions.go').read_text(encoding='utf-8')
+transactions=(root/'control'/'transactions.go').read_text(encoding='utf-8') + ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'policy').glob('transactions*.go')) if not p.name.endswith('_test.go'))
 for anchor in [
     'transactionPreviewHash', 'subtle.ConstantTimeCompare',
     'expectedConfirmation := "APPLY "', 'expectedConfirmation := "REVERSE "',
@@ -216,7 +222,8 @@ for anchor in [
 ]:
     if anchor not in cases:
         raise SystemExit('case engine invariant missing: '+anchor)
-cells=(root/'control'/'cells.go').read_text(encoding='utf-8')
+# Welle 3D-3: GaiaCells/CellGuard moved into internal/gaiacells (split files).
+cells = ''.join(p.read_text(encoding='utf-8') for p in sorted((root / 'control' / 'internal' / 'gaiacells').glob('*.go')) if not p.name.endswith('_test.go'))
 for anchor in [
     'VGTGC1', 'SO_PEERCRED', 'cellClockWindow', 'constantTimeBytesEqual',
     'CgroupID',
@@ -232,7 +239,8 @@ import sys
 root=Path(sys.argv[1])
 malware=''.join(p.read_text(encoding='utf-8') for p in sorted(list((root/'rust'/'gedefense-core'/'src').glob('malware*.rs')) + list((root/'rust'/'gedefense-core'/'src'/'malware').rglob('*.rs'))))
 core=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'rust'/'gedefense-core'/'src').rglob('*.rs')) if p.is_file() and (not p.name.endswith('_tests.rs') or p.name == 'main_tests.rs' or 'main_tests' in p.parts))
-control=(root/'control'/'coreipc.go').read_text(encoding='utf-8')
+control=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'coreipc').glob('*.go')) if not p.name.endswith('_test.go'))
+control+=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('coreipc_compat*.go')))
 xdr=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('xdr*.go')) if not p.name.endswith('_test.go'))
 server=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('server*.go')) if not p.name.endswith('_test.go'))
 web=(root/'control'/'web'/'index.html').read_text(encoding='utf-8')
@@ -303,10 +311,17 @@ for anchor in [
 ]:
     if anchor not in server:
         raise SystemExit('control-plane browser hardening anchor missing: '+anchor)
+# GeDefense 7.0 VGT Glass Amethyst login: the CSP keeps the nonce for the inline
+# shell style and additionally allows same-origin login assets (v7 themes /
+# switcher, served through the gateway's exact allowlist) plus data: images for
+# the local logo watermark. No unsafe-inline/unsafe-eval is permitted.
 login=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'gateway').glob('*.go')) if not p.name.endswith('_test.go'))
-for anchor in ["default-src 'none'", "form-action 'self'", "frame-ancestors 'none'", "style-src 'nonce-"]:
+for anchor in ["default-src 'none'", "form-action 'self'", "frame-ancestors 'none'",
+               "style-src 'self' 'nonce-", "script-src 'self'", "img-src 'self' data:"]:
     if anchor not in login:
         raise SystemExit('login CSP anchor missing: '+anchor)
+if "unsafe-inline" in login.split('Content-Security-Policy',1)[1][:900] or "unsafe-eval" in login.split('Content-Security-Policy',1)[1][:900]:
+    raise SystemExit('login CSP must not grant unsafe-inline/unsafe-eval')
 PY
 pass 'strict dashboard and login Content Security Policies present'
 
@@ -330,4 +345,3 @@ for leaked_default in [
         raise SystemExit('installer exposes a host/CIDR value in interactive output: '+leaked_default)
 PY
 pass 'installer provisions guarded secrets, hides host/CIDR defaults and captures activation diagnostics'
-

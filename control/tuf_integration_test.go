@@ -33,6 +33,7 @@ type tufIntegrationEnv struct {
 
 func newTufIntegrationEnv(t *testing.T) *tufIntegrationEnv {
 	t.Helper()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	dir := t.TempDir()
 	roles := newTufTestRoles(t)
 	env := &tufIntegrationEnv{
@@ -171,7 +172,6 @@ func (env *tufIntegrationEnv) highWater(t *testing.T) TUFHighWaterRegister {
 }
 
 func TestTufFeedBoundaryRejectsPoisonedValidlySignedUpdate(t *testing.T) {
-	t.Parallel()
 	env := newTufIntegrationEnv(t)
 
 	// Legitimate generation: 3-of-3 source set promoted, epoch 1 committed.
@@ -272,7 +272,6 @@ func TestTufFeedBoundaryRejectsPoisonedValidlySignedUpdate(t *testing.T) {
 }
 
 func TestTufFeedBoundaryCorruptHighWaterFailsClosed(t *testing.T) {
-	t.Parallel()
 	env := newTufIntegrationEnv(t)
 	manifest := env.publishFeedManifest(t, 1)
 	env.publishThresholdEnvelope(t, 1, manifest, tufRoleContent, tufRoleSnapshot)

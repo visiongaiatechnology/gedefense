@@ -5,7 +5,9 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -331,11 +333,27 @@ func TestDashboardIndexEntryPointIsTheModuleGraphRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(document)
-	if !strings.Contains(html, `src="/assets/app.js"`) {
+	if !strings.Contains(html, `<script type="module" src="/assets/app.js"></script>`) {
 		t.Fatal("index.html no longer loads the dashboard module graph root")
 	}
-	if strings.Count(html, "<script") != 1 {
-		t.Fatalf("index.html must load exactly one module entry point, found %d script tags", strings.Count(html, "<script"))
+	// V7 adds exactly two classic scripts after the module entry point: the
+	// translation catalogue and the design studio/switcher. They stay classic
+	// (not modules) so the gateway login page can load the same files without an
+	// import graph; the order i18n -> switcher is part of the contract.
+	scriptPattern := regexp.MustCompile(`<script\b[^>]*\bsrc="([^"]+)"[^>]*>`)
+	got := []string{}
+	for _, match := range scriptPattern.FindAllStringSubmatch(html, -1) {
+		got = append(got, match[1])
+	}
+	want := []string{"/assets/app.js", "/assets/v7-i18n.js", "/assets/v7-switcher.js"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("index.html script order = %v, want %v", got, want)
+	}
+	if strings.Count(html, "<script") != len(want) {
+		t.Fatalf("index.html must load exactly %d scripts, found %d", len(want), strings.Count(html, "<script"))
+	}
+	if strings.Count(html, `type="module"`) != 1 {
+		t.Fatalf("index.html must keep exactly one module entry point, found %d type=module tags", strings.Count(html, `type="module"`))
 	}
 }
 
@@ -359,6 +377,29 @@ func TestWebModuleElementReferencesResolve(t *testing.T) {
 	if len(known) < 100 {
 		t.Fatalf("the served document exposes only %d element ids; the fixture looks wrong", len(known))
 	}
+	// Some V7 controls (the design studio, its watermark and the first-run
+	// gallery) are created at runtime by v7-switcher.js instead of living in
+	// index.html. IDs that modules assign themselves via `element.id = '...'`
+	// are therefore known too; otherwise the literal references below would be
+	// false alarms. This only adds IDs the scripts themselves create.
+	dynamicIDPattern := regexp.MustCompile(`\.id\s*=\s*['"]([A-Za-z0-9_-]+)['"]`)
+	for _, name := range embeddedWebFiles(t) {
+		if !strings.HasSuffix(name, ".js") {
+			continue
+		}
+		for _, match := range dynamicIDPattern.FindAllStringSubmatch(embeddedWebFile(t, name), -1) {
+			known[match[1]] = true
+		}
+	}
+
+	// v7-login-ux.js serves the standalone gateway login page rather than
+	// index.html; validate its literal lookups against the gateway login template.
+	loginKnown := map[string]bool{}
+	if loginRaw, err := os.ReadFile(filepath.Join("..", "gateway", "routes_proxy.go")); err == nil {
+		for _, match := range regexp.MustCompile(`id="([A-Za-z0-9_-]+)"`).FindAllStringSubmatch(string(loginRaw), -1) {
+			loginKnown[match[1]] = true
+		}
+	}
 
 	unresolved := map[string][]string{}
 	references := 0
@@ -366,10 +407,14 @@ func TestWebModuleElementReferencesResolve(t *testing.T) {
 		if !strings.HasSuffix(name, ".js") {
 			continue
 		}
+		targetKnown := known
+		if name == "v7-login-ux.js" && len(loginKnown) > 0 {
+			targetKnown = loginKnown
+		}
 		source := embeddedWebFile(t, name)
 		for _, match := range webElementReferencePattern.FindAllStringSubmatch(source, -1) {
 			references++
-			if known[match[1]] {
+			if targetKnown[match[1]] {
 				continue
 			}
 			unresolved[match[1]] = append(unresolved[match[1]], name)

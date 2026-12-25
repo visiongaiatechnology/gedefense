@@ -17,7 +17,7 @@ func l7ScopeEngine(t *testing.T, rules []string) *L7Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 	return engine
 }
 
@@ -72,10 +72,10 @@ func TestL7EnforceScopeSupportsFamilies(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := buildL7RuntimeSnapshot(settings, 1)
-	if !snapshot.blockEligible("L7.UPLOAD.PART_BUDGET") || !snapshot.blockEligible("L7.UPLOAD.SIZE_BUDGET") {
+	if !snapshot.BlockEligibleForTest("L7.UPLOAD.PART_BUDGET") || !snapshot.BlockEligibleForTest("L7.UPLOAD.SIZE_BUDGET") {
 		t.Fatal("a rule below the L7.UPLOAD family is not block-eligible")
 	}
-	if snapshot.blockEligible("L7.PHP.SESSION_UPLOAD_PROGRESS") || snapshot.blockEligible("L7.XSS.SCRIPT_TAG") {
+	if snapshot.BlockEligibleForTest("L7.PHP.SESSION_UPLOAD_PROGRESS") || snapshot.BlockEligibleForTest("L7.XSS.SCRIPT_TAG") {
 		t.Fatal("a rule outside the L7.UPLOAD family became block-eligible")
 	}
 
@@ -84,10 +84,10 @@ func TestL7EnforceScopeSupportsFamilies(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot = buildL7RuntimeSnapshot(settings, 2)
-	if !snapshot.blockEligible("L7.PHP.SESSION_UPLOAD_PROGRESS") {
+	if !snapshot.BlockEligibleForTest("L7.PHP.SESSION_UPLOAD_PROGRESS") {
 		t.Fatal("the explicitly scoped rule is not block-eligible")
 	}
-	if snapshot.blockEligible("L7.UPLOAD.PART_BUDGET") {
+	if snapshot.BlockEligibleForTest("L7.UPLOAD.PART_BUDGET") {
 		t.Fatal("an unlisted rule became block-eligible next to the scoped rule")
 	}
 }

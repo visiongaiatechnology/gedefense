@@ -2,9 +2,10 @@
 package main
 
 // V6.4.0 AP 5 (B2c follow-up) dual-verify tests for the remaining MAC paths:
-// permit store, review queue, mitigation state and the settings import preview
-// token. Every path writes V2 only, reads V1 inside the MAC legacy window and
-// rejects mixed/tampered artifacts fail-closed.
+// permit store, review queue and the settings import preview token. Every path
+// writes V2 only, reads V1 inside the MAC legacy window and rejects
+// mixed/tampered artifacts fail-closed. The mitigation-state MAC V1/V2 test
+// moved to control/internal/integrity (W4-I3b).
 
 import (
 	"crypto/hmac"
@@ -147,63 +148,6 @@ func TestReviewQueueHMACV2DualVerify(t *testing.T) {
 	}
 }
 
-func TestMitigationStateMACV2DualVerify(t *testing.T) {
-	key := make([]byte, 32)
-	for i := range key {
-		key[i] = byte(0x33 + i)
-	}
-	guard := &MitigationGuard{}
-	guard.AttachStateMACKey(key)
-
-	stored := persistedMitigation{
-		Key: "kernel.unprivileged_userns_clone", Desired: "1", Previous: "0",
-		PreviousSource: "measured", Reason: "test", SignatureVersion: 2,
-	}
-	payload, err := mitigationStatePayload(stored)
-	if err != nil {
-		t.Fatalf("state payload: %v", err)
-	}
-	signature, err := guard.mitigationMACV2(payload)
-	if err != nil {
-		t.Fatalf("V2 MAC: %v", err)
-	}
-	stored.Signature = hex.EncodeToString(signature)
-	if err := guard.verifyMitigationState(stored); err != nil {
-		t.Fatalf("V2 state rejected: %v", err)
-	}
-	tampered := stored
-	tampered.Desired = "0"
-	if err := guard.verifyMitigationState(tampered); err == nil {
-		t.Fatal("tampered V2 mitigation state was accepted")
-	}
-
-	// Legacy V1 record: accepted inside the window, refused once it is closed.
-	legacy := stored
-	legacy.SignatureVersion = 0
-	legacyPayload, err := mitigationStatePayload(legacy)
-	if err != nil {
-		t.Fatalf("legacy payload: %v", err)
-	}
-	legacyMAC, err := guard.mitigationMACV1(legacyPayload)
-	if err != nil {
-		t.Fatalf("V1 MAC: %v", err)
-	}
-	legacy.Signature = hex.EncodeToString(legacyMAC)
-	if err := guard.verifyMitigationState(legacy); err != nil {
-		t.Fatalf("V1 mitigation state rejected inside the window: %v", err)
-	}
-	t.Setenv(macLegacyVerifyEnv, "0")
-	if err := guard.verifyMitigationState(legacy); err == nil {
-		t.Fatal("V1 mitigation state accepted after the window was closed")
-	}
-	// A V1-sized MAC under the V2 version marker is malformed.
-	mixed := stored
-	mixed.Signature = hex.EncodeToString(legacyMAC)
-	if err := guard.verifyMitigationState(mixed); err == nil {
-		t.Fatal("V2 mitigation state with a V1-sized MAC was accepted")
-	}
-}
-
 func TestSettingsImportNonceV2IsVersioned(t *testing.T) {
 	secret := make([]byte, 32)
 	for i := range secret {
@@ -228,7 +172,7 @@ func TestSettingsImportNonceV2IsVersioned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("preview store: %v", err)
 	}
-	if _, err := store.claim(hex.EncodeToString(make([]byte, 32)), 7, expires); err == nil {
+	if _, err := store.Claim(hex.EncodeToString(make([]byte, 32)), 7, expires); err == nil {
 		t.Fatal("an unknown legacy-format import token was claimed")
 	}
 }

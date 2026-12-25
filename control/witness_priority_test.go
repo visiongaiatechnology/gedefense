@@ -296,7 +296,7 @@ func TestWitnessPriorityDedupeAndSignedCheckpoint(t *testing.T) {
 		t.Fatal("the pushed checkpoint carries no challenge")
 	}
 	ledger := state.EvidenceLedger()
-	if err := VerifyWitnessCheckpoint(checkpoint, ledger.publicKey); err != nil {
+	if err := VerifyWitnessCheckpoint(checkpoint, ledger.PublicKey()); err != nil {
 		t.Fatalf("the priority push is not a witness-valid signed checkpoint: %v", err)
 	}
 	if checkpoint.NodeID == "" || checkpoint.Records == 0 {

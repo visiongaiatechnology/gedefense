@@ -30,6 +30,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/feeds"
+	"github.com/visiongaiatechnology/gedefense/control/pqc"
 )
 
 // tufSyncGate is the per-sync S09 decision plus the rollback snapshot.
@@ -48,6 +51,19 @@ type tufSyncGate struct {
 // existing feeds.manifest_path (which itself defaults to the state root).
 func tufManifestEnvelopePath(manifestPath string) string {
 	return filepath.Join(filepath.Dir(manifestPath), tufManifestFilename)
+}
+
+// tufRootVerifyOptions wires the root-of-trust hooks into the Layer-3 TUF
+// verifier. The library's defaults fail closed; the root supplies the shared
+// hybrid ML-DSA-87 + SLH-DSA verifier (DomainTUFRoot) and reads the legacy
+// Ed25519 dual-verify window per call, exactly as before the move. Every root
+// call to feeds.VerifyTUFManifestEnvelope goes through this helper.
+func tufRootVerifyOptions(options TUFVerifyOptions) TUFVerifyOptions {
+	options.HybridRootVerifier = func(signedBytes, wrapperJSON []byte) error {
+		return verifyRootHybridEnvelopeJSON(pqc.DomainTUFRoot, signedBytes, wrapperJSON)
+	}
+	options.LegacyEd25519Allowed = rootLegacyVerifyEnabled()
+	return options
 }
 
 // tufPrepareSyncGateLocked resolves the S09 gate for one sync. The caller holds
@@ -111,12 +127,12 @@ func (m *FeedManager) tufPrepareSyncGateLocked(now time.Time) tufSyncGate {
 		gate.Reject = err
 		return gate
 	}
-	verified, err := verifyTUFManifestEnvelope(rawEnvelope, trust, TUFVerifyOptions{
+	verified, err := feeds.VerifyTUFManifestEnvelope(rawEnvelope, trust, tufRootVerifyOptions(TUFVerifyOptions{
 		Now:                   now,
 		HighWaterEpoch:        highWaterEpoch,
 		ExpectedContentSHA256: contentDigest,
 		Limits:                DefaultTUFLimits(),
-	})
+	}))
 	if err != nil {
 		gate.Reject = err
 		return gate

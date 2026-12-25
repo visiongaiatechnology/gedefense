@@ -140,7 +140,7 @@ func TestL7RateLimitDoesNotRotateWithUntrustedHostHeader(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		engine.canBlock = func() bool { return true }
+		engine.SetCanBlockForTest(func() bool { return true })
 
 		reqA := l7Request("/wp-login.php")
 		reqA.Method = http.MethodPost
@@ -178,7 +178,7 @@ func TestL7RateLimitDoesNotRotateWithUntrustedHostHeader(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		engine.canBlock = func() bool { return true }
+		engine.SetCanBlockForTest(func() bool { return true })
 
 		req1 := l7Request("/wp-login.php")
 		req1.Method = http.MethodPost
@@ -210,9 +210,9 @@ func TestL7EdgeEnforcesOptionalAllowedHosts(t *testing.T) {
 		upstreamLastHost = r.Host
 		w.WriteHeader(http.StatusOK)
 	}), "block")
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 
-	settings := defaultL7FabricSettings(service.runtimeConfig())
+	settings := defaultL7FabricSettings(service.RuntimeConfigForTest())
 	settings.AllowedHosts = []string{"Allowed.Example.", "alt.example:8443"}
 	if err := validateL7FabricSettings(&settings); err != nil {
 		t.Fatalf("validateL7FabricSettings failed: %v", err)
@@ -283,7 +283,7 @@ func TestL7OversizedMultipartUploadFailsClosedAndChecksExtension(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			engine.canBlock = func() bool { return true }
+			engine.SetCanBlockForTest(func() bool { return true })
 			if withAirlock {
 				attachTestAirlock(t, engine)
 			}
@@ -395,17 +395,17 @@ func TestL7RulePrefiltersAreNecessaryForAllRegexMatches(t *testing.T) {
 	}
 	defs := make(map[string]l7PatternDefinition, len(l7PatternDefinitions))
 	for _, def := range l7PatternDefinitions {
-		defs[def.id] = def
+		defs[def.ID()] = def
 	}
 	for id, samples := range explicitSamples {
 		def, ok := defs[id]
 		if !ok {
 			t.Fatalf("missing rule %s", id)
 		}
-		re := regexp.MustCompile(def.pattern)
+		re := regexp.MustCompile(def.Pattern())
 		for _, sample := range samples {
 			if !re.MatchString(sample) {
-				t.Fatalf("test fixture %q did not match %s regex %q", sample, id, def.pattern)
+				t.Fatalf("test fixture %q did not match %s regex %q", sample, id, def.Pattern())
 			}
 			if !l7PrefilterMatches(id, strings.ToLower(sample)) {
 				t.Fatalf("prefilter dropped matching sample %q for rule %s", sample, id)
@@ -415,14 +415,14 @@ func TestL7RulePrefiltersAreNecessaryForAllRegexMatches(t *testing.T) {
 
 	// Automated AST walk across every rule and every alternation branch.
 	for _, def := range l7PatternDefinitions {
-		re := regexp.MustCompile(def.pattern)
-		parsed, err := syntax.Parse(def.pattern, syntax.Perl)
+		re := regexp.MustCompile(def.Pattern())
+		parsed, err := syntax.Parse(def.Pattern(), syntax.Perl)
 		if err != nil {
-			t.Fatalf("syntax.Parse(%s): %v", def.id, err)
+			t.Fatalf("syntax.Parse(%s): %v", def.ID(), err)
 		}
 		samples := synthesizeRegexSamples(parsed, 128)
 		if len(samples) == 0 {
-			t.Fatalf("failed to synthesize samples for %s", def.id)
+			t.Fatalf("failed to synthesize samples for %s", def.ID())
 		}
 		matched := 0
 		for _, sample := range samples {
@@ -434,12 +434,12 @@ func TestL7RulePrefiltersAreNecessaryForAllRegexMatches(t *testing.T) {
 				continue
 			}
 			matched++
-			if !l7PrefilterMatches(def.id, strings.ToLower(sample)) {
-				t.Fatalf("rule %s prefilter dropped synthesized match %q", def.id, sample)
+			if !l7PrefilterMatches(def.ID(), strings.ToLower(sample)) {
+				t.Fatalf("rule %s prefilter dropped synthesized match %q", def.ID(), sample)
 			}
 		}
-		if matched == 0 && def.id != "L7.DESERIALIZE.JAVA" {
-			t.Fatalf("no synthesized sample matched %s", def.id)
+		if matched == 0 && def.ID() != "L7.DESERIALIZE.JAVA" {
+			t.Fatalf("no synthesized sample matched %s", def.ID())
 		}
 	}
 }

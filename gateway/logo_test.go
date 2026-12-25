@@ -90,8 +90,12 @@ func TestLoginPageReferencesTheMarkAndAllowsIt(t *testing.T) {
 	if !strings.Contains(policy, `img-src 'self'`) {
 		t.Fatalf("the content policy does not permit the page's own image, so the mark would be blocked: %q", policy)
 	}
-	// The two directives that were already relied upon must survive the addition.
-	if !strings.Contains(policy, "default-src 'none'") || !strings.Contains(policy, "style-src 'nonce-") {
+	// The directives that were already relied upon must survive the addition: the
+	// inline login style keeps its nonce, the external V7 assets are same-origin,
+	// and no script may execute inline.
+	if !strings.Contains(policy, "default-src 'none'") ||
+		!strings.Contains(policy, "style-src 'self' 'nonce-") ||
+		!strings.Contains(policy, "script-src 'self'") {
 		t.Fatalf("the policy lost a directive it already relied on: %q", policy)
 	}
 }

@@ -510,7 +510,7 @@ function renderWizard() {
     } else {
       setDismissed(true);
       toast(t('wizard.completedToast'), 'good');
-      navigateToTarget('overview', '');
+      navigateToTarget('home', '');
     }
   });
   rightBtns.append(doneBtn, nextBtn);

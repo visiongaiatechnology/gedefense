@@ -27,6 +27,9 @@ import {
   renderIncidents,
   renderReleaseBlockers,
   renderRules,
+  renderTestModeBanner,
+  resolveTestModeView,
+  testModeExpiryDelay,
   text
 } from '../render.js';
 import {
@@ -75,9 +78,59 @@ function setConnectionState(online, detail = '') {
   requestAnimationFrame(() => banner.classList.add('is-visible'));
 }
 
+// ---------------------------------------------------------------- test mode
+//
+// /api/v1/status carries the authoritative `test_mode` view; the SSE snapshot
+// stream does not. Remember the last /status view so a stream snapshot cannot
+// erase a warning that the control plane has not revoked. Every REST refresh
+// (initial load, event-triggered stream refresh, polling fallback, view actions)
+// replaces it; while the warning is on screen a bounded poll and one expiry
+// timer re-read /status so an early deactivation or the TTL end reaches the UI
+// even when no SSE event arrives.
+const TEST_MODE_POLL_MS = 10000;
+
+let testModeView = null;
+let testModePollTimer = 0;
+let testModeExpiryTimer = 0;
+
+function stopTestModeTimers() {
+  globalThis.clearInterval(testModePollTimer);
+  globalThis.clearTimeout(testModeExpiryTimer);
+  testModePollTimer = 0;
+  testModeExpiryTimer = 0;
+}
+
+function scheduleTestModeRefresh(view) {
+  stopTestModeTimers();
+  if (!view || view.active !== true) return;
+  testModePollTimer = globalThis.setInterval(() => {
+    refresh().catch(() => {});
+  }, TEST_MODE_POLL_MS);
+  // One second after the advertised TTL the next /status answer is
+  // authoritative. The periodic poll remains the fallback if the browser and
+  // server clocks disagree about when it elapsed (delay 0 => no timer).
+  const delay = testModeExpiryDelay(view);
+  if (delay <= 0) return;
+  testModeExpiryTimer = globalThis.setTimeout(() => {
+    testModeExpiryTimer = 0;
+    refresh().catch(() => {});
+  }, delay);
+}
+
+// syncTestModeBanner consumes a status payload. Only a payload that actually
+// carries test_mode replaces the known view: SSE snapshots (and backends older
+// than the banner) leave the last /api/v1/status answer in place, while an
+// explicit test_mode.active=false hides the banner.
+function syncTestModeBanner(data) {
+  testModeView = resolveTestModeView(testModeView, data);
+  renderTestModeBanner(testModeView);
+  scheduleTestModeRefresh(testModeView);
+}
+
 function updateSnapshot(data) {
   setConnectionState(true);
   snapshot = data;
+  syncTestModeBanner(data);
   const xdr = data.xdr || {};
   const policy = data.policy || {};
   const behavior = xdr.behavior || {};
@@ -334,6 +387,11 @@ function updateSnapshot(data) {
   }
   if (activePage === 'xdr') {
     loadXDRView(data).catch(() => {});
+  }
+  // The V7 graphical home view is an independent module; it listens to this
+  // snapshot event instead of being wired into the legacy render dispatcher.
+  if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+    document.dispatchEvent(new CustomEvent('gedefense:snapshot', { detail: data }));
   }
 }
 

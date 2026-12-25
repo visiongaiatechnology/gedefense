@@ -30,7 +30,7 @@
 Trust Boundaries:
 
 1. **Bundle-Inhalt ist untrusted**, bis `Verify` erfolgreich war. `Stage` führt keinerlei Code aus und folgt keinen Links; es schreibt ausschließlich in ein frisches Staging-Verzeichnis unterhalb des verwalteten `releases`-Verzeichnisses.
-2. **Signaturvertrauen** kommt ausschließlich aus dem gepinnten Release-Anker (`RELEASE-KEYS.md`, `ed25519:e011a96c7c6ab4f6`). Der Updater nimmt niemals einen vom Bundle oder Aufrufer pro Verifikation gewählten Schlüssel an. Tests injizieren eigene Wegwerf-Schlüssel über `Config`.
+2. **Signaturvertrauen** kommt ausschließlich aus dem gepinnten Release-Anker (`docs/security/RELEASE-KEYS.md`, `ed25519:e011a96c7c6ab4f6`). Der Updater nimmt niemals einen vom Bundle oder Aufrufer pro Verifikation gewählten Schlüssel an. Tests injizieren eigene Wegwerf-Schlüssel über `Config`.
 3. **Root-Verzeichnis und Symlinks** werden als Vertrauensgrenze behandelt: `RootDir` und `releases/` müssen reale Verzeichnisse sein; Slot-Symlinks dürfen nicht aus dem `releases`-Verzeichnis ausbrechen.
 4. **Kein Netzwerkzugriff** in diesem Paket. Upload, Authentifizierung und Berechtigungsprüfung (RBAC/Step-Up) sind Aufgabe der späteren Gateway-Schicht.
 
@@ -99,7 +99,7 @@ Versionsgrammatik: strikt `MAJOR.MINOR.PATCH` (keine führenden Nullen, kein `v`
      | gesetzt aber ungültig | beliebig | fail-closed: `ErrHybridInvalid`/Registry-Fehler, kein Legacy-Fallback |
 
    - **JSON-Envelope-Wrapper:** `release-manifest.pqc.json` trägt die gemeinsame Hülle `{"schema":"vgt-gedefense-pqc-root-envelope-v1","envelope_base64":"…"}` (Standard-Base64). Die frühere schema-lose Test-Hülle bleibt aus Kompatibilitätsgründen lesbar (nur Transport, die kryptografische Verifikation ist identisch); neue Bundles werden ausschließlich mit Schema geschrieben.
-   - **Hybrid-Manifest im Bundle:** Der Builder signiert das Manifest hybrid über `updater.HybridReleaseSigner` (dieselbe deterministische Prozedur wie `control/cmd/vgt-release-sign`; ML-DSA-87 deterministisch, SLH-DSA über `CanonicalHybridMessage`). Details zu Envelope, Key-Registry und Dual-Verify-Fenster: `CRYPTOGRAPHY.md` (Abschnitt „Root-/Offline-Artefakte") und `docs/PQC-MIGRATION.md` Abschnitt 4c.
+   - **Hybrid-Manifest im Bundle:** Der Builder signiert das Manifest hybrid über `updater.HybridReleaseSigner` (dieselbe deterministische Prozedur wie `control/cmd/vgt-release-sign`; ML-DSA-87 deterministisch, SLH-DSA über `CanonicalHybridMessage`). Details zu Envelope, Key-Registry und Dual-Verify-Fenster: `docs/security/CRYPTOGRAPHY.md` (Abschnitt „Root-/Offline-Artefakte") und `docs/PQC-MIGRATION.md` Abschnitt 4c.
 3. **Hash-Bindung:** Jede Payload-Datei wird gegen das signierte Manifest **und** `SHA256SUMS` geprüft; Manifest-Digest, SHA256SUMS-Digest und tatsächliche Bytes müssen übereinstimmen, ebenso die im Manifest signierte Dateigröße. Abweichungen brechen mit `ErrArtifactHashMismatch` ab.
 4. **Anti-Rollback:** Die installierte Version wird aus dem `current`-Slot gelesen. Es gilt strikt `new_version > installed_version` (semantische Präzedenz inkl. Prerelease). Gleiche Version, ältere Version und ein kaputter `current`-Link führen zum Fehler. Ein Host ohne `current` gilt als Neuinstallation.
    - Der explizite Recovery-Pfad benötigt `VerifyOptions{AllowDowngrade:true, AuditHook:…}`; ohne Hook oder bei Hook-Fehler wird abgelehnt. Der Hook erhält ein strukturiertes `AuditEvent` mit Version, installierter Version, Manifest-Digest und Zeitstempel.
@@ -325,7 +325,7 @@ Damit Hybrid-PQC produktiv greift, müssen **beide** Updater-Prozesse dieselbe U
 
 ```bash
 # 1) Release-Tree bereitstellen (bin/, libexec/, lib/, share/VERSION) und
-#    Offline-Release-Keys per RELEASE-KEYS.md verwenden.
+#    Offline-Release-Keys per docs/security/RELEASE-KEYS.md verwenden.
 RELEASE_SIGNING_PRIVATE_KEY=/offline/release-private.key \
 RELEASE_SIGNING_PUBLIC_KEY=/offline/release-public.key \
 SOURCE_DATE_EPOCH=1785110400 \

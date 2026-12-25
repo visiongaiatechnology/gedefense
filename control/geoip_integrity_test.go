@@ -46,7 +46,7 @@ func TestGeoIPLoadVerifiesSidecarAndFailsClosed(t *testing.T) {
 }
 
 func TestGeoIPSignedUpdateGate(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	body := "network,country_code,country_name,latitude,longitude\n8.8.8.0/24,US,United States,37.751,-97.822\n"
 	path := writeGeoFixture(t, body)
 	sidecar, err := os.ReadFile(path + ".sha256")

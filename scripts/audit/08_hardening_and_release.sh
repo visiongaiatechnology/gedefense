@@ -16,7 +16,51 @@ root = Path(sys.argv[1])
 missing = []
 
 def read(relative):
-    return (root / relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
     if anchor not in text:
@@ -36,7 +80,7 @@ for anchor in [
     'const TAMPER_QUEUE_CAPACITY', 'const PIN_VERIFY_INTERVAL_MS',
     'const CANARY_TEST_INTERVAL_MS', 'fn install_pins(',
     'fn verify_pins(', 'fn inspect_pin(',
-    # v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: the map-pin restart
+    # v6.4.0 AP6.4 â€” Anchor nachgezogen, keine AbschwÃ¤chung: the map-pin restart
     # hardening replaced pin_one with the atomic install/replace path; the
     # atomic temp-pin + rename mechanics stay pinned as separate anchors.
     'fn install_one_pin(', 'fn replace_pin_atomically(',
@@ -59,7 +103,7 @@ need_match('xdr-selfguard', selfguard_go, 'self-tamper incidents are evidence-fi
 forbid('xdr-selfguard', selfguard_go, r'\bKillEligible\s*:\s*true', 'kill-eligible self-tamper rule')
 forbid('xdr-selfguard', selfguard_go, r'Decision:\s*"kill"', 'self-tamper kill decision')
 selfguard_ipc = read('control/coreipc_selfguard.go')
-for anchor in ['ErrSelfGuardUnavailable', 'func (c *CoreClient) SelfTamperEvents()',
+for anchor in ['ErrSelfGuardUnavailable', 'func (c *Client) SelfTamperEvents()',
                'func parseCoreSelfTamperEvents']:
     need('selfguard-ipc', selfguard_ipc, anchor)
 need('selfguard-fuzz', read('control/coreipc_selfguard_test.go'), 'func FuzzCoreSelfGuardParser')
@@ -108,9 +152,9 @@ for anchor in ['RESOLVE_NO_SYMLINKS', 'libc::SYS_openat2',
     need('exec-inode-core', core_exec, anchor)
 exec_ipc = read('control/coreipc_execinode.go')
 for anchor in ['ErrExecInodeUnavailable', 'func parseCoreExecInodeStatus',
-               'func parseCoreExecInodeEvents', 'func (c *CoreClient) ExecInodeEvents()',
-               'func (c *CoreClient) ExecInodeAllowDelete',
-               'func (c *CoreClient) MalwareInodeLock']:
+               'func parseCoreExecInodeEvents', 'func (c *Client) ExecInodeEvents()',
+               'func (c *Client) ExecInodeAllowDelete',
+               'func (c *Client) MalwareInodeLock']:
     need('exec-inode-ipc', exec_ipc, anchor)
 need('exec-inode-fuzz', read('control/coreipc_execinode_test.go'), 'func FuzzCoreExecInodeParser')
 xdr_exec = read('control/xdr_execinode.go')
@@ -136,7 +180,7 @@ for anchor in ['check_helper_call', '/proc/kallsyms', 'BPF_GUARD_EVENTS',
                'BPF_GUARD_HELPER_BITMAP']:
     need('bpf-guard-core', core_bpf, anchor)
 bpf_ipc = read('control/coreipc_bpf_guard.go')
-for anchor in ['ErrBpfGuardUnavailable', 'func (c *CoreClient) BpfGuardEvents()',
+for anchor in ['ErrBpfGuardUnavailable', 'func (c *Client) BpfGuardEvents()',
                'func parseCoreBpfGuardEvents']:
     need('bpf-guard-ipc', bpf_ipc, anchor)
 need('bpf-guard-fuzz', read('control/coreipc_bpfguard_test.go'), 'func FuzzCoreBpfGuardParser')
@@ -150,7 +194,7 @@ need_match('xdr-bpf-guard', xdr_bpf, 'BPF guard incidents never derive an active
 need('bpf-guard-tolerated', xdr_bpf, 'bpftrace')
 
 # Unchanged kill gate and sandbox invariants (regression pins).
-need('kill-gate', read('control/xdr_rules.go'),
+need('kill-gate', read('control/internal/xdr/core/rules.go'),
      'responseScore >= 120 && len(killCategories) >= 2')
 core_unit = read('packaging/systemd/gedefense-core.service')
 forbid('systemd-core-unit', core_unit, r'(?m)^\s*PrivateTmp\s*=\s*true',
@@ -176,7 +220,51 @@ root = Path(sys.argv[1])
 missing = []
 
 def read(relative):
-    return (root / relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
     if anchor not in text:
@@ -213,8 +301,8 @@ for anchor in ['BPF_CMD_PROG_GET_NEXT_ID', 'BPF_CMD_PROG_GET_FD_BY_ID',
     need('cross-view-core', cross_core, anchor)
 cross_ipc = read('control/coreipc_crossview.go')
 for anchor in ['ErrCrossViewUnavailable', 'func parseCoreCrossViewEvents',
-               'func (c *CoreClient) CrossViewReport()',
-               'func (c *CoreClient) CrossViewEvents()']:
+               'func (c *Client) CrossViewReport()',
+               'func (c *Client) CrossViewEvents()']:
     need('cross-view-ipc', cross_ipc, anchor)
 need('cross-view-fuzz', read('control/coreipc_crossview_test.go'),
      'func FuzzCoreCrossViewParser')
@@ -250,7 +338,7 @@ for anchor in ['/proc/kallsyms', 'KERNEL_HOOK_OFFSETS', 'fn epoch(',
     need('kernel-hooks-core', kh_core, anchor)
 kh_ipc = read('control/coreipc_kernel_hooks.go')
 for anchor in ['ErrKernelHooksUnavailable', 'func parseCoreKernelHookEvents',
-               'func (c *CoreClient) KernelHookEvents()']:
+               'func (c *Client) KernelHookEvents()']:
     need('kernel-hooks-ipc', kh_ipc, anchor)
 need('kernel-hooks-fuzz', read('control/coreipc_kernel_hooks_test.go'),
      'func FuzzCoreKernelHookParser')
@@ -261,9 +349,9 @@ for anchor in ['func (e *XDREngine) pollKernelHooks', '"XDR.LKM_LOAD"',
     need('xdr-kernel-hooks', kh_xdr, anchor)
 forbid('xdr-kernel-hooks', kh_xdr, r'\bKillEligible\s*:\s*true',
        'kill-eligible kernel-hook rule')
-hardening = read('control/hardening_sysctl.go')
+hardening = read('control/hardening_sysctl.go') + read('control/sysctl_catalog.go')
 for anchor in ['kernel.io_uring_disabled', 'vm.memfd_noexec',
-               'sysctlControlReservedMaskBits', '1 << 22', '1 << 23',
+               'SysctlControlReservedMaskBits', '1 << 22', '1 << 23',
                '2 disables io_uring entirely']:
     need('hardening-ap4', hardening, anchor)
 core_main = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'rust'/'gedefense-core'/'src').rglob('*.rs')) if p.is_file() and (not p.name.endswith('_tests.rs') or p.name == 'main_tests.rs' or 'main_tests' in p.parts))
@@ -299,7 +387,7 @@ for anchor in ['RESOLVE_NO_SYMLINKS', 'libc::SYS_openat2',
 pers_ipc = read('control/coreipc_persistence.go')
 for anchor in ['ErrPersistenceUnavailable',
                'func parseCorePersistenceEvents',
-               'func (c *CoreClient) PersistenceBaseline()']:
+               'func (c *Client) PersistenceBaseline()']:
     need('persistence-ipc', pers_ipc, anchor)
 need('persistence-fuzz', read('control/coreipc_persistence_test.go'),
      'func FuzzCorePersistenceParser')
@@ -316,7 +404,7 @@ forbid('xdr-persistence', pers_xdr, r'\bKillEligible\s*:\s*true',
 forbid('xdr-persistence', pers_xdr, r'Decision:\s*"kill"', 'persistence kill decision')
 
 # AP-9 / S09: TUF-grade threshold feed anti-poisoning + semantic guard + HWR.
-tuf_manifest = read('control/tuf_manifest.go')
+tuf_manifest = read('control/internal/feeds/tuf_manifest.go')
 for anchor in ['vgt-gedefense-tuf-manifest-v1', 'vgt-gedefense-tuf-role-v1',
                'tufSignatureThreshold = 2', 'TUFReasonSignatureThreshold',
                'TUFReasonExpired', 'TUFReasonEpochRollback',
@@ -324,14 +412,14 @@ for anchor in ['vgt-gedefense-tuf-manifest-v1', 'vgt-gedefense-tuf-role-v1',
                'TUFReasonImmutableZone', 'TUFReasonGlobalAllow',
                'TUFReasonRegexComplexity', 'TUFReasonSystemPathInject']:
     need('tuf-manifest', tuf_manifest, anchor)
-tuf_verify = read('control/tuf_manifest_verify.go')
+tuf_verify = read('control/internal/feeds/tuf_manifest_verify.go')
 for anchor in ['func verifyTUFManifestEnvelope',
                'func parseTUFManifestEnvelope', 'ed25519.Verify']:
     need('tuf-verify', tuf_verify, anchor)
-tuf_guard = read('control/tuf_guard.go')
+tuf_guard = read('control/internal/feeds/tuf_guard.go')
 for anchor in ['func', 'immutable', '0.0.0.0/0']:
     need('tuf-guard', tuf_guard, anchor)
-tuf_epoch = read('control/tuf_epoch.go')
+tuf_epoch = read('control/internal/feeds/tuf_epoch.go')
 for anchor in ['vgt-gedefense-tuf-high-water-v1', 'tuf-high-water.json',
                'tuf-high-water.key', 'hmac', '0600']:
     need('tuf-epoch', tuf_epoch, anchor)

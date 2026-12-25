@@ -89,6 +89,10 @@ import {
 import { bindLogsAuditActions } from './js/views_logs_audit.js';
 import { initTitanModule } from './js/views_titan_styx.js';
 import { initAntispywareModule } from './js/views_antispyware.js';
+import { initNavAccordion } from './v7-nav-accordion.js';
+import { initOverviewHome } from './v7-admin-overview.js';
+import { initPreconfig } from './v7-preconfig.js';
+import { initGuardianModule } from './v7-guardian.js';
 
 // authorizeSession presents a candidate key and verifies it before claiming anything.
 //
@@ -364,7 +368,7 @@ function bindActions() {
   });
 
   document.addEventListener('gedefense:language', () => {
-    const currentView = location.hash.replace('#', '') || 'overview';
+    const currentView = location.hash.replace('#', '') || 'home';
     activateView(currentView);
   // A failure while starting the overview map must not take the rest of the dashboard down with it,
   // and it must not look like a quiet network: the reason is written into the panel itself.
@@ -416,13 +420,17 @@ function initialize() {
   try { initOverviewConnections(); } catch (_) {}
   try { initSetupWizard(); } catch (_) {}
   try { initOperationFeedback(); } catch (_) {}
+  try { initNavAccordion(); } catch (_) {}
+  try { initOverviewHome(); } catch (_) {}
+  try { initPreconfig(); } catch (_) {}
+  try { initGuardianModule(); } catch (_) {}
   Promise.resolve()
     .then(() => initFabricSettingsTabs())
   .then(() => initFabricSurface())
     .catch(() => undefined);
   try { bindActions(); } catch (_) {}
   const requested = location.hash.replace('#', '');
-  activateView(requested || 'overview');
+  activateView(requested || 'home');
   globalThis.setInterval(() => text('clock', new Date().toLocaleTimeString(locale())), 1000);
   refresh();
   connectStream();

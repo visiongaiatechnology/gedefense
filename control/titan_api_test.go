@@ -5,27 +5,85 @@
 package main
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	titanintegrity "github.com/visiongaiatechnology/gedefense/control/internal/titan/integrity"
 )
 
+const titanAPITestVersion = "5.0.0-beta.1-titan-test"
+
+type titanAPIContainmentFake struct {
+	transactionID string
+}
+
+func (f *titanAPIContainmentFake) RequestContain(_ context.Context, _, _ string) (titanContainmentResult, error) {
+	digest := sha256.Sum256([]byte("contained"))
+	return titanContainmentResult{TransactionID: f.transactionID, ObjectID: "QV-test", SHA256: hex.EncodeToString(digest[:])}, nil
+}
+
+func (f *titanAPIContainmentFake) Items() []titanQuarantineItem { return nil }
+
 type titanAPIFixture struct {
-	rig    *titanTestRig
+	engine *TitanEngine
+	root   string
+	now    time.Time
 	state  *State
 	server *APIServer
+	t      *testing.T
 }
 
 const titanAPIToken = "titan-test-operator-token"
 
-func newTitanAPIFixture(t *testing.T, mutate func(*titanTestRig)) *titanAPIFixture {
+func newTitanAPIFixture(t *testing.T) *titanAPIFixture {
 	t.Helper()
-	rig := newTitanTestRig(t, mutate)
-	state := NewState(titanTestVersion, Config{})
-	if err := state.AttachTitan(rig.engine); err != nil {
+	base := t.TempDir()
+	root := filepath.Join(base, "roots")
+	if strings.HasPrefix(base, "/dev/") {
+		var mkErr error
+		root, mkErr = os.MkdirTemp("/tmp", "titan-api-root-")
+		if mkErr != nil {
+			t.Fatal(mkErr)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(root) })
+	}
+	stateDir := filepath.Join(base, "state")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := defaultTitanConfig()
+	cfg.Enabled = true
+	cfg.Mode = string(TitanModeObserve)
+	cfg.Roots = []string{root}
+	cfg.MaxFileBytes = 1 << 20
+	cfg.MaxEvents = 50
+	cfg.JournalMaxBytes = titanMinJournalBytes
+	cfg.PolicyFile = filepath.Join(stateDir, "titan-policy.json")
+	cfg.JournalFile = filepath.Join(stateDir, "titan-journal.json")
+	now := time.Date(2026, 10, 22, 20, 0, 0, 0, time.UTC)
+	engine, err := NewTitanEngine(cfg, TitanDeps{
+		Version:     titanAPITestVersion,
+		DataRoot:    stateDir,
+		Containment: &titanAPIContainmentFake{transactionID: "TX-titan-test-01"},
+		Now:         func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewTitanEngine() error: %v", err)
+	}
+	state := NewState(titanAPITestVersion, Config{})
+	if err := state.AttachTitan(engine); err != nil {
 		t.Fatalf("attach Titan: %v", err)
 	}
 	server := &APIServer{
@@ -34,7 +92,31 @@ func newTitanAPIFixture(t *testing.T, mutate func(*titanTestRig)) *titanAPIFixtu
 		replay:  NewReplayGuard(time.Minute),
 		limiter: NewRateLimiter(1000, 1000),
 	}
-	return &titanAPIFixture{rig: rig, state: state, server: server}
+	return &titanAPIFixture{engine: engine, root: root, now: now, state: state, server: server, t: t}
+}
+
+func (f *titanAPIFixture) write(relative, content string) string {
+	f.t.Helper()
+	path := filepath.Join(f.root, relative)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+	return path
+}
+
+func (f *titanAPIFixture) observe(path string, change titanintegrity.ChangeType) TitanEvent {
+	f.t.Helper()
+	return f.engine.ObserveForTest(path, change, f.now)
+}
+
+func titanAPITwoDigits(value int) string {
+	if value < 10 {
+		return "0" + string(rune('0'+value))
+	}
+	return string(rune('0'+value/10)) + string(rune('0'+value%10))
 }
 
 func (f *titanAPIFixture) do(handler http.HandlerFunc, method, target, body, token, requestID string) *httptest.ResponseRecorder {
@@ -73,7 +155,7 @@ func (f *titanAPIFixture) doReview(target, body, token, requestID string) *httpt
 
 func TestTitanAPIAuthentication(t *testing.T) {
 	t.Parallel()
-	fixture := newTitanAPIFixture(t, nil)
+	fixture := newTitanAPIFixture(t)
 	unauthorized := fixture.do(fixture.server.titanStatus, http.MethodGet, "/api/v1/titan/status", "", "", "")
 	if unauthorized.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated status = %d, want 401", unauthorized.Code)
@@ -90,8 +172,8 @@ func TestTitanAPIAuthentication(t *testing.T) {
 
 func TestTitanAPIStatusAndEventsShapes(t *testing.T) {
 	t.Parallel()
-	fixture := newTitanAPIFixture(t, nil)
-	event := fixture.rig.observe(fixture.rig.write("api.bin", "payload"), TitanChangeCreated)
+	fixture := newTitanAPIFixture(t)
+	event := fixture.observe(fixture.write("api.bin", "payload"), TitanChangeCreated)
 	statusRecorder := fixture.do(fixture.server.titanStatus, http.MethodGet, "/api/v1/titan/status", "", titanAPIToken, "")
 	if statusRecorder.Code != http.StatusOK {
 		t.Fatalf("status = %d", statusRecorder.Code)
@@ -145,7 +227,7 @@ func TestTitanAPIStatusAndEventsShapes(t *testing.T) {
 
 func TestTitanAPIPolicyMutation(t *testing.T) {
 	t.Parallel()
-	fixture := newTitanAPIFixture(t, nil)
+	fixture := newTitanAPIFixture(t)
 	noRequestID := fixture.do(fixture.server.titanSetPolicy, http.MethodPost, "/api/v1/titan/policy", `{"mode":"CONTAIN","armed":true,"auto_contain":true,"reason":"operator enables containment"}`, titanAPIToken, "")
 	if noRequestID.Code != http.StatusConflict {
 		t.Fatalf("missing request id status = %d, want 409", noRequestID.Code)
@@ -161,7 +243,7 @@ func TestTitanAPIPolicyMutation(t *testing.T) {
 	if status.Mode != TitanModeContain || !status.Armed || !status.AutoContain {
 		t.Fatalf("policy mutation not applied: %+v", status)
 	}
-	if got := fixture.rig.engine.Status(); got.Mode != TitanModeContain {
+	if got := fixture.engine.Status(); got.Mode != TitanModeContain {
 		t.Fatalf("engine policy = %q", got.Mode)
 	}
 	cases := map[string]string{
@@ -176,7 +258,7 @@ func TestTitanAPIPolicyMutation(t *testing.T) {
 	index := 0
 	for name, body := range cases {
 		index++
-		requestID := "titan-api-policy-bad-" + twoDigits(index)
+		requestID := "titan-api-policy-bad-" + titanAPITwoDigits(index)
 		recorder := fixture.do(fixture.server.titanSetPolicy, http.MethodPost, "/api/v1/titan/policy", body, titanAPIToken, requestID)
 		if recorder.Code != http.StatusBadRequest && recorder.Code != http.StatusConflict {
 			t.Fatalf("%s status = %d, want 400/409: %s", name, recorder.Code, recorder.Body.String())
@@ -191,8 +273,8 @@ func TestTitanAPIPolicyMutation(t *testing.T) {
 
 func TestTitanAPIReviewAndQuarantine(t *testing.T) {
 	t.Parallel()
-	fixture := newTitanAPIFixture(t, nil)
-	event := fixture.rig.observe(fixture.rig.write("review-api.bin", "payload"), TitanChangeCreated)
+	fixture := newTitanAPIFixture(t)
+	event := fixture.observe(fixture.write("review-api.bin", "payload"), TitanChangeCreated)
 	invalidBody := fixture.doReview("/api/v1/titan/events/"+event.ID+"/review", `{"decision":"NOPE","reason":"operator supplies an invalid review decision"}`, titanAPIToken, "titan-api-review-bad-1")
 	if invalidBody.Code != http.StatusBadRequest {
 		t.Fatalf("invalid review status = %d, want 400", invalidBody.Code)
@@ -233,8 +315,8 @@ func TestTitanAPIReviewAndQuarantine(t *testing.T) {
 
 func TestTitanAPIContainment(t *testing.T) {
 	t.Parallel()
-	fixture := newTitanAPIFixture(t, nil)
-	event := fixture.rig.observe(fixture.rig.write("contain-api.bin", "payload"), TitanChangeCreated)
+	fixture := newTitanAPIFixture(t)
+	event := fixture.observe(fixture.write("contain-api.bin", "payload"), TitanChangeCreated)
 	unknown := fixture.do(fixture.server.titanContain, http.MethodPost, "/api/v1/titan/contain", `{"event_id":"deadbeefdeadbeef","reason":"operator contains an unknown event identifier"}`, titanAPIToken, "titan-api-contain-unknown")
 	if unknown.Code != http.StatusNotFound {
 		t.Fatalf("unknown containment status = %d, want 404", unknown.Code)
@@ -272,7 +354,7 @@ func TestTitanAPIUnavailableAndMalformedInput(t *testing.T) {
 	t.Parallel()
 	// An API server whose state carries no Titan engine must return the explicit
 	// unavailable state instead of a fabricated success.
-	bareState := NewState(titanTestVersion, Config{})
+	bareState := NewState(titanAPITestVersion, Config{})
 	bare := &APIServer{state: bareState, token: titanAPIToken, replay: NewReplayGuard(time.Minute), limiter: NewRateLimiter(1000, 1000)}
 	unavailableRequest := httptest.NewRequest(http.MethodGet, "/api/v1/titan/status", nil)
 	unavailableRequest.Header.Set("Authorization", "Bearer "+titanAPIToken)
@@ -292,7 +374,7 @@ func TestTitanAPIUnavailableAndMalformedInput(t *testing.T) {
 		t.Fatalf("unavailable events = %d, want 503", unavailableEvents.Code)
 	}
 
-	fixture := newTitanAPIFixture(t, nil)
+	fixture := newTitanAPIFixture(t)
 	bodies := []string{
 		"", "{}", "null", "[]", `{"feeds":[]}`,
 		`{"event_id":"` + strings.Repeat("a", 500) + `","reason":"operator uses an oversized event identifier"}`,
@@ -309,7 +391,7 @@ func TestTitanAPIUnavailableAndMalformedInput(t *testing.T) {
 					t.Fatalf("Titan policy handler panicked on malformed body: %v", recovered)
 				}
 			}()
-			recorder := fixture.do(fixture.server.titanSetPolicy, http.MethodPost, "/api/v1/titan/policy", body, titanAPIToken, "titan-api-malformed-"+twoDigits(requestIndex))
+			recorder := fixture.do(fixture.server.titanSetPolicy, http.MethodPost, "/api/v1/titan/policy", body, titanAPIToken, "titan-api-malformed-"+titanAPITwoDigits(requestIndex))
 			if recorder.Code >= 500 && recorder.Code != http.StatusServiceUnavailable {
 				t.Fatalf("malformed body produced server fault %d", recorder.Code)
 			}

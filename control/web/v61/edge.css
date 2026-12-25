@@ -11,9 +11,9 @@
 .v61-edge-block {
   min-width: 0;
   padding: 14px 16px;
-  border: 1px solid rgba(82, 199, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 12%, transparent);
   border-radius: var(--radius-md);
-  background: linear-gradient(160deg, rgba(6, 19, 34, 0.86), rgba(3, 12, 23, 0.86));
+  background: linear-gradient(160deg, color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)) 86%, transparent), color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 86%, transparent));
 }
 
 .v61-edge-block h3 {
@@ -47,15 +47,15 @@
   grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
   gap: 1px;
   margin-top: 6px;
-  border: 1px solid rgba(82, 199, 255, 0.1);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 10%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(82, 199, 255, 0.1);
+  background: color-mix(in srgb, var(--v7-accent) 10%, transparent);
   overflow: hidden;
 }
 
 .v61-edge-limits div {
   padding: 8px 11px;
-  background: rgba(3, 12, 23, 0.86);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 86%, transparent);
 }
 
 .v61-edge-limits dt {

@@ -9,14 +9,14 @@ import (
 )
 
 func hardenedTLSConfig(loopbackListener bool) *tls.Config {
-	// Post-quantum hybrid key exchange is prioritized (ML-KEM), followed by
-	// standard TLS 1.3 curves (X25519, CurveP384) as a secure fallback for
-	// classical browsers and system tools.
+	// V7.0.0 PQC-only key exchange hierarchy: minimum X25519MLKEM768,
+	// preferring pure MLKEM1024 and SecP384r1MLKEM1024 based on the highest
+	// group the client accepts. Classical-only curves (X25519, P-256, P-384)
+	// are deliberately removed.
 	curves := []tls.CurveID{
+		tls.MLKEM1024,
 		tls.SecP384r1MLKEM1024,
 		tls.X25519MLKEM768,
-		tls.X25519,
-		tls.CurveP384,
 	}
 	return &tls.Config{
 		MinVersion:       tls.VersionTLS13,

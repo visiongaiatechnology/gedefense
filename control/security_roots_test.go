@@ -113,9 +113,10 @@ func TestSecurityProtectionRootsSkipsSymlinksAndUnreadableCandidates(t *testing.
 // wholesale instead of adjusted.
 func TestAttackChainRulesAreWired(t *testing.T) {
 	engine := NewXDRRuleEngine()
-	present := make(map[string]bool, len(engine.commandRules))
-	for _, rule := range engine.commandRules {
-		present[rule.id] = true
+	rules := engine.CommandRules()
+	present := make(map[string]bool, len(rules))
+	for _, rule := range rules {
+		present[rule.ID] = true
 	}
 	for _, id := range []string{
 		"KD.LINUX.LOG_TAMPER",
@@ -137,16 +138,17 @@ func TestAttackChainRulesAreWired(t *testing.T) {
 // are the point of the test: the tools that do the same thing legitimately must stay quiet.
 func TestAttackChainRulesMatchTheObservedChain(t *testing.T) {
 	engine := NewXDRRuleEngine()
-	byID := make(map[string]commandRule, len(engine.commandRules))
-	for _, rule := range engine.commandRules {
-		byID[rule.id] = rule
+	rules := engine.CommandRules()
+	byID := make(map[string]xdrCommandRuleView, len(rules))
+	for _, rule := range rules {
+		byID[rule.ID] = rule
 	}
 	hits := func(id, command string) bool {
 		rule, ok := byID[id]
 		if !ok {
 			t.Fatalf("rule %q missing", id)
 		}
-		return rule.re.MatchString(command)
+		return rule.Match(command)
 	}
 
 	attack := []struct {
@@ -223,14 +225,14 @@ func TestWebShellLineageCoversTheServiceFamilies(t *testing.T) {
 // and never terminate a process, because every one of them has a legitimate twin on a real host.
 func TestAttackChainRulesReportWithoutKilling(t *testing.T) {
 	engine := NewXDRRuleEngine()
-	for _, rule := range engine.commandRules {
-		if !strings.HasPrefix(rule.id, "KD.LINUX.") {
+	for _, rule := range engine.CommandRules() {
+		if !strings.HasPrefix(rule.ID, "KD.LINUX.") {
 			continue
 		}
-		switch rule.id {
+		switch rule.ID {
 		case "KD.LINUX.LOG_TAMPER", "KD.LINUX.CREDENTIAL_PATH_PROBE", "KD.LINUX.TUNNEL_BINARY", "KD.LINUX.PERSISTENCE_DROPIN":
-			if rule.killEligible {
-				t.Fatalf("%s may terminate a process; it must only report", rule.id)
+			if rule.KillEligible {
+				t.Fatalf("%s may terminate a process; it must only report", rule.ID)
 			}
 		}
 	}

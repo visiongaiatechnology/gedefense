@@ -9,6 +9,7 @@ import (
 )
 
 func TestSignedReleaseManifestDetectsArtifactTampering(t *testing.T) {
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	root := t.TempDir()
 	dir := filepath.Join(root, "dist")
 	if err := os.Mkdir(dir, 0o700); err != nil {

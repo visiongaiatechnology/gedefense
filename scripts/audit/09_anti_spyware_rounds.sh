@@ -9,7 +9,51 @@ root = Path(sys.argv[1])
 missing = []
 
 def read(relative):
-    return (root / relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
     if anchor not in text:
@@ -29,7 +73,14 @@ ingress_core = read('rust/gedefense-core/src/styx_ingress.rs')
 for anchor in ['CgroupSkbAttachType::Ingress', 'CgroupAttachMode::AllowOverride',
                'pub(crate) fn attach']:
     need('ap6-ingress-core', ingress_core, anchor)
-phase2 = read('control/styx_phase2.go')
+# Welle 4 / S2: the pure phase-2 engine moved to control/internal/styx/phase2*.go;
+# the *XDREngine bridge and the evidence-first sink stay in the root. The anchors
+# and both forbid() checks run over the combined production source set, so a
+# kill-eligible field or decision cannot hide in the internal files.
+phase2 = (read('control/styx_phase2_bridge.go')
+          + ''.join(p.read_text(encoding='utf-8')
+                    for p in sorted((root/'control'/'internal'/'styx').glob('phase2*.go'))
+                    if not p.name.endswith('_test.go')))
 for anchor in ['XDR.STYX_PCR_EXFIL', 'styxPhase2PCRComputeBytes',
                'styxPhase2PCRThreshold', 'func (e *XDREngine) pollStyxPhase2',
                'func (e *XDREngine) phase2ObserveFlowBatch']:
@@ -37,7 +88,7 @@ for anchor in ['XDR.STYX_PCR_EXFIL', 'styxPhase2PCRComputeBytes',
 forbid('ap6-phase2', phase2, r'\bKillEligible\s*:\s*true', 'kill-eligible PCR rule')
 forbid('ap6-phase2', phase2, r'Decision:\s*"kill"', 'PCR kill decision')
 need('ap6-ingress-ipc', read('control/coreipc_styx_ingress.go'),
-     'func (c *CoreClient) StyxIngressStatus()')
+     'func (c *Client) StyxIngressStatus()')
 need('ap6-ingress-ipc-err', read('control/coreipc_styx_ingress.go'),
      'ErrStyxIngressUnavailable')
 need('ap6-phase2-tests', read('control/styx_phase2_test.go'), 'func Test')
@@ -57,12 +108,12 @@ for anchor in ['DNS_CAPTURE_EVENTS', 'fn take_events', 'fn set_enabled_token']:
     need('ap6-dns-core', dns_core, anchor)
 dns_ipc = read('control/coreipc_dns.go')
 for anchor in ['ErrDnsUnavailable', 'func parseCoreDnsEvents',
-               'func (c *CoreClient) DnsEvents()']:
+               'func (c *Client) DnsEvents()']:
     need('ap6-dns-ipc', dns_ipc, anchor)
 need('ap6-dns-fuzz', read('control/coreipc_dns_test.go'),
      'func FuzzCoreDnsParser')
 need('ap6-dns-makefile', read('Makefile'), 'FuzzCoreDnsParser')
-dns_tunnel = read('control/dns_tunnel.go')
+dns_tunnel = read('control/dns_tunnel.go') + read('control/internal/xdr/sensors/dns_tunnel.go') + read('control/internal/xdr/sensors/dns_tunnel_signals.go')
 for anchor in ['XDR.DNS_TUNNEL', 'dnsEntropyThreshold', 'dnsZipfRatioThreshold',
                '"entropy"', '"zipf"', 'func (e *XDREngine) pollDnsTunnel']:
     need('ap6-dns-tunnel', dns_tunnel, anchor)
@@ -133,7 +184,7 @@ prune_rust = ''.join(p.read_text(encoding='utf-8') for p in sorted(list((root/'r
 for anchor in ['pub fn prune_token', 'Ok("pruned".to_owned())']:
     need('ap7-prune-rust', prune_rust, anchor)
 prune_ipc = read('control/coreipc_quarantine_prune.go')
-need('ap7-prune-ipc', prune_ipc, 'func (c *CoreClient) QuarantinePrune')
+need('ap7-prune-ipc', prune_ipc, 'func (c *Client) QuarantinePrune')
 prune_flow = read('control/quarantine_prune.go')
 for anchor in ['errQuarantinePruneEvidence', 'quarantinePruner']:
     need('ap7-prune-flow', prune_flow, anchor)
@@ -158,7 +209,7 @@ for anchor in ['["QUARANTINE_PRUNE", object_id, identity]', 'prune_token(']:
     need('ap7-prune-dispatch', core_main, anchor)
 
 # Kill gate and observe-only negatives (must stay untouched by AP-6/AP-7).
-need('kill-gate-r3', read('control/xdr_rules.go'),
+need('kill-gate-r3', read('control/internal/xdr/core/rules.go'),
      'responseScore >= 120 && len(killCategories) >= 2')
 forbid('xdr-core-r3', ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('xdr*.go')) if not p.name.endswith('_test.go')), r'Decision:\s*"kill"',
        'a hard-coded kill decision in the XDR engine')
@@ -179,7 +230,51 @@ root = Path(sys.argv[1])
 missing = []
 
 def read(relative):
-    return (root / relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
     if anchor not in text:
@@ -250,13 +345,13 @@ need('ap9-sec-crit-flood-severity', sec_control, 'secCritPressureCause      = "s
 need('ap9-sec-crit-degraded', sec_control, 'e.markDegradedCause(secCritPressureCause')
 need('ap9-sec-crit-recovered', sec_control, 'e.clearDegradedCause(secCritPressureCause)')
 need('ap9-sec-crit-ipc', read('control/coreipc_sec_crit.go'),
-     'func (c *CoreClient) SecCritEvents()')
+     'func (c *Client) SecCritEvents()')
 need('ap9-sec-crit-fuzz', read('control/coreipc_sec_crit_test.go'),
      'func FuzzCoreSecCritParser')
 need('ap9-sec-crit-makefile', read('Makefile'), 'FuzzCoreSecCritParser')
 
 # AP-9 R6: management-API RBAC with step-up.
-rbac_types = read('control/rbac_types.go')
+rbac_types = read('control/internal/httpapi/rbac_types.go')
 for anchor in ['RoleObserver', 'RoleOperator', 'RoleCritical',
                'roleObserverName', 'roleOperatorName']:
     need('ap9-rbac-types', rbac_types, anchor)
@@ -305,11 +400,10 @@ need('ap9-witness-tests', read('control/witness_priority_test.go'),
      'TestWitnessPriorityOrderingBeforeForensicAppend')
 
 # Kill gate unchanged.
-need('kill-gate-r4', read('control/xdr_rules.go'),
+need('kill-gate-r4', read('control/internal/xdr/core/rules.go'),
      'responseScore >= 120 && len(killCategories) >= 2')
 
 if missing:
     raise SystemExit('V6.3.0 round-4 anchors missing:\n' + '\n'.join(missing))
 PYV63R4
 pass 'V6.3.0 AP-8 Chameleon profile, AP-9 S12 high-priority ring/backpressure, R6 RBAC and S08/S15 witness priority anchors present'
-

@@ -18,52 +18,6 @@ const (
 	ReleasePhaseDegraded = "degraded"
 )
 
-type ReleaseStatus struct {
-	Channel  string    `json:"channel"`
-	Phase    string    `json:"phase"`
-	Since    time.Time `json:"since"`
-	Ready    bool      `json:"ready"`
-	Blockers []string  `json:"blockers"`
-	// PolicyQuarantined, PolicyQuarantineDetail and PolicyQuarantineEvidence report the
-	// fail-closed startup quarantine of a policy document that could not be verified
-	// (FIND-013 / VGT-AUDIT-20261114-GD51). While the quarantine is active the document on
-	// disk is forensic evidence, not state: no automatic path may re-sign it, and only an
-	// explicit operator action resolves it.
-	PolicyQuarantined        bool   `json:"policy_quarantined,omitempty"`
-	PolicyQuarantineDetail   string `json:"policy_quarantine_detail,omitempty"`
-	PolicyQuarantineEvidence string `json:"policy_quarantine_evidence,omitempty"`
-	// AutoDegradeHeld reports that blockers are present while the operator disabled the
-	// automatic degradation. It separates "nothing to report" from "reported and
-	// intentionally not acted upon" (FIND-014).
-	AutoDegradeHeld   bool       `json:"auto_degrade_held,omitempty"`
-	CoreMisses        int        `json:"core_misses"`
-	EmergencyStop     bool       `json:"emergency_stop"`
-	FailSafeVerified  bool       `json:"fail_safe_verified"`
-	KernelPolicyState string     `json:"kernel_policy_state"`
-	LastTransition    *time.Time `json:"last_transition,omitempty"`
-	Detail            string     `json:"detail"`
-	// FailSafeReason and FailSafeAt preserve why the platform fell back and when.
-	//
-	// Detail is recomputed on every refresh from the current blockers, so the cause of a
-	// fail-safe was overwritten within seconds of it happening - and once the blockers
-	// cleared it read "release gates satisfied" while the platform was still sitting in
-	// Observe. The operator was told a fail-safe had fired and never told what fired it.
-	//
-	// The fall-back is a latch on the *phase*: a fault pauses automatic decisions and the
-	// phase does not lift by itself until the cause has cleared and the calm has held. It is
-	// deliberately not a latch on the kernel policy. The fall-back retains and verifies the
-	// enforcement that was already in place, and the recovery path re-evaluates every
-	// substantive gate before automatic decisions resume. Reporting a stale reason as the
-	// present state was the original defect, so the cause is kept separate from the live
-	// detail and carries the moment it was observed.
-	FailSafeReason string     `json:"fail_safe_reason,omitempty"`
-	FailSafeAt     *time.Time `json:"fail_safe_at,omitempty"`
-	// NominalSince records when the platform last became free of substantive blockers. The
-	// recovery soak is measured from this moment rather than from the fall-back, so a cause
-	// that persisted for hours does not count as already soaked once it clears.
-	NominalSince *time.Time `json:"nominal_since,omitempty"`
-}
-
 type ReleaseCore interface {
 	Add(string) error
 	Delete(string) error
@@ -177,6 +131,24 @@ func (r *ReleaseController) effectiveReleaseConfigLocked() ReleaseConfig {
 func (r *ReleaseController) InitializeStartup(policyEnforcement string, policyVerified bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// GF-004 (Welle 7): a persisted block on the host's own interface address or
+	// on loopback must never reach the kernel-policy verification. The privileged
+	// core refuses such targets on the retention path, which used to leave every
+	// restart with the self-block stuck in a degraded/unverified release. Heal
+	// exactly those entries first, confirmed by the kernel and audited; foreign
+	// blocks stay untouched, and an unconfirmed removal still fails closed below.
+	if healed, healErr := healPersistedSelfBlocks(r.state, r.core, time.Now().UTC()); healErr != nil {
+		r.state.SetModes("unverified", "observe")
+		r.markDegradedLocked("startup self-block heal could not confirm kernel removal", "unverified", false)
+		r.state.AddEvent(Event{
+			Severity: "critical", Kind: selfBlockHealFailedKind, Source: selfBlockHealEventSource,
+			Message: "A persisted self-block could not be confirmed as removed from the kernel; the release stays degraded and unverified instead of dropping a rule that may still be enforced: " + healErr.Error(),
+		})
+		log.Printf("release: startup self-block heal failed: %v", healErr)
+		return fmt.Errorf("startup self-block heal failed: %w", healErr)
+	} else if len(healed) > 0 {
+		log.Printf("release: startup self-heal removed %d persisted self-block(s) that overlapped this host", len(healed))
+	}
 	// The unverifiable-policy branch has to run before the emergency-stop branch: both end in
 	// the degraded phase, but only this path must never persist the policy. Letting
 	// degradeLocked handle it first would re-sign the tampered document with the platform's
@@ -425,18 +397,84 @@ func (r *ReleaseController) initializeObserveLocked() error {
 // the confirmation has to be an application: ADD is an unconditional map insert and therefore
 // idempotent, and re-applying is also what restores a block the kernel lost without telling
 // anyone. A state is only called verified when the kernel said so in this pass.
+//
+// GF-004 (Welle 7): automatic blocks are created through CONTAIN_ADD, whose
+// parser accepts the host's LAN addresses while the indicator parser behind
+// ADD refuses private/reserved targets. A persisted foreign block from a LAN
+// attacker therefore used to fail the same startup verification as the healed
+// self-block ("core rejected command: request rejected"). After a confirmed
+// non-self classification, a target the indicator parser refuses is re-applied
+// through the containment primitive that created it. A target whose local
+// classification is unavailable is never retried: fail closed instead of
+// risking a self-ban through the broader containment parser.
 func (r *ReleaseController) reconcileVerifiedLocked() error {
 	if r.core == nil {
 		return errors.New("kernel policy confirmation unavailable: core client is nil")
 	}
+	// Recovery paths (startup retention, re-arm, degrade, calm recovery) reach
+	// this verification function without passing through InitializeStartup. A
+	// self-block that appears here can never be confirmed by the core, so heal
+	// it first instead of retrying an unenforceable target forever. No foreign
+	// block is affected, and an unconfirmed kernel removal is still an error.
+	if healed, healErr := healPersistedSelfBlocks(r.state, r.core, time.Now().UTC()); healErr != nil {
+		return fmt.Errorf("persisted self-block could not be removed before kernel verification: %w", healErr)
+	} else if len(healed) > 0 {
+		log.Printf("release: removed %d persisted self-block(s) before kernel policy verification", len(healed))
+	}
 	blocks := r.state.BlocksSnapshot()
 	for _, block := range blocks {
-		if err := r.core.Add(block.Target); err != nil {
+		if err := addPersistedBlockToKernel(r.core, block.Target); err != nil {
 			return fmt.Errorf("kernel policy confirmation failed for %s: %w", block.Target, err)
 		}
 		r.state.SetBlockEnforced(block.Target, true)
 	}
 	return nil
+}
+
+// addPersistedBlockToKernel re-applies one persisted block through the kernel
+// primitive that is allowed to enforce it. ADD remains the primary path (and
+// the only one for broad public indicators). If the indicator parser refuses a
+// target, the runtime containment path may still accept it; that fallback is
+// taken only when the local address table positively proves the target is not
+// one of the host's own addresses or loopback.
+func addPersistedBlockToKernel(core networkBlockCore, target string) error {
+	if core == nil {
+		return errors.New("kernel core is unavailable")
+	}
+	addErr := core.Add(target)
+	if addErr == nil {
+		return nil
+	}
+	if !isCoreTargetRejection(addErr) {
+		return addErr
+	}
+	self, _, matchErr := selfIPGuardMatch(target)
+	if matchErr != nil || self {
+		return addErr
+	}
+	if containErr := coreAddContainment(core, target); containErr == nil {
+		return nil
+	}
+	return addErr
+}
+
+// rollbackAppliedBlockFromKernel removes a block that was just applied in a
+// reconcile pass. Unlike the startup self-heal, a rollback must not accept a
+// parser rejection as proof of absence: the target was applied moments ago, so
+// a delete that cannot be confirmed is a real rollback failure and must reach
+// the caller's fail-safe path.
+func rollbackAppliedBlockFromKernel(core networkBlockCore, target string) error {
+	if core == nil {
+		return errors.New("kernel core is unavailable")
+	}
+	containErr := coreDeleteContainment(core, target)
+	if containErr == nil {
+		return nil
+	}
+	if !isCoreTargetRejection(containErr) {
+		return containErr
+	}
+	return core.Delete(target)
 }
 
 // SetKernelReconciledHook installs the post-reconcile callback (threat-intel
@@ -472,10 +510,10 @@ func (r *ReleaseController) reconcileLocked(enforcement string) error {
 			if block.Enforced {
 				continue
 			}
-			if err := r.core.Add(block.Target); err != nil {
+			if err := addPersistedBlockToKernel(r.core, block.Target); err != nil {
 				var rollbackErrors []error
 				for _, target := range applied {
-					if rollbackErr := r.core.Delete(target); rollbackErr != nil {
+					if rollbackErr := rollbackAppliedBlockFromKernel(r.core, target); rollbackErr != nil {
 						rollbackErrors = append(rollbackErrors, fmt.Errorf("rollback removal failed for %s: %w", target, rollbackErr))
 						continue
 					}

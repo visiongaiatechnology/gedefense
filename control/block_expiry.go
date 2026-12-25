@@ -2,8 +2,9 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"time"
+
+	statecore "github.com/visiongaiatechnology/gedefense/control/internal/state"
 )
 
 // networkBlockCore is the narrow kernel-policy surface required by the expiry
@@ -14,17 +15,31 @@ type networkBlockCore interface {
 	Delete(target string) error
 }
 
-// reconcileExpiredNetworkBlocks is the single owner of temporary network-block
-// expiry. State.Expired() removes candidates optimistically; this function then
-// reconciles kernel state and durable signed policy as one transaction.
+// reconcileExpiredNetworkBlocks is the composition-root adapter for the
+// temporary network-block expiry transaction. The transaction itself - kernel
+// removal, durable signed-policy persistence, rollback, release fail-safe,
+// audit events, kinetic evidence and telemetry - is owned by
+// statecore.ReconcileExpiredNetworkBlocks (Wave 2C, Layer 2c, see
+// internal/state/block_expiry.go).
 //
-// A removal is considered committed only after:
-//  1. the kernel rule has been removed (when the entry is enforced), and
-//  2. the updated policy generation has been durably persisted.
+// The signature and the observable behaviour stay exactly as before:
 //
-// If either step fails, the prior state is restored. A failed rollback triggers
-// the release fail-safe because userspace, signed policy and kernel state can no
-// longer be proven equivalent.
+//   - state == nil is rejected before any callback runs;
+//   - a nil kernel core maps to absent containment callbacks, so enforced
+//     entries are restored and deferred instead of being deleted;
+//   - a nil release controller maps to an absent FailSafe callback, so only the
+//     audit event is recorded;
+//   - persistPolicy (the verification-refusing signed-policy funnel),
+//     coreDeleteContainment/coreAddContainment, randomID and the State methods
+//     are injected as ExpiryDeps callbacks. The concrete root types (State,
+//     networkBlockCore, policyPersistence, Config, ReleaseController) remain
+//     owned here.
+//
+// A removal is committed only after the kernel rule has been removed (when the
+// entry is enforced) and the updated policy generation has been durably
+// persisted. If either step fails, the prior state is restored; a failed
+// rollback triggers the release fail-safe because userspace, signed policy and
+// kernel state can no longer be proven equivalent.
 func reconcileExpiredNetworkBlocks(
 	now time.Time,
 	state *State,
@@ -37,117 +52,31 @@ func reconcileExpiredNetworkBlocks(
 		return nil, errors.New("network block expiry requires state")
 	}
 
-	candidates := state.Expired(now)
-	if len(candidates) == 0 {
-		return nil, nil
-	}
-
-	removed := make([]BlockEntry, 0, len(candidates))
-	var deferredErrs []error
-
-	for _, block := range candidates {
-		if block.Enforced {
-			if core == nil {
-				state.RestoreBlock(block)
-				err := fmt.Errorf("cannot remove enforced block %s: kernel core unavailable", block.Target)
-				deferredErrs = append(deferredErrs, err)
-				state.AddEvent(Event{
-					Severity: "warning", Kind: "block.expiry_deferred", Source: "policy",
-					Message: "Kernel core unavailable for expired rule removal; signed policy retained the rule",
-					Target:  block.Target,
-				})
-				continue
-			}
-			if err := coreDeleteContainment(core, block.Target); err != nil {
-				state.RestoreBlock(block)
-				deferredErrs = append(deferredErrs, fmt.Errorf("delete expired block %s: %w", block.Target, err))
-				state.AddEvent(Event{
-					Severity: "warning", Kind: "block.expiry_deferred", Source: "policy",
-					Message: "Kernel core rejected expired rule removal; signed policy retained the rule",
-					Target:  block.Target,
-				})
-				continue
-			}
-		}
-		removed = append(removed, block)
-	}
-
-	if len(removed) == 0 {
-		return nil, errors.Join(deferredErrs...)
-	}
-
-	if err := persistPolicy(policy, cfg, state); err != nil {
-		var rollbackErrs []error
-		for _, block := range removed {
-			state.RestoreBlock(block)
-			if block.Enforced {
-				if core == nil {
-					rollbackErrs = append(rollbackErrs, fmt.Errorf("restore enforced block %s: kernel core unavailable", block.Target))
-					continue
-				}
-				if rollbackErr := coreAddContainment(core, block.Target); rollbackErr != nil {
-					rollbackErrs = append(rollbackErrs, fmt.Errorf("restore enforced block %s: %w", block.Target, rollbackErr))
-				}
-			}
-		}
-
-		rollbackErr := errors.Join(rollbackErrs...)
-		if rollbackErr != nil {
-			var failSafeErr error
-			if release != nil {
-				failSafeErr = release.FailSafe("expired block policy rollback failed")
-			}
-			state.AddEvent(Event{
-				Severity: "critical", Kind: "policy.rollback_failed", Source: "policy",
-				Message: errors.Join(rollbackErr, failSafeErr).Error(),
+	deps := statecore.ExpiryDeps{
+		Expired:      state.Expired,
+		RestoreBlock: state.RestoreBlock,
+		AddEvent:     state.AddEvent,
+		// State.RecordEvidence takes the root alias EvidenceRecord (= evidence.Record).
+		RecordEvidence: state.RecordEvidence,
+		AddKineticExpired: func(n uint64) {
+			state.UpdateKineticTelemetry(func(t *KineticTelemetry) {
+				t.BansExpiredTotal += n
 			})
-		}
-		state.AddEvent(Event{
-			Severity: "critical", Kind: "policy.persist_failed", Source: "policy",
-			Message: "Failed to persist signed policy after expiry; removed rules were restored",
-		})
-		return nil, errors.Join(fmt.Errorf("persist policy after block expiry: %w", err), rollbackErr)
+		},
+		PersistPolicy: func() error {
+			return persistPolicy(policy, cfg, state)
+		},
+		NewID: randomID,
+	}
+	if release != nil {
+		deps.FailSafe = release.FailSafe
+	}
+	if core != nil {
+		// coreAddContainment/coreDeleteContainment keep the additive containment
+		// command preference and the legacy ADD/DEL fallback for fakes and old cores.
+		deps.DeleteContainment = func(target string) error { return coreDeleteContainment(core, target) }
+		deps.AddContainment = func(target string) error { return coreAddContainment(core, target) }
 	}
 
-	kineticExpired := uint64(0)
-	var evidenceErrs []error
-	for _, block := range removed {
-		state.AddEvent(Event{
-			Time: now.UTC(), Severity: "info", Kind: "block.expired", Source: "policy",
-			Message: "Temporary block expired", Target: block.Target,
-		})
-		if block.Source != "kinetic" {
-			continue
-		}
-		kineticExpired++
-		if err := state.RecordEvidence(EvidenceRecord{
-			ID:       randomID(),
-			Time:     now.UTC(),
-			Severity: "info",
-			Kind:     "kinetic_rollback",
-			Source:   "kinetic_response_engine",
-			Message:  "Kinetic containment expired and was removed from kernel/policy state",
-			Target:   block.Target,
-		}); err != nil {
-			evidenceErrs = append(evidenceErrs, fmt.Errorf("record expiry evidence for %s: %w", block.Target, err))
-		}
-	}
-	if kineticExpired > 0 {
-		state.UpdateKineticTelemetry(func(t *KineticTelemetry) {
-			t.BansExpiredTotal += kineticExpired
-		})
-	}
-
-	if evidenceErr := errors.Join(evidenceErrs...); evidenceErr != nil {
-		state.AddEvent(Event{
-			Severity: "critical", Kind: "kinetic.expiry_evidence_failed", Source: "kinetic_response_engine",
-			Message: evidenceErr.Error(),
-		})
-		if release != nil {
-			_ = release.FailSafe("kinetic expiry evidence recording failed")
-		}
-		return removed, errors.Join(evidenceErr, errors.Join(deferredErrs...))
-	}
-
-	return removed, errors.Join(deferredErrs...)
+	return statecore.ReconcileExpiredNetworkBlocks(now, deps)
 }

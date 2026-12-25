@@ -159,6 +159,7 @@ func hexPrefix(publicKey ed25519.PublicKey) string {
 }
 
 func TestForensicsLegacyV1DualVerify(t *testing.T) {
+	t.Setenv(pqcLegacyVerifyEnv, "1")
 	store, cfg := newForensicsTestStore(t)
 	legacy := legacyForensicsDocument(t, store, forensicsTestSnapshot(t))
 	legacyAnchor, err := os.ReadFile(cfg.PublicKeyFile)

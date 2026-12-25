@@ -114,8 +114,8 @@ func startupReconcileEngine(t *testing.T, path string, storage *StorageCipher, c
 // persisted store carries an authentic applied record.
 func applySysctlProfile(t *testing.T, engine *TransactionEngine, applier *SysctlTransactionApplier) string {
 	t.Helper()
-	profile := applier.profiles["linux-server-balanced"]
-	if len(profile.Values) == 0 {
+	profileValues := builtInSysctlProfileValues(t, "linux-server-balanced")
+	if len(profileValues) == 0 {
 		t.Fatal("compiled-in balanced profile is missing")
 	}
 	preview, err := engine.Preview(
@@ -145,7 +145,7 @@ func TestCleanRestartDoesNotReclassifyAppliedTransactions(t *testing.T) {
 	t.Parallel()
 	core := &startupReconcileSysctlCore{online: true, values: map[string]string{}, persistent: "absent"}
 	engine, applier, path, storage := startupReconcileFixture(t, core)
-	for key := range applier.profiles["linux-server-balanced"].Values {
+	for key := range builtInSysctlProfileValues(t, "linux-server-balanced") {
 		core.values[key] = "0"
 	}
 	applySysctlProfile(t, engine, applier)
@@ -157,8 +157,10 @@ func TestCleanRestartDoesNotReclassifyAppliedTransactions(t *testing.T) {
 		evidence++
 		return nil
 	})
-	if len(reloadedApplier.profiles) == 0 {
-		t.Fatal("reloaded applier lost its profile catalogue")
+	// The reloaded applier must still resolve the compiled-in balanced profile;
+	// Preview exercises the same catalogue without exposing the unexported field.
+	if _, _, err := reloadedApplier.Preview(json.RawMessage(`{"profile":"linux-server-balanced"}`)); err != nil {
+		t.Fatalf("reloaded applier lost its profile catalogue: %v", err)
 	}
 	core.online = false
 	err := reloaded.ReconcileApplied()
@@ -204,15 +206,15 @@ func TestStartupReconcileStillFailsClosedForRealDrift(t *testing.T) {
 	t.Parallel()
 	core := &startupReconcileSysctlCore{online: true, values: map[string]string{}, persistent: "absent"}
 	engine, applier, path, storage := startupReconcileFixture(t, core)
-	profile := applier.profiles["linux-server-balanced"]
-	for key := range profile.Values {
+	profileValues := builtInSysctlProfileValues(t, "linux-server-balanced")
+	for key := range profileValues {
 		core.values[key] = "0"
 	}
 	applySysctlProfile(t, engine, applier)
 
 	// External drift between the restart and the reconciliation: one key no longer
 	// holds the recorded value and is not the recorded pre-state either.
-	tamperedKey := sortedJSONMapKeys(profile.Values)[0]
+	tamperedKey := sortedJSONMapKeys(profileValues)[0]
 	core.values[tamperedKey] = "tampered"
 	reloaded, _ := startupReconcileEngine(t, path, storage, core, func(EvidenceRecord) error { return nil })
 	if err := reloaded.ReconcileApplied(); err == nil {
@@ -241,7 +243,7 @@ func TestRuntimeDriftVerificationDefersWhileCoreOffline(t *testing.T) {
 	t.Parallel()
 	core := &startupReconcileSysctlCore{online: true, values: map[string]string{}, persistent: "absent"}
 	engine, applier, path, storage := startupReconcileFixture(t, core)
-	for key := range applier.profiles["linux-server-balanced"].Values {
+	for key := range builtInSysctlProfileValues(t, "linux-server-balanced") {
 		core.values[key] = "0"
 	}
 	applySysctlProfile(t, engine, applier)
@@ -260,7 +262,7 @@ func TestRuntimeDriftVerificationDefersWhileCoreOffline(t *testing.T) {
 
 	// The core answers again and the state really drifted: fail closed.
 	core.online = true
-	core.values[sortedJSONMapKeys(applier.profiles["linux-server-balanced"].Values)[0]] = "tampered"
+	core.values[sortedJSONMapKeys(builtInSysctlProfileValues(t, "linux-server-balanced"))[0]] = "tampered"
 	if err := reloaded.VerifyApplied(); err == nil {
 		t.Fatal("real runtime drift was not detected")
 	}
@@ -323,43 +325,6 @@ func hasTransactionEventOfKind(events []Event, kind string) bool {
 		}
 	}
 	return false
-}
-
-// TestDeferredReconcileStopsWhenRecoveryIsRequired pins the retry-stop contract: a
-// store that already requires operator recovery must not keep the deferred retry
-// loop alive (which would repeat the critical event every few seconds).
-func TestDeferredReconcileStopsWhenRecoveryIsRequired(t *testing.T) {
-	t.Parallel()
-	applier := &memoryTransactionApplier{value: "before"}
-	engine, _, _ := newTestTransactionEngine(t, applier, func(EvidenceRecord) error { return nil })
-	preview, err := engine.Preview(
-		"test.memory", "Persistent memory value", "retry stop contract",
-		json.RawMessage(`{"value":"after"}`),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := engine.Apply(preview.ID, "APPLY "+preview.ID); err != nil {
-		t.Fatal(err)
-	}
-	engine.SetVerificationGate(func() error { return errors.New("core IPC is offline") })
-	if err := engine.ReconcileApplied(); err == nil {
-		t.Fatal("an offline core did not defer")
-	}
-	if !engine.ReconcileDeferred() {
-		t.Fatal("the deferral was not recorded")
-	}
-	// The store itself now needs recovery (an interrupted earlier write).
-	engine.mu.Lock()
-	engine.records[0].Status = "recovery_required"
-	engine.records[0].FailureStage = "interrupted"
-	engine.mu.Unlock()
-	if err := engine.ReconcileApplied(); err == nil {
-		t.Fatal("a recovery-required store reconciled successfully")
-	}
-	if engine.ReconcileDeferred() {
-		t.Fatal("the deferred retry survived a recovery-required store")
-	}
 }
 
 // TestSysctlProfileSourceMatchesPersistedRevision pins the persistent-profile

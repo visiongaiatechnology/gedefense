@@ -58,11 +58,11 @@ Tests (`control/kdf_storage_test.go`): v2-Roundtrip + Schema/KDF-Token; v1-lesen
 | Permit-Store (`permit_store_validate.go`) | zurückgestellt | Der Store-HMAC sichert ein **externes Permit-/Binding-Format** (feste Signatur-/Key-Längen, Binding-Validierung, Operator-Key-Provisionierung). Eine V2-MAC-Version braucht eine versionierte Store-Schema-/Binding-Migration inkl. Settings/Consumer-Koordination; ohne diese würde die Invariante „niemals AUTHORIZED unsigniert“ berührt. |
 | Review-Queue (`review_queue_store.go`) | zurückgestellt | HMAC über persistierte Queue-Einträge; das Dokument hat kein MAC-Versionsfeld und die Queue wird über mehrere Consumer/API-Pfade gelesen. Benötigt versioniertes Store-Schema + Dual-Read, vergleichbar mit dem Behavior-Umbau, aber mit externem Formatvertrag. |
 | Mitigation-State (`mitigation_restore.go`) | zurückgestellt | MAC schützt Wiederherstellungs-/Rollback-Zustand, der bewusst fail-closed ist; eine Umstellung muss gemeinsam mit dem Recovery-/Restore-Pfad versioniert und getestet werden, nicht nur der MAC-Aufruf. |
-| Parser-Cell-Protokoll (`parser_cells_client.go`) | zurückgestellt | Der MAC ist Teil eines **Cross-Komponenten-Protokolls** (Go-Control ↔ Parser-Cell-Helper, teils Rust/C); ein Wechsel auf HMAC-SHA-512/KMAC256 erfordert die Gegenseite (außerhalb dieses Scopes, `rust/` unangetastet). |
+| Parser-Cell-Protokoll (`internal/parsercells/`) | zurückgestellt | Der MAC ist Teil eines **Cross-Komponenten-Protokolls** (Go-Control ↔ Parser-Cell-Helper, teils Rust/C); ein Wechsel auf HMAC-SHA-512/KMAC256 erfordert die Gegenseite (außerhalb dieses Scopes, `rust/` unangetastet). |
 
 ## 7. Verbleibende SHA-256-Nutzung (nicht schlüsselgebunden, nicht migriert)
 
-Unverändert und bewusst: Evidence-/Incident-Chain-Digests (`SHA-256`-Kettenhashes), Forensics-/Policy-Digests, Case-Fingerprints, TUF-/Feed-SHA-256-Prüfsummen. Diese sind **Integritäts-/Content-Digests** und keine MACs/KDFs; die Migration betrifft nur schlüsselgebundene Verfahren. (Dokumentation der verbleibenden Nutzung obliegt `CRYPTOGRAPHY.md`.)
+Unverändert und bewusst: Evidence-/Incident-Chain-Digests (`SHA-256`-Kettenhashes), Forensics-/Policy-Digests, Case-Fingerprints, TUF-/Feed-SHA-256-Prüfsummen. Diese sind **Integritäts-/Content-Digests** und keine MACs/KDFs; die Migration betrifft nur schlüsselgebundene Verfahren. (Dokumentation der verbleibenden Nutzung obliegt `docs/security/CRYPTOGRAPHY.md`.)
 
 ## 8. Testmatrix / Nachweise
 
@@ -94,12 +94,12 @@ ist mit harter technischer Begründung und exaktem nächstem Schritt offen.
 | Review-Queue-HMAC (`review_queue_store.go`) | `vgt-gedefense-review-queue-hmac-v2`, `VGT-GEDEFENSE-REVIEW-QUEUE-HMAC-V2` | HMAC-SHA-512 | V1 SHA-256 read-only im Fenster; Migration beim nächsten Flush (kein Batch-Rewrite); Disk-Reserve/TTL/Dedupe unverändert | **implementiert + getestet** |
 | Settings-Import-Preview (`fabric_surface.go`) | Token `v2:` + `VGT-GEDEFENSE-SETTINGS-IMPORT-NONCE-V2` | HMAC-SHA-512 über Inhalt+Revision+Ablauf | kein persistierter V1-Token existiert (Preview-Store ist in-memory, single-use) ⇒ Legacy-Pfad entfällt; unbekannte/legacy-formatierte Tokens werden strikt nicht geclaimt. Die Ed25519-Bundle-Signatur bleibt unverändert. | **implementiert + getestet** |
 | Mitigation-State (`mitigation_restore.go`) | signiertes Feld `signature_version` (additiv, Teil des Payloads); V2-MAC `VGT-GEDEFENSE-MITIGATION-STATE-V2`, V2-Subkey `VGT-GEDEFENSE-MITIGATION-STATE-KEY-V2` | HMAC-SHA-512 | V1 SHA-256 read-only im Fenster; Recovery-/Rollback-Semantik und fail-closed-Verhalten unverändert | **implementiert + getestet** |
-| Parser-Cells Go↔Rust (`parser_cells_client.go` ↔ `rust/gedefense-cell-helper/src/protocol.rs`) | V1: HMAC-SHA-256 über Protokollzeile | – | – | **zurückgestellt** (siehe unten) |
+| Parser-Cells Go↔Rust (`internal/parsercells/` ↔ `rust/gedefense-cell-helper/src/protocol.rs`) | V1: HMAC-SHA-256 über Protokollzeile | – | – | **zurückgestellt** (siehe unten) |
 
 **Parser-Cells — harte technische Begründung und nächster Schritt:** Die
 MAC-Berechnung ist beidseitig Teil des Wire-Protokolls des privilegierten
 `gedefense-cell-helper` (Rust-Crate `rust/gedefense-cell-helper/src/protocol.rs`,
-Go-Seite `control/parser_cells_client.go`). Eine V2-Umstellung (Protokoll-Tag
+Go-Seite `control/internal/parsercells/`). Eine V2-Umstellung (Protokoll-Tag
 `VGT5`, HMAC-SHA-512, versionierte Domain) muss **beide Seiten gleichzeitig**
 ändern und mit byte-identischen Cross-Language-Testvektoren belegen; das erfordert
 einen `cargo test -p gedefense-cell-helper`-Lauf (vendored Deps) und eine
@@ -107,7 +107,7 @@ Protokoll-Versionsverhandlung. Nur eine der beiden Seiten umzustellen würde die
 privilegierte Zellen-Schnittstelle brechen, daher wurde der Pfad nicht halb
 verdrahtet. **Nächster Schritt:** (1) gemeinsamer Testvektor (fixer Key, Nonce,
 Felder; HMAC-SHA-512 über `VGT5\0`-Tag + kanonische Felder), (2) Rust
-`protocol.rs` + Go `parser_cells_client.go` gleichzeitig, (3) Cross-Language-Test
+`protocol.rs` + Go `internal/parsercells/` gleichzeitig, (3) Cross-Language-Test
 in beiden Crates/Paketen mit demselben Vektor, (4) Mismatch fail-closed,
 (5) `cargo check/test -p gedefense-cell-helper` + gezielte Go-Tests.
 
@@ -125,7 +125,7 @@ migriert; neue Persistenz/Protokoll-Traffic ist ausschließlich V2/512.
 | Pfad | Schema/Domäne | Verfahren | Dual-Verify | Status |
 |---|---|---|---|---|
 | Incident-Log-Hashkette (`control/xdr_log.go`, `control/mac_incident.go`) | Record-Feld `mac_version` (additiv, Teil des MAC-Inputs); Domäne `VGT-GEDEFENSE-INCIDENT-V2\0`; V2-Subkey KMAC256(`VGT-GEDEFENSE-KDF-V2\n`, Label `incident-v2`, L=64) | V2 HMAC-SHA-512 (128 hex); Chain-/Head-Layout unverändert | V1 HMAC-SHA-256 (64 hex) read-only im `GEDEFENSE_MAC_LEGACY_VERIFY`-Fenster; Mixed-Chain V1→V2 per Versions-Dispatch; kein Rewrite alter Zeilen | **implementiert + getestet** |
-| Parser-Cells Go↔Rust (`control/parser_cells_client.go` ↔ `rust/gedefense-cell-helper/src/protocol.rs`) | Tags `VGT5`/`VGT5R`; Domäne `VGT-GEDEFENSE-CELL-MAC-V2\0` | HMAC-SHA-512 (128 hex), beide Seiten gleichzeitig | kein Dual-Accept: Legacy-Tag/-Breite fail-closed (alter Helper ↔ neue Control Plane und umgekehrt) | **implementiert + getestet** (Vektoren in `docs/MAC-MIGRATION-GO-RUST.md`) |
+| Parser-Cells Go↔Rust (`control/internal/parsercells/` ↔ `rust/gedefense-cell-helper/src/protocol.rs`) | Tags `VGT5`/`VGT5R`; Domäne `VGT-GEDEFENSE-CELL-MAC-V2\0` | HMAC-SHA-512 (128 hex), beide Seiten gleichzeitig | kein Dual-Accept: Legacy-Tag/-Breite fail-closed (alter Helper ↔ neue Control Plane und umgekehrt) | **implementiert + getestet** (Vektoren in `docs/MAC-MIGRATION-GO-RUST.md`) |
 | Deception-Canary-MAC (`control/xdr.go` / `deception.go`) | V2-Domänen, ephemeres Material | HMAC-SHA-256 auf KMAC256-Master-Key | kein Legacy nötig (in-memory) | unverändert; als letzter HMAC-SHA-256-Pfad dokumentiert (kein persistiertes Artefakt, Rotation bei Neustart) |
 | StorageCipher v1 | `vgt-gedefense-aes256gcm-v1` | AES-GCM, v1-HMAC-KDF read-only | Fenster | unverändert (read-only im Fenster) |
 

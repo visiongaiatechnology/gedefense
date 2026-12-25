@@ -12,9 +12,63 @@ missing = []
 
 def read(relative):
     path = root / relative
-    if not path.is_file():
-        missing.append(f'missing file: {relative}')
-        return ''
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3D-5 (S4f): the lockdown engine moved into internal/lockdown; root
+    # keeps lockdown_api.go (exists, so it is read directly above). The settings
+    # namespace stays in internal/settings (lockdown_settings is excluded here).
+    if name.startswith('lockdown') and not name.startswith('lockdown_settings'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'lockdown').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3D-2 (S4c): the eight witness engine sources moved into
+    # internal/witness. witness_settings.go is deliberately excluded here and
+    # still resolves through the settings prefix below.
+    if name.startswith('witness') and not name.startswith('witness_settings'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'witness').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
     return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
@@ -30,14 +84,18 @@ def forbid(component, text, pattern, label):
         missing.append(f'{component}: forbidden {label}')
 
 # --- ABI-1: persistent ledger epoch + atomic checkpoint view (§3) ------------
-ledger = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('evidence_ledger*.go')) if not p.name.endswith('_test.go'))
+# Welle 2A: ledger/lifecycle logic moved to internal/evidence; include root
+# compatibility wrappers and state adapter so the anchors stay enforced.
+ledger = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'evidence').glob('*.go')) if not p.name.endswith('_test.go'))
+ledger += ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('evidence_compat*.go')))
+ledger += (root/'control'/'evidence_adapter_state.go').read_text(encoding='utf-8')
 rotation = read('control/evidence_rotation.go')
 for anchor in (
     'LedgerEpoch uint64 `json:"ledger_epoch,omitempty"`',
-    'func (l *EvidenceLedger) Checkpoint() (EvidenceCheckpointView, error) {',
-    'func (l *EvidenceLedger) Head() (EvidenceCheckpointView, error) {',
-    'func (l *EvidenceLedger) PublicKeyFingerprint() (string, error) {',
-    'func (l *EvidenceLedger) WitnessCheckpointSigner() WitnessCheckpointSigner {',
+    'func (l *Ledger) Checkpoint() (CheckpointView, error) {',
+    'func (l *Ledger) Head() (CheckpointView, error) {',
+    'func (l *Ledger) PublicKeyFingerprint() (string, error) {',
+    'func (l *Ledger) WitnessCheckpointSigner() func(digest []byte) ([]byte, error) {',
     'Records: l.sequence,',
     'LedgerEpoch: l.ledgerEpoch, PublicKeyFingerprint: evidencePublicKeyFingerprint(l.publicKey),',
     'checkpoint.LedgerEpoch != ledgerEpoch',
@@ -175,7 +233,7 @@ for anchor in (
 lockdown_triggers = read('control/lockdown_triggers.go')
 need('go-lockdown', lockdown_triggers, 'func (e *LockdownEngine) TriggerWitnessEquivocation(fingerprint string) error {')
 need('go-lockdown', lockdown_triggers, 'if !settings.TriggerWitnessEquivocation {')
-need('go-lockdown', read('control/lockdown_settings.go'), 'lockdownReasonWitnessEquivocation = "witness-equivocation"')
+need('go-lockdown', read('control/lockdown_settings.go'), 'LockdownReasonWitnessEquivocation = "witness-equivocation"')
 need('go-lockdown', read('control/lockdown_settings.go'), 'TriggerWitnessEquivocation bool `json:"trigger_witness_equivocation"`')
 
 # --- ABI-7: default-off engine, honest capability vocabulary (§7/§8) ---------
@@ -205,17 +263,17 @@ for anchor in (
     'if parsed.Scheme != "https" {',
     'if port := parsed.Port(); port != "" && port != "443" {',
     'if (in.ClientCertFile == "") != (in.ClientKeyFile == "") {',
-    'witnessOutboxFloorBytes = 64 << 10',
-    'witnessOutboxCeilingBytes = 64 << 20',
+    'WitnessOutboxFloorBytes = 64 << 10',
+    'WitnessOutboxCeilingBytes = 64 << 20',
     'func witnessModeActive(settings WitnessFabricSettings) bool {',
-    'witnessMigrationNote = "witness namespace added with enabled=false and mode=off',
+    'WitnessMigrationNote = "witness namespace added with enabled=false and mode=off',
 ):
     need('go-witness-settings', witness_settings, anchor)
-need_match('go-witness-settings', witness_settings, 'witness defaults are enabled=false and mode=off', r'func defaultWitnessFabricSettings\(\) WitnessFabricSettings \{.*?Enabled:\s+false,.*?Mode:\s+witnessModeOff,')
-runtime_settings = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('runtime_settings*.go')) if not p.name.endswith('_test.go'))
-need_match('go-runtime', runtime_settings, 'settings schema version is at least v17 (POINT 4 witness migration)', r'const fabricSettingsVersion = (?:1[7-9]|[2-9][0-9])')
+need_match('go-witness-settings', witness_settings, 'witness defaults are enabled=false and mode=off', r'func defaultWitnessFabricSettings\(\) WitnessFabricSettings \{.*?Enabled:\s+false,.*?Mode:\s+WitnessModeOff,')
+runtime_settings = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'settings').glob('*.go')) if not p.name.endswith('_test.go'))
+need_match('go-runtime', runtime_settings, 'settings schema version is at least v17 (POINT 4 witness migration)', r'const FabricSettingsVersion = (?:1[7-9]|[2-9][0-9])')
 need('go-runtime', runtime_settings, 'Witness *WitnessFabricSettings `json:"witness,omitempty"`')
-schema = read('control/fabric_schema.go')
+schema = read('control/fabric_schema.go') + read('control/fabric_schema_definitions.go')
 need('go-schema', schema, '{module: "witness", group: "Transport", key: "enabled", label: "Out-of-Band Witness", kind: FabricTypeBoolean, def: false')
 need('go-schema', schema, '{module: "witness", group: "Escalation", key: "trigger_lockdown_on_equivocation", label: "Lockdown on Equivocation", kind: FabricTypeBoolean, def: false')
 need('go-schema', schema, 'key: "outbox_max_bytes"')
@@ -237,7 +295,11 @@ else:
     gate_block = server.split('func evidenceGateExempt(path string) bool {', 1)[-1].split('\n}', 1)[0]
     if 'witness' in gate_block:
         missing.append('go-server: witness routes must not be exempt from the evidence gate (only the four documented exits are)')
-witness_api = read('control/witness_api.go')
+# Welle 3D-2 (S4c): the witness engine (status projection, checkpoint, client,
+# export/import, outbox) moved into internal/witness; the root file keeps only
+# the HTTP handlers. Concatenate both source sets for the anchors below.
+witness_internal = ''.join(p.read_text(encoding='utf-8') for p in sorted((root / 'control' / 'internal' / 'witness').glob('*.go')) if not p.name.endswith('_test.go'))
+witness_api = read('control/witness_api.go') + witness_internal
 for anchor in (
     'witnessPushConfirmation = "PUSH WITNESS"',
     'witnessImportMaxBytes = 16 << 10',
@@ -255,20 +317,25 @@ need('go-main', main_go, 'filepath.Join(evidenceDir, "witness", "outbox.enc")')
 need('go-main', main_go, 'filepath.Join(evidenceDir, "witness", "ack.enc")')
 
 # --- no fake witness server: production code has no test server/listener -----
+# Welle 3D-2 (S4c): both the root handler/priority files and the extracted
+# internal/witness engine sources are production witness code.
 witness_prod = [path for path in sorted((root / 'control').glob('witness*.go')) if not path.name.endswith('_test.go')]
+witness_prod += [path for path in sorted((root / 'control' / 'internal' / 'witness').glob('*.go')) if not path.name.endswith('_test.go')]
 if not witness_prod:
     missing.append('control: witness production file set is empty')
 for path in witness_prod:
-    body = read('control/' + path.name)
+    body = path.read_text(encoding='utf-8')
     if re.search(r'\bnet\.Listen\(|\bListenAndServe\(|"net/http/httptest"', body):
-        missing.append(f'{path.name}: production witness code must not contain a witness test server or listener')
-need('go-witness-client-test', read('control/witness_client_test.go'), 'httptest.NewTLSServer')
+        missing.append(f'{path.relative_to(root / "control")}: production witness code must not contain a witness test server or listener')
+need('go-witness-client-test', read('control/internal/witness/client_test.go'), 'httptest.NewTLSServer')
 
 # --- bounds: VGT 500-line rule for the new files + report limit --------------
-for path in sorted((root / 'control').glob('witness*.go')):
+# Welle 3D-2 (S4c): the loop covers the root handler/priority/test files and the
+# extracted internal/witness sources (production and tests).
+for path in sorted((root / 'control').glob('witness*.go')) + sorted((root / 'control' / 'internal' / 'witness').glob('*.go')):
     lines = len(path.read_text(encoding='utf-8').splitlines())
     if lines > 500:
-        missing.append(f'{path.name}: {lines} lines exceed the VGT 500-line rule')
+        missing.append(f'{path.relative_to(root / "control")}: {lines} lines exceed the VGT 500-line rule')
 report = read('docs/POINT4-PHASE1-REPORT.md')
 report_lines = len(report.splitlines())
 if report_lines == 0 or report_lines > 180:
@@ -289,9 +356,16 @@ for anchor in (
     'Evidence-Gate',
 ):
     need('docs-p4', p4doc, anchor)
-need('docs-architecture', read('ARCHITECTURE.md'), '### 3.38 Point 4')
 # Point-4 implementation anchor must live in versioned documentation rather
 # than gitignored Next.md so fresh checkouts enforce the exact same gate.
+# The canonical ARCHITECTURE.md (Welle 0, 2026-12-23) documents the Witness
+# module as §3.23 and links both Point-4 documents in its docs index; the old
+# "### 3.38 Point 4" heading no longer exists after that rewrite. Require the
+# section plus both links instead of deleting the documentation boundary.
+architecture = read('ARCHITECTURE.md')
+need('docs-architecture', architecture, '### 3.23 Out-of-Band Witness')
+need('docs-architecture', architecture, 'docs/POINT4-WITNESS.md')
+need('docs-architecture', architecture, 'docs/POINT4-PHASE1-REPORT.md')
 need('docs-report', report, 'Phase-1-Implementierungs- und Verifikationsbericht')
 control_unit = read('packaging/systemd/gedefense-control.service')
 for directive in (

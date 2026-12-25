@@ -429,7 +429,7 @@ func TestStyxPolicySyncerRetriesFailureThenApplies(t *testing.T) {
 	t.Parallel()
 	core, syncer, state := styxFakeCoreWithPolicy(t)
 	clock := time.Date(2026, 2, 1, 12, 0, 0, 0, time.UTC)
-	syncer.now = func() time.Time { return clock }
+	syncer.SetNowForTest(func() time.Time { return clock })
 	core.setFailure("global:1:1", errors.New("simulated map write failure"))
 	failed := syncer.Sync(context.Background())
 	if failed.State != StyxSyncStateFailed || failed.LastError == "" {

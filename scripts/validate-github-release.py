@@ -28,13 +28,48 @@ action_pattern = re.compile(r"^\s*- uses:\s*[^\s@]+@([0-9a-f]{40})(?:\s+#.*)?$",
 uses_line = re.compile(r"^\s*- uses:\s*(\S+)", re.MULTILINE)
 image_line = re.compile(r"^\s*image:\s*(\S+)", re.MULTILINE)
 
+
+def checkout_steps(text: str):
+    """Yield (line_number, step_block) for every actions/checkout step."""
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        match = re.match(r"^(\s*)-\s+uses:\s*actions/checkout@", line)
+        if not match:
+            continue
+        indent = len(match.group(1))
+        block = [line]
+        for follow in lines[index + 1:]:
+            if follow.strip() and len(follow) - len(follow.lstrip()) <= indent:
+                break
+            block.append(follow)
+        yield index + 1, "\n".join(block)
+
+
 for workflow in workflows:
     name = workflow.read_text(encoding="utf-8")
     if "pull_request_target:" in name:
         fail(f"privileged pull_request_target trigger in {workflow.name}")
-    for use in uses_line.findall(name):
+    for line in name.splitlines():
+        use_match = re.match(r"^\s*- uses:\s*(\S+)", line)
+        if not use_match:
+            continue
+        use = use_match.group(1)
         if not re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", use):
             fail(f"unpinned action in {workflow.name}: {use}")
+        if not re.search(r"\s+#\s*v\S+", line):
+            fail(f"pinned action without '# vX' comment in {workflow.name}: {use}")
+    # GF-006 (Welle 7): no checkout step may leave the job token in .git/config.
+    for line_number, block in checkout_steps(name):
+        if "persist-credentials: false" not in block:
+            fail(f"actions/checkout without persist-credentials: false in {workflow.name}:{line_number}")
+    # GF-006: never pipe a remote installer into a shell, and never let a new
+    # run cancel an in-flight security/release gate.
+    if re.search(r"\bcurl\b[^\n]*\|\s*(?:sudo\s+)?(?:ba)?sh\b", name):
+        fail(f"unverified remote script piped to a shell in {workflow.name}")
+    if "sh.rustup.rs" in name:
+        fail(f"unpinned rustup installer in {workflow.name}")
+    if re.search(r"(?m)^\s*cancel-in-progress:\s*true\b", name):
+        fail(f"security/release gate may cancel an in-flight run in {workflow.name}")
     for image in image_line.findall(name):
         if not re.fullmatch(r"[^@\s]+@sha256:[0-9a-f]{64}", image):
             fail(f"unpinned container in {workflow.name}: {image}")
@@ -74,6 +109,26 @@ if "VERSION=$(tr -d" not in ci:
     fail("CI does not derive the product version from the VERSION file")
 if "ephemeral CI rehearsal key" not in ci:
     fail("release pipeline CI rehearsal does not clearly mark test-signed artifacts")
+if ci.count("run: bash scripts/checksec-gate.sh --no-build") < 2:
+    fail(
+        "CI must run the GF-009 ELF hardening gate (scripts/checksec-gate.sh --no-build) "
+        "both after the test build and on the release binaries"
+    )
+if "checksec=2.6.0-2" not in ci:
+    fail("CI does not pin checksec=2.6.0-2 for the ELF hardening gate")
+if "cancel-in-progress: false" not in ci:
+    fail("CI concurrency must not cancel in-flight security/release gates")
+if not re.search(
+    r"static\.rust-lang\.org/rustup/archive/(?:\$\{RUSTUP_INIT_VERSION\}|[0-9]+\.[0-9]+\.[0-9]+)/x86_64-unknown-linux-gnu/rustup-init",
+    ci,
+):
+    fail("CI does not install rustup-init from the versioned archive URL (GF-006)")
+if not re.search(r"^\s*RUSTUP_INIT_SHA256:\s*['\"]?[0-9a-f]{64}['\"]?\s*$", ci, re.MULTILINE):
+    fail("CI rustup-init SHA-256 pin is missing (GF-006)")
+if "sha256sum --check" not in ci:
+    fail("CI does not verify the pinned rustup-init checksum (GF-006)")
+if "--no-modify-path" not in ci:
+    fail("CI rustup-init must not modify the runner profile (GF-006)")
 
 host = (root / ".github" / "workflows" / "linux-host-qualification.yml").read_text(encoding="utf-8")
 for anchor in (
@@ -92,6 +147,7 @@ required_files = (
     "scripts/release-tool.py",
     "scripts/render-installer-header.py",
     "scripts/sca-gate.sh",
+    "scripts/checksec-gate.sh",
     "scripts/tests/check_installer_templates.sh",
     "scripts/tests/key_rotation_rehearsal.sh",
     "scripts/tests/tag_signing_rehearsal.sh",

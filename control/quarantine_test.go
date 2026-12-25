@@ -153,7 +153,7 @@ func TestQuarantineRejectsSecurityControlAndVirtualPaths(t *testing.T) {
 
 func TestQuarantineIdentityProtocolRejectsTampering(t *testing.T) {
 	identity := quarantineTestIdentity("c")
-	token, err := identity.protocolToken()
+	token, err := identity.ProtocolToken()
 	if err != nil {
 		t.Fatal(err)
 	}

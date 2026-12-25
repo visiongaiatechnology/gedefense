@@ -124,7 +124,7 @@ func TestGeneratedSnippetsCarryNoInjection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	plan := service.BuildIntegrationPlan(IntegrationRequest{ServerName: "example.test", ListenPort: 443})
+	plan := buildL7IntegrationPlan(service, IntegrationRequest{ServerName: "example.test", ListenPort: 443})
 	if !plan.Generated {
 		t.Fatalf("a legitimate plan was not generated: %s", plan.Reason)
 	}
@@ -145,7 +145,7 @@ func TestGeneratedSnippetsCarryNoInjection(t *testing.T) {
 	}
 
 	// A hostile server name must be refused, not interpolated.
-	hostile := service.BuildIntegrationPlan(IntegrationRequest{ServerName: "example.test;\n    root /etc;"})
+	hostile := buildL7IntegrationPlan(service, IntegrationRequest{ServerName: "example.test;\n    root /etc;"})
 	if hostile.Generated {
 		t.Fatal("a hostile server name produced a plan")
 	}
@@ -171,7 +171,7 @@ func TestIntegrationPlanNeverClaimsProtection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan := service.BuildIntegrationPlan(IntegrationRequest{})
+	plan := buildL7IntegrationPlan(service, IntegrationRequest{})
 	if !plan.Generated {
 		t.Fatalf("plan not generated: %s", plan.Reason)
 	}

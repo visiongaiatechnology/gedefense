@@ -44,11 +44,6 @@ const (
 	startupReArmLadder        = "ladder"
 	startupReArmBlocked       = "blocked"
 	startupReArmEmergencyStop = "emergency-stop"
-
-	defaultStartupRounds            = 12
-	defaultStartupRoundGapSeconds   = 5
-	defaultStartupArmIntervalSecond = 300
-	defaultStartupHealAttempts      = 3
 )
 
 // StartupModuleReport is one line of the self-check, and it is what the operator sees when the
@@ -172,27 +167,6 @@ type StartupSupervisor struct {
 	lastSeen     string
 	ladderActive bool
 	ladderKey    string
-}
-
-// StartupSupervisorConfig is the operator-facing shape of the settings.
-type StartupSupervisorConfig struct {
-	Enabled           bool
-	Rounds            int
-	RoundGapSeconds   int
-	ArmIntervalSec    int
-	HealAttempts      int
-	QualificationFile string
-}
-
-func defaultStartupSupervisorConfig() StartupSupervisorConfig {
-	return StartupSupervisorConfig{
-		Enabled:           true,
-		Rounds:            defaultStartupRounds,
-		RoundGapSeconds:   defaultStartupRoundGapSeconds,
-		ArmIntervalSec:    defaultStartupArmIntervalSecond,
-		HealAttempts:      defaultStartupHealAttempts,
-		QualificationFile: "/var/lib/vgt/gedefense/release-qualification.json",
-	}
 }
 
 func (s *StartupSupervisor) Run(ctx context.Context) {
@@ -524,30 +498,6 @@ const (
 	startupStatusMaxModules = 32
 	startupStatusMaxAge     = 30 * time.Minute
 )
-
-// StartupModuleStatus is one bounded line of the exposed self-check.
-type StartupModuleStatus struct {
-	Name     string `json:"name"`
-	State    string `json:"state"`
-	Detail   string `json:"detail,omitempty"`
-	Healed   bool   `json:"healed"`
-	Blocking bool   `json:"blocking"`
-}
-
-// StartupStatus is the bounded startup-supervisor view served by the API. It
-// contains no secrets: module names, states, operator-facing refusals and the
-// re-arm decision only.
-type StartupStatus struct {
-	CheckedAt      time.Time             `json:"checked_at"`
-	Modules        []StartupModuleStatus `json:"modules"`
-	BlockingIssues int                   `json:"blocking_issues"`
-	Healed         int                   `json:"healed"`
-	ReArm          string                `json:"re_arm"`
-	ReArmReason    string                `json:"re_arm_reason,omitempty"`
-	Fingerprint    string                `json:"fingerprint,omitempty"`
-	ReportAgeSec   int64                 `json:"report_age_seconds"`
-	Stale          bool                  `json:"stale"`
-}
 
 var startupReportStore struct {
 	mu      sync.RWMutex

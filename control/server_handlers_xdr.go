@@ -4,27 +4,28 @@
 
 package main
 
-// XDR, incident, case, evidence, forensics and airlock HTTP surface split out
-// of server.go (refactoring wave 1a, structure-only). The mux registration stays
-// in server.go; the review-queue and quarantine-prune handlers live in
-// server_handlers_permits.go.
+// XDR, incident, case, evidence, forensics and airlock HTTP surface delegating to internal/httpapi.
 
 import (
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
-	"strconv"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/httpapi"
 )
 
-func (s *APIServer) evidenceStatus(w http.ResponseWriter, r *http.Request) {
-	ledger := s.state.EvidenceLedger()
-	// The page bounds are administrable so an operator can widen the evidence
-	// view without a code change, while the ceiling keeps the response bounded.
+const evidenceVerifyCooldown = httpapi.EvidenceVerifyCooldown
+
+type apiXDRHost struct{ s *APIServer }
+
+func (h apiXDRHost) HasEvidenceLedger() bool {
+	return h.s != nil && h.s.state != nil && h.s.state.EvidenceLedger() != nil
+}
+func (h apiXDRHost) EvidencePageBounds() (int, int) {
 	pageDefault, pageCeiling := 100, 500
-	if s.settings != nil {
-		policy := effectiveIntegritySettings(s.settings.Get()).Evidence
+	if h.s.settings != nil {
+		policy := effectiveIntegritySettings(h.s.settings.Get()).Evidence
 		if policy.APIRecentDefault > 0 {
 			pageDefault = policy.APIRecentDefault
 		}
@@ -32,241 +33,93 @@ func (s *APIServer) evidenceStatus(w http.ResponseWriter, r *http.Request) {
 			pageCeiling = policy.APIRecentMax
 		}
 	}
-	limit := pageDefault
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		value, err := strconv.Atoi(raw)
-		if err != nil || value < 1 || value > pageCeiling {
-			apiError(w, http.StatusBadRequest, "invalid evidence limit", err)
-			return
-		}
-		limit = value
-	}
-	if ledger == nil {
-		apiError(w, http.StatusServiceUnavailable, "evidence ledger unavailable", nil)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": ledger.Status(), "records": ledger.Recent(limit)})
+	return pageDefault, pageCeiling
 }
-
-// evidenceVerifyCooldown bounds how often an observer GET can trigger the full
-// (mutex-holding) ledger walk. The cached result is the authenticated status of
-// the walk that just completed; a new record or explicit operator action still
-// invalidates after the short cooldown.
-const evidenceVerifyCooldown = 30 * time.Second
-
-func (s *APIServer) evidenceVerify(w http.ResponseWriter, _ *http.Request) {
-	ledger := s.state.EvidenceLedger()
-	if ledger == nil {
-		apiError(w, http.StatusServiceUnavailable, "evidence ledger unavailable", nil)
-		return
+func (h apiXDRHost) EvidenceStatus() any          { return h.s.state.EvidenceLedger().Status() }
+func (h apiXDRHost) EvidenceRecent(limit int) any { return h.s.state.EvidenceLedger().Recent(limit) }
+func (h apiXDRHost) TryLockEvidenceVerify() bool  { return h.s.evidenceVerifyMu.TryLock() }
+func (h apiXDRHost) UnlockEvidenceVerify()        { h.s.evidenceVerifyMu.Unlock() }
+func (h apiXDRHost) CachedEvidenceVerify(now time.Time, cooldown time.Duration) (any, bool) {
+	if !h.s.evidenceVerifyAt.IsZero() && now.Sub(h.s.evidenceVerifyAt) < cooldown {
+		return h.s.evidenceVerifyStatus, true
 	}
-	if !s.evidenceVerifyMu.TryLock() {
-		apiError(w, http.StatusConflict, "evidence verification already in progress", nil)
-		return
-	}
-	defer s.evidenceVerifyMu.Unlock()
-	now := time.Now()
-	if !s.evidenceVerifyAt.IsZero() && now.Sub(s.evidenceVerifyAt) < evidenceVerifyCooldown {
-		writeJSON(w, http.StatusOK, s.evidenceVerifyStatus)
-		return
-	}
+	return nil, false
+}
+func (h apiXDRHost) VerifyEvidence(now time.Time) (any, error) {
+	ledger := h.s.state.EvidenceLedger()
 	if err := ledger.Verify(); err != nil {
-		apiError(w, http.StatusServiceUnavailable, "evidence verification failed", err)
-		return
+		return nil, err
 	}
-	s.evidenceVerifyStatus = ledger.Status()
-	s.evidenceVerifyAt = now
-	writeJSON(w, http.StatusOK, s.evidenceVerifyStatus)
+	h.s.evidenceVerifyStatus = ledger.Status()
+	h.s.evidenceVerifyAt = now
+	return h.s.evidenceVerifyStatus, nil
 }
-
-func (s *APIServer) ackIncident(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if id == "" {
-		apiError(w, http.StatusBadRequest, "missing incident id", nil)
-		return
+func (h apiXDRHost) AcknowledgeIncident(id string) bool { return h.s.state.AcknowledgeIncident(id) }
+func (h apiXDRHost) BehaviorSnapshot(limit int) (any, any, bool) {
+	if h.s.xdr == nil || h.s.xdr.behavior == nil {
+		return []any{}, BehaviorSummary{IntegrityOK: true}, false
 	}
-	if !s.state.AcknowledgeIncident(id) {
-		http.NotFound(w, r)
-		return
-	}
-	s.state.AddEvent(Event{Severity: "info", Kind: "xdr.acknowledged", Source: "operator", Message: "XDR incident acknowledged", Target: id})
-	w.WriteHeader(http.StatusNoContent)
+	return h.s.xdr.behavior.Snapshot(limit), h.s.xdr.behavior.Summary(), true
 }
-
-func (s *APIServer) behaviorProfiles(w http.ResponseWriter, r *http.Request) {
-	limit := 100
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if value, err := strconv.Atoi(raw); err == nil && value >= 1 && value <= 500 {
-			limit = value
-		}
-	}
-	if s.xdr == nil || s.xdr.behavior == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"profiles": []any{}, "summary": BehaviorSummary{IntegrityOK: true}})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"profiles": s.xdr.behavior.Snapshot(limit), "summary": s.xdr.behavior.Summary()})
-}
-
-func (s *APIServer) malwareScan(w http.ResponseWriter, r *http.Request) {
-	if s.core == nil {
-		apiError(w, http.StatusServiceUnavailable, "malware scanner unavailable", nil)
-		return
-	}
-	var request struct {
-		Path string `json:"path"`
-	}
-	if err := decodeStrictJSON(w, r, 8<<10, &request); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid malware scan request", err)
-		return
-	}
-	result, err := s.core.MalwareScan(request.Path)
+func (h apiXDRHost) HasCore() bool { return h.s != nil && h.s.core != nil }
+func (h apiXDRHost) MalwareScan(path string) (httpapi.MalwareScanOutcome, error) {
+	res, err := h.s.core.MalwareScan(path)
 	if err != nil {
-		apiError(w, http.StatusConflict, "malware scan rejected", err)
-		return
+		return httpapi.MalwareScanOutcome{}, err
 	}
-	severity := "info"
-	kind := "malware.clean"
-	if result.State == "suspicious" {
-		severity = "high"
-		kind = "malware.suspicious"
-	} else if result.State == "malicious" {
-		severity = "critical"
-		kind = "malware.detected"
-	}
-	s.state.AddEvent(Event{
-		Severity: severity, Kind: kind, Source: "malware-scanner",
-		Message: fmt.Sprintf("Content scan %s: type=%s reason=%s size=%d sha256=%s", result.State, result.Classification, result.Reason, result.Size, result.SHA256),
-		Target:  request.Path,
-	})
-	if result.State != "clean" && s.xdr != nil {
-		s.xdr.recordManualMalwareFinding(request.Path, result)
-	}
-	writeJSON(w, http.StatusOK, result)
+	return httpapi.MalwareScanOutcome{
+		State: res.State, Classification: res.Classification, Reason: res.Reason,
+		Size: res.Size, SHA256: res.SHA256, Body: res,
+	}, nil
 }
-
-func (s *APIServer) caseStatus(w http.ResponseWriter, r *http.Request) {
-	engine := s.state.Cases()
-	if engine == nil {
-		apiError(w, http.StatusServiceUnavailable, "case engine unavailable", nil)
+func (h apiXDRHost) RecordManualMalwareFinding(path string, outcome httpapi.MalwareScanOutcome) {
+	if h.s.xdr == nil {
 		return
 	}
-	limit := 100
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > caseListMaxLimit {
-			apiError(w, http.StatusBadRequest, "case limit is invalid", nil)
-			return
-		}
-		limit = parsed
+	if res, ok := outcome.Body.(MalwareScanResult); ok {
+		h.s.xdr.recordManualMalwareFinding(path, res)
 	}
-	writeJSON(w, http.StatusOK, engine.Status(limit))
 }
-
-func (s *APIServer) caseSetStatus(w http.ResponseWriter, r *http.Request) {
-	engine := s.state.Cases()
-	if engine == nil {
-		apiError(w, http.StatusServiceUnavailable, "case engine unavailable", nil)
-		return
-	}
-	id := r.PathValue("id")
-	if !validCaseID(id) {
-		apiError(w, http.StatusBadRequest, "case identifier is invalid", nil)
-		return
-	}
-	var request struct {
-		Status     string `json:"status"`
-		Resolution string `json:"resolution"`
-	}
-	if err := decodeStrictJSON(w, r, 8<<10, &request); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid case status request", err)
-		return
-	}
-	record, err := engine.SetStatus(id, request.Status, request.Resolution)
+func (h apiXDRHost) HasCases() bool {
+	return h.s != nil && h.s.state != nil && h.s.state.Cases() != nil
+}
+func (h apiXDRHost) CaseListMaxLimit() int      { return caseListMaxLimit }
+func (h apiXDRHost) CaseStatus(limit int) any   { return h.s.state.Cases().Status(limit) }
+func (h apiXDRHost) ValidCaseID(id string) bool { return validCaseID(id) }
+func (h apiXDRHost) CaseSetStatus(id, status, resolution string) (string, string, any, error) {
+	rec, err := h.s.state.Cases().SetStatus(id, status, resolution)
+	return rec.ID, rec.Status, rec, err
+}
+func (h apiXDRHost) ForensicsExport() (bool, any, int, string, error) {
+	settings := effectiveForensicsSettings(h.s.settings.Get()).Export
+	snapshot, err := shapeForensicsSnapshot(h.s.state.Snapshot(), settings, h.s.policy.TrustedPublicKey() != nil)
 	if err != nil {
-		apiError(w, http.StatusConflict, "case status mutation rejected", err)
-		return
-	}
-	s.state.AddEvent(Event{
-		Severity: "high", Kind: "case.status_changed", Source: "operator",
-		Message: "Security case status changed with durable evidence",
-		Target:  record.ID + " " + record.Status,
-	})
-	writeJSON(w, http.StatusOK, record)
-}
-
-// forensicsExport produces the signed forensic record.
-//
-// The administrable policy shapes the snapshot before it is signed, so the
-// signature covers exactly the bytes the operator receives. Redaction therefore
-// cannot be undone by a verifier, and an export that was redacted is
-// distinguishable from one that was not because the redaction changed the signed
-// content rather than a display layer.
-func (s *APIServer) forensicsExport(w http.ResponseWriter, _ *http.Request) {
-	settings := effectiveForensicsSettings(s.settings.Get()).Export
-	snapshot, err := shapeForensicsSnapshot(s.state.Snapshot(), settings, s.policy.TrustedPublicKey() != nil)
-	if err != nil {
-		apiError(w, http.StatusConflict, "forensics export rejected by policy", err)
-		return
+		return false, nil, http.StatusConflict, "forensics export rejected by policy", err
 	}
 	if !settings.SigningRequired {
-		// The operator explicitly accepted an unauthenticated record. The response
-		// says so in a header and in the body, so a consumer cannot mistake it for a
-		// verified one.
-		w.Header().Set("X-Gedefense-Signature", "none")
-		w.Header().Set("Content-Disposition", `attachment; filename="gedefense-forensics.unsigned.json"`)
-		writeJSON(w, http.StatusOK, map[string]any{"signed": false, "snapshot": snapshot})
-		return
+		return false, snapshot, http.StatusOK, "", nil
 	}
-	document, err := s.policy.SignForensics(snapshot)
+	document, err := h.s.policy.SignForensics(snapshot)
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "forensics export could not be signed", err)
-		return
+		return false, nil, http.StatusInternalServerError, "forensics export could not be signed", err
 	}
-	w.Header().Set("X-Gedefense-Signature", "ed25519")
-	w.Header().Set("Content-Disposition", `attachment; filename="gedefense-forensics.signed.json"`)
-	writeJSON(w, http.StatusOK, document)
+	return true, document, http.StatusOK, "", nil
 }
-
-func (s *APIServer) deceptionTestAccess(w http.ResponseWriter, r *http.Request) {
-	if s.xdr == nil || s.xdr.Deception() == nil {
-		apiError(w, http.StatusServiceUnavailable, "deception engine offline", nil)
-		return
-	}
-	var req struct {
-		CanaryPath string `json:"canary_path"`
-		PID        int    `json:"pid"`
-		Comm       string `json:"comm"`
-		RemoteIP   string `json:"remote_ip"`
-	}
-	if err := decodeStrictJSON(w, r, 64*1024, &req); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid request body", err)
-		return
-	}
+func (h apiXDRHost) HasDeception() bool {
+	return h.s != nil && h.s.xdr != nil && h.s.xdr.Deception() != nil
+}
+func (h apiXDRHost) DeceptionTestAccess(r *http.Request, canaryPath string, pid int, comm, remoteIP string) (any, any, error) {
 	evt := DeceptionAccessEvent{
-		CanaryPath:   req.CanaryPath,
-		AccessorPID:  req.PID,
-		AccessorUID:  1000,
-		AccessorComm: req.Comm,
-		RemoteIP:     req.RemoteIP,
-		Timestamp:    time.Now().UTC(),
+		CanaryPath: canaryPath, AccessorPID: pid, AccessorUID: 1000,
+		AccessorComm: comm, RemoteIP: remoteIP, Timestamp: time.Now().UTC(),
 	}
-	inc, resp, err := s.xdr.Deception().HandleCanaryAccess(r.Context(), evt)
-	if err != nil {
-		apiFault(w, http.StatusBadRequest, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"incident": inc,
-		"response": resp,
-	})
+	return h.s.xdr.Deception().HandleCanaryAccess(r.Context(), evt)
 }
-
-func (s *APIServer) attackStories(w http.ResponseWriter, r *http.Request) {
-	if s.xdr == nil || s.xdr.Correlator() == nil {
-		writeJSON(w, http.StatusOK, []any{})
-		return
+func (h apiXDRHost) AttackStories() any {
+	if h.s.xdr == nil || h.s.xdr.Correlator() == nil {
+		return []any{}
 	}
-	stories := s.xdr.Correlator().GetAllStories()
+	stories := h.s.xdr.Correlator().GetAllStories()
 	type storySummary struct {
 		ChainID      string            `json:"chain_id"`
 		RootNodes    []string          `json:"root_nodes"`
@@ -277,68 +130,80 @@ func (s *APIServer) attackStories(w http.ResponseWriter, r *http.Request) {
 	out := make([]storySummary, 0, len(stories))
 	for _, g := range stories {
 		out = append(out, storySummary{
-			ChainID:      g.ChainID,
-			RootNodes:    g.RootNodes,
-			EvidenceRoot: g.EvidenceRoot(),
-			NodeCount:    len(g.Nodes),
-			Nodes:        g.CloneNodes(),
+			ChainID: g.ChainID, RootNodes: g.RootNodes, EvidenceRoot: g.EvidenceRoot(),
+			NodeCount: len(g.Nodes), Nodes: g.CloneNodes(),
 		})
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
 }
-
-func (s *APIServer) airlockInspect(w http.ResponseWriter, r *http.Request) {
-	if s.xdr == nil || s.xdr.Airlock() == nil {
-		apiError(w, http.StatusServiceUnavailable, "airlock inspector offline", nil)
-		return
-	}
-	var req struct {
-		FilePath string `json:"file_path"`
-	}
-	if err := decodeStrictJSON(w, r, 64*1024, &req); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid inspect request", err)
-		return
-	}
-	// The requested path is attacker-influenced data. InspectFile binds it to the
-	// configured staging root and only ever opens below it (openat walk with
-	// O_NOFOLLOW); a boundary violation is a refusal, not an inspection result.
-	res, err := s.xdr.Airlock().InspectFile(req.FilePath)
+func (h apiXDRHost) HasAirlock() bool {
+	return h.s != nil && h.s.xdr != nil && h.s.xdr.Airlock() != nil
+}
+func (h apiXDRHost) InspectAirlockFile(filePath string) (int, map[string]any) {
+	res, err := h.s.xdr.Airlock().InspectFile(filePath)
 	if err != nil {
-		// The detail stays internal: an authenticated caller must not learn absolute paths or errno
-		// text from a success response. The operator receives a reason code, the journal the cause.
 		log.Printf("airlock inspect: %v", err)
 		var boundaryErr *AirlockBoundaryException
 		if errors.As(err, &boundaryErr) {
-			if s.state != nil {
-				s.state.AddEvent(Event{
-					Severity: "warning", Kind: "airlock.path_rejected", Source: "airlock",
-					Message: "Airlock inspection refused a target outside the configured staging root or through a symbolic link",
-					Target:  r.Method + " " + r.URL.Path,
-				})
-			}
-			writeJSON(w, http.StatusForbidden, map[string]any{"clean": false, "error": "inspection target refused"})
-			return
+			return http.StatusForbidden, map[string]any{"clean": false, "error": "inspection target refused"}
 		}
 		var validationErr *AirlockValidationException
 		if errors.As(err, &validationErr) {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"clean": false, "error": "inspection request rejected", "result": res})
-			return
+			return http.StatusBadRequest, map[string]any{"clean": false, "error": "inspection request rejected", "result": res}
 		}
-		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"clean": false, "error": "inspection unavailable", "result": res})
-		return
+		return http.StatusServiceUnavailable, map[string]any{"clean": false, "error": "inspection unavailable", "result": res}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"clean": true, "result": res})
+	return http.StatusOK, map[string]any{"clean": true, "result": res}
+}
+func (h apiXDRHost) ChronosStatus() map[string]any {
+	if h.s.xdr == nil || h.s.xdr.Chronos() == nil {
+		return map[string]any{"status": "offline"}
+	}
+	cp, err := h.s.xdr.Chronos().LoadCheckpoint()
+	if err != nil || cp == nil {
+		return map[string]any{"status": "idle", "checkpoint": nil}
+	}
+	return map[string]any{"status": cp.Phase, "checkpoint": cp}
+}
+func (h apiXDRHost) AddEvent(ev Event) {
+	if h.s != nil && h.s.state != nil {
+		h.s.state.AddEvent(ev)
+	}
 }
 
+func (s *APIServer) evidenceStatus(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleEvidenceStatus(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) evidenceVerify(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleEvidenceVerify(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) ackIncident(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleAckIncident(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) behaviorProfiles(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleBehaviorProfiles(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) malwareScan(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleMalwareScan(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) caseStatus(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleCaseStatus(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) caseSetStatus(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleCaseSetStatus(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) forensicsExport(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleForensicsExport(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) deceptionTestAccess(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleDeceptionTestAccess(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) attackStories(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleAttackStories(apiXDRHost{s: s}, w, r)
+}
+func (s *APIServer) airlockInspect(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleAirlockInspect(apiXDRHost{s: s}, w, r)
+}
 func (s *APIServer) chronosStatus(w http.ResponseWriter, r *http.Request) {
-	if s.xdr == nil || s.xdr.Chronos() == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "offline"})
-		return
-	}
-	cp, err := s.xdr.Chronos().LoadCheckpoint()
-	if err != nil || cp == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "idle", "checkpoint": nil})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": cp.Phase, "checkpoint": cp})
+	httpapi.HandleChronosStatus(apiXDRHost{s: s}, w, r)
 }

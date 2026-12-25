@@ -313,31 +313,32 @@ func TestRootLegacyDualVerifyWindow(t *testing.T) {
 	signedBytes := []byte("legacy release manifest payload")
 	signature := ed25519.Sign(fixture.legacySigner, signedBytes)
 
-	// Default: the window is open and legacy artifacts stay verifiable.
-	if !rootLegacyVerifyEnabled() {
-		t.Fatal("legacy window must default to enabled")
-	}
-	if err := verifyRootLegacyEd25519(fixture.legacyPublic(), signedBytes, signature); err != nil {
-		t.Fatalf("legacy artifact rejected while the window is open: %v", err)
-	}
-	if err := verifyRootLegacyEd25519(fixture.legacyPublic(), []byte("other"), signature); err == nil {
-		t.Fatal("legacy signature over different bytes accepted")
-	}
-
-	// Closing the window refuses every legacy artifact, valid or not.
-	t.Setenv(rootLegacyVerifyEnv, "0")
+	// V7.0.0 default: the legacy Ed25519 window is closed (fail-closed).
+	t.Setenv(rootLegacyVerifyEnv, "")
 	if rootLegacyVerifyEnabled() {
-		t.Fatal("GEDEFENSE_PQC_LEGACY_VERIFY=0 did not close the window")
+		t.Fatal("legacy window must default to disabled in V7.0.0")
 	}
 	if err := verifyRootLegacyEd25519(fixture.legacyPublic(), signedBytes, signature); err == nil {
-		t.Fatal("legacy artifact accepted after the window was closed")
+		t.Fatal("legacy artifact accepted while default window is closed")
 	}
 	if err := verifyRootLegacyEd25519(fixture.legacyPublic(), signedBytes, signature); !strings.Contains(err.Error(), rootLegacyVerifyEnv) {
 		t.Fatalf("refusal does not name the switch: %v", err)
 	}
-	// An unrecognized value keeps the safe default (enabled).
+	// An unrecognized value keeps the fail-closed default (disabled).
 	t.Setenv(rootLegacyVerifyEnv, "maybe")
+	if rootLegacyVerifyEnabled() {
+		t.Fatal("an unrecognized switch value silently enabled the legacy window")
+	}
+
+	// Explicit opt-in re-opens the migration window.
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	if !rootLegacyVerifyEnabled() {
-		t.Fatal("an unrecognized switch value silently disabled the window")
+		t.Fatal("GEDEFENSE_PQC_LEGACY_VERIFY=1 did not enable the window")
+	}
+	if err := verifyRootLegacyEd25519(fixture.legacyPublic(), signedBytes, signature); err != nil {
+		t.Fatalf("legacy artifact rejected while the window is explicitly open: %v", err)
+	}
+	if err := verifyRootLegacyEd25519(fixture.legacyPublic(), []byte("other"), signature); err == nil {
+		t.Fatal("legacy signature over different bytes accepted")
 	}
 }

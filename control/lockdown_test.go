@@ -74,7 +74,7 @@ func (f *lockdownFakeCore) serve(connection net.Conn) {
 	if len(fields) < 5 || fields[0] != coreProtocol {
 		return
 	}
-	if fields[len(fields)-1] != coreIPCMAC(f.client.key, fields[:len(fields)-1]...) {
+	if fields[len(fields)-1] != coreIPCMAC(f.client.Key(), fields[:len(fields)-1]...) {
 		return
 	}
 	command := fields[3]
@@ -86,7 +86,7 @@ func (f *lockdownFakeCore) serve(connection net.Conn) {
 	status, payload := handler(fields)
 	tag := coreProtocol + "R"
 	encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
-	mac := coreIPCMAC(f.client.key, tag, fields[2], status, encoded)
+	mac := coreIPCMAC(f.client.Key(), tag, fields[2], status, encoded)
 	_, _ = connection.Write([]byte(strings.Join([]string{tag, fields[2], status, encoded, mac}, " ") + "\n"))
 }
 
@@ -212,7 +212,8 @@ func newLockdownFixture(t *testing.T, enabled bool, mutate func(*LockdownFabricS
 	// counting, and a disabled engine must never dial it.
 	fixture.core = newLockdownFakeCore(t)
 	engine, err := NewLockdownEngine(LockdownEngineConfig{
-		Path: fixture.path, Settings: store, State: state, Core: fixture.core.client,
+		Path: fixture.path, Settings: store, Core: fixture.core.client,
+		Ports: LockdownPorts{State: state},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -467,4 +468,13 @@ func TestLockdownCoreWireUsesFinalizedTokens(t *testing.T) {
 			t.Fatalf("legacy reason token %q is still accepted", reason)
 		}
 	}
+}
+
+func lockdownPhaseStatus(phases []LockdownPhaseView, name string) string {
+	for _, phase := range phases {
+		if phase.Phase == name {
+			return phase.Status
+		}
+	}
+	return ""
 }

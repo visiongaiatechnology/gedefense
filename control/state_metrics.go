@@ -246,6 +246,27 @@ func (s *State) noteCaseHistorySuccess() {
 	}
 }
 
+// incidentsNewestFirstLocked returns a newest-first copy of the stored incident
+// window. The caller must hold s.mu (read or write); Snapshot and Incidents
+// share this helper so both views keep exactly the same order.
+func (s *State) incidentsNewestFirstLocked() []XDRIncident {
+	incidents := append([]XDRIncident(nil), s.incidents...)
+	for i, j := 0, len(incidents)-1; i < j; i, j = i+1, j-1 {
+		incidents[i], incidents[j] = incidents[j], incidents[i]
+	}
+	return incidents
+}
+
+// Incidents returns the incident window in the same newest-first order as
+// Snapshot().Incidents, without building the rest of the snapshot. It is the
+// state.IncidentWindowSource the Layer-3 CellGuard reads; the returned slice is
+// a copy, so a caller can never mutate the State's window.
+func (s *State) Incidents() []XDRIncident {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.incidentsNewestFirstLocked()
+}
+
 func (s *State) Snapshot() Snapshot {
 	s.mu.RLock()
 	blocks := make([]BlockEntry, 0, len(s.blocks))
@@ -257,10 +278,7 @@ func (s *State) Snapshot() Snapshot {
 	for i, j := 0, len(events)-1; i < j; i, j = i+1, j-1 {
 		events[i], events[j] = events[j], events[i]
 	}
-	incidents := append([]XDRIncident(nil), s.incidents...)
-	for i, j := 0, len(incidents)-1; i < j; i, j = i+1, j-1 {
-		incidents[i], incidents[j] = incidents[j], incidents[i]
-	}
+	incidents := s.incidentsNewestFirstLocked()
 	fimStatus := FIMStatus{Enabled: false, Health: "DISABLED"}
 	if s.fim != nil {
 		fimStatus = s.fim.Status()
@@ -356,101 +374,6 @@ func (s *State) Snapshot() Snapshot {
 		snapshot.Titan = TitanStatus{Version: snapshot.Version, Mode: TitanModeObserve, Sensor: TitanSensorStatus{State: "disabled"}}
 	}
 	return snapshot
-}
-
-// deriveProtectionStatus answers whether every layer the "full protection" claim
-// depends on is actually enforcing. The release phase alone was not sufficient:
-// it said enforce while the XDR layer still reported observe, and the dashboard
-// printed "VOLLSCHUTZ AKTIV" over a paused active response.
-func deriveProtectionStatus(snap Snapshot, releaseXDRMode string) ProtectionStatus {
-	status := ProtectionStatus{Domains: make([]ProtectionDomain, 0, 6), Gaps: make([]string, 0, 8)}
-	phase := strings.ToLower(strings.TrimSpace(snap.Release.Phase))
-	emergency := snap.Release.EmergencyStop
-
-	kernelActive := snap.Enforcement == "enforce" && snap.Release.KernelPolicyState == "verified-enforce"
-	status.Domains = append(status.Domains, ProtectionDomain{Name: "kernel", Active: kernelActive, Mode: snap.Enforcement, Detail: snap.Release.KernelPolicyState})
-	if !kernelActive {
-		status.Gaps = append(status.Gaps, "kernel_not_enforcing")
-	}
-
-	xdrMode := strings.TrimSpace(releaseXDRMode)
-	if xdrMode == "" {
-		xdrMode = strings.TrimSpace(snap.XDR.Mode)
-	}
-	xdrDegraded := isXDROperationallyDegraded(snap.XDR)
-	xdrActive := snap.XDR.Enabled && xdrMode == "enforce" && !xdrDegraded
-	status.Domains = append(status.Domains, ProtectionDomain{Name: "xdr", Active: xdrActive, Mode: xdrMode})
-	if !snap.XDR.Enabled {
-		status.Gaps = append(status.Gaps, "xdr_disabled")
-	} else if xdrDegraded {
-		status.Gaps = append(status.Gaps, "xdr_degraded")
-	} else if xdrMode != "enforce" {
-		switch xdrMode {
-		case "observe":
-			status.Gaps = append(status.Gaps, "xdr_observe")
-		case "contain":
-			status.Gaps = append(status.Gaps, "xdr_contain")
-		default:
-			status.Gaps = append(status.Gaps, "xdr_disabled")
-		}
-	}
-
-	coreActive := snap.CoreConnected
-	status.Domains = append(status.Domains, ProtectionDomain{Name: "core", Active: coreActive, Mode: snap.CoreMode})
-	if !coreActive {
-		status.Gaps = append(status.Gaps, "core_disconnected")
-	}
-
-	kineticMode := strings.TrimSpace(snap.Settings.Kinetic.EnforcementMode)
-	// Full protection is about the configured enforcement posture of the layer. A
-	// degraded auxiliary sensor is reported in the domain detail and the coverage
-	// panel, but it does not silently turn an enforcing Kinetic layer into "off".
-	kineticActive := snap.Settings.Kinetic.Enabled && kineticMode == "block"
-	status.Domains = append(status.Domains, ProtectionDomain{Name: "kinetic", Active: kineticActive, Mode: kineticMode, Detail: snap.Coverage.Summary})
-	if !snap.Settings.Kinetic.Enabled || kineticMode != "block" {
-		status.Gaps = append(status.Gaps, "kinetic_not_block")
-	}
-
-	l7Active := snap.L7.Enabled && snap.L7.Mode == "block"
-	status.Domains = append(status.Domains, ProtectionDomain{Name: "l7", Active: l7Active, Mode: snap.L7.Mode, Detail: snap.L7.CoverageReason})
-	if !l7Active {
-		status.Gaps = append(status.Gaps, "l7_not_block")
-	}
-
-	evidenceActive := snap.Evidence.Enabled && snap.Evidence.Healthy
-	status.Domains = append(status.Domains, ProtectionDomain{Name: "evidence", Active: evidenceActive, Mode: snap.Evidence.VerifyScope})
-	if !evidenceActive {
-		status.Gaps = append(status.Gaps, "evidence_unhealthy")
-	}
-
-	if emergency {
-		status.Gaps = append(status.Gaps, "emergency_stop")
-	}
-	if phase != "enforce" {
-		status.Gaps = append(status.Gaps, "release_not_enforce")
-	}
-
-	status.Effective = phase == "enforce" && !emergency && kernelActive && xdrActive && coreActive && kineticActive && l7Active && evidenceActive
-	switch {
-	case emergency:
-		status.Level = "emergency"
-	case status.Effective:
-		status.Level = "full"
-	case phase == "observe":
-		status.Level = "observe"
-	case phase == "canary":
-		status.Level = "canary"
-	case phase == "degraded":
-		status.Level = "degraded"
-	default:
-		status.Level = "restricted"
-	}
-	if status.Effective {
-		status.Summary = "every protection layer enforces"
-	} else if len(status.Gaps) > 0 {
-		status.Summary = strings.Join(status.Gaps, ",")
-	}
-	return status
 }
 
 func (s *State) RecordStreamConnect() {

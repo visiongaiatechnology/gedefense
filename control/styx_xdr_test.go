@@ -25,7 +25,7 @@ func newStyxXDRFixture(t *testing.T, cfg StyxBeaconConfig) (*XDREngine, *State, 
 	if cfg.Now == nil {
 		cfg.Now = clock.Now
 	}
-	engine.styxBeacon = NewStyxBeaconEngine(cfg, engine.correlator, engine.emitStyxBeaconIncident)
+	engine.styxBeacon = NewStyxBeaconEngine(cfg, styxStoryIngestor{engine.correlator}, engine.emitStyxBeaconIncident)
 	// The real engine always carries a core client; the response path checks for it
 	// before it ever reaches the reversible response engine.
 	engine.core = &CoreClient{}
@@ -160,7 +160,7 @@ func TestStyxXDRIntegrationDegradedAndObservePauseResponse(t *testing.T) {
 	observeClock := newBeaconTestClock()
 	cfg := activeBeaconConfig()
 	cfg.Now = observeClock.Now
-	observeEngine.styxBeacon = NewStyxBeaconEngine(cfg, observeEngine.correlator, observeEngine.emitStyxBeaconIncident)
+	observeEngine.styxBeacon = NewStyxBeaconEngine(cfg, styxStoryIngestor{observeEngine.correlator}, observeEngine.emitStyxBeaconIncident)
 	observeState.SetModes("enforcement", "observe")
 	observeEngine.recordStyxFlowBatch(combinedBeaconEvents(), 0, observeClock.Now())
 	observed := observeState.Snapshot().Incidents

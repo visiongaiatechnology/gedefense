@@ -261,18 +261,27 @@ steht. Maßgeblich ist der Code, nicht die Prosa.
 3. **cell-v6-Allow-Key ohne Port/Proto.** Der Phase-1-Key `CELL_EGRESS_ALLOW_V6` ist
    24 Byte (`[cgroup LE 8][addr 16]`, LPM-Präfix 64+bits, max. 192) und hat keinen
    Port/Proto-Slot. Der Go-Validator lehnt IPv6-Cell-Regeln mit Port-/Proto-Restriktion
-   deshalb explizit ab (`styx_policy.go`: „IPv6 cell rules cannot carry port/protocol
-   restrictions in phase 1"), statt sie still auf „alle Ports" zu weiten. Portgenaue
-   IPv6-Regeln folgen Phase 2 (Key 32 Byte).
-4. **Ports nur exakt oder wildcard.** Zulässig sind nur ein exakter Port (dann Host-CIDR
-   /32 bzw. /128) oder der Wildcard-Bereich 0/65535 (Settings akzeptieren 0/0 als
-   Wildcard und normalisieren auf 0/65535); jeder andere Bereich wird abgelehnt
+   deshalb explizit ab (`module_styx_plan.go`: „IPv6 cell rules (including /128) cannot
+   carry port/protocol restrictions in phase 1"), statt sie still auf „alle Ports" zu
+   weiten. Portgenaue IPv6-Regeln folgen Phase 2 (Key 32 Byte).
+4. **Ports nur exakt oder wildcard.** Zulässig sind nur ein exakter Port auf einem
+   **IPv4-Host-CIDR /32** oder der Wildcard-Bereich 0/65535 (Settings akzeptieren 0/0
+   als Wildcard und normalisieren auf 0/65535); IPv6 `/128` bleibt in Phase 1
+   wildcard-only. Jeder andere Bereich wird abgelehnt
    (`control/styx_policy.go` `normalizeStyxAllowRule`, `rust/gedefense-core/src/styx_flow.rs`
    `port_proto`). Proto-Masken 1/2 (TCP/UDP) nur zusammen mit exaktem Port; Maske 3
    (TCP+UDP) wird als „keine Proto-Restriktion" im Key kodiert (nur TCP/UDP besitzen
    Ports, der Port-Slot bleibt wirksam). LPM-Präfixe: cell-v4 64
    (Cgroup-Allow-All) / 64+bits (CIDR) / 96+16 (exakter Port) / 112+8 (Proto, max.
    120); global-v4 32 (beliebig) / 48 (Port) / 56 (Proto); global-v6 128/144/152.
+
+   **Ergonomie (Welle 7):** Subnetz-CIDRs sind ausschließlich als Wildcard zulässig
+   (`proto:"any", port_lo:0, port_hi:0`, normalisiert auf 0/65535). Ablehnungen nennen
+   jetzt die konkrete Kombination und beide Korrekturwege: Subnetz-Wildcard verwenden
+   oder für Proto-/Einzelport-Regeln ein IPv4-Host-CIDR `/32` mit exaktem Port setzen.
+   Die akzeptierte Menge und alle Sicherheitsregeln sind unverändert; siehe
+   `docs/CONFIGURATION.md`, Abschnitt „StyX allowlist: subnet wildcard vs. IPv4
+   host/port rules".
 5. **Control-Restart bei deaktivierten Settings.** Der `styxPolicySyncer` hält den
    zuletzt angewendeten Stand nur im Speicher (`applied`). Ein neu gestarteter
    Control-Prozess kann alte PerCell-Einträge nicht enumerieren (ABI-3 hat kein

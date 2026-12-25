@@ -95,21 +95,21 @@ func (s *APIServer) enforceCriticalAction(w http.ResponseWriter, r *http.Request
 	now := s.rbacClock()
 	remote := s.criticalLockoutIdentity(r, token)
 	lock := s.stepUpLockout()
-	if locked, retryAfter := lock.locked(remote); locked {
+	if locked, retryAfter := lock.Locked(remote); locked {
 		w.Header().Set("Retry-After", retryAfterSeconds(retryAfter))
 		writeRBACRefusal(w, http.StatusTooManyRequests, "critical unlock is temporarily locked after repeated failures")
 		return false
 	}
 	failure := s.authorizeCriticalAction(r, now)
 	if failure == nil {
-		lock.success(remote)
+		lock.Success(remote)
 		return true
 	}
-	if failure.unavailable {
+	if failure.Unavailable() {
 		writeRBACRefusal(w, http.StatusServiceUnavailable, "critical unlock is not available on this host")
 		return false
 	}
-	locked, retryAfter, fresh := lock.fail(remote)
+	locked, retryAfter, fresh := lock.Fail(remote)
 	if fresh {
 		s.reportRBACEvent("warning", "rbac.lockout",
 			"Critical-unlock verification locked out a source after repeated invalid step-up proofs")
@@ -132,21 +132,24 @@ func (s *APIServer) enforceCriticalAction(w http.ResponseWriter, r *http.Request
 // gateway claim, and a direct request may only use the direct proof.
 func (s *APIServer) authorizeCriticalAction(r *http.Request, now time.Time) *criticalAuthFailure {
 	if r == nil {
-		return &criticalAuthFailure{reason: "missing request"}
+		f := newCriticalAuthFailure("missing request", false)
+		return &f
 	}
 	if !remoteIsLoopback(r.RemoteAddr) {
 		// The control plane is loopback-only by configuration; this is the second
 		// line of defence for the two transport proofs.
-		return &criticalAuthFailure{reason: "critical action requires a loopback peer"}
+		f := newCriticalAuthFailure("critical action requires a loopback peer", false)
+		return &f
 	}
 	if requestIsGatewayProxied(r) {
 		claimKey, err := s.gatewayClaimKey()
 		if err != nil {
-			return &criticalAuthFailure{reason: "gateway critical claim key is unavailable", unavailable: true}
+			f := newCriticalAuthFailure("gateway critical claim key is unavailable", true)
+			return &f
 		}
 		defer zeroRBACBytes(claimKey)
 		_, failure := s.verifyGatewayCriticalClaim(r, claimKey, now)
-		if failure.reason == "" {
+		if failure.Reason() == "" {
 			return nil
 		}
 		return &failure
@@ -156,18 +159,22 @@ func (s *APIServer) authorizeCriticalAction(r *http.Request, now time.Time) *cri
 	// "a proof is required".
 	key, err := s.criticalStepUpKey()
 	if err != nil {
-		return &criticalAuthFailure{reason: "critical step-up key is unavailable", unavailable: true}
+		f := newCriticalAuthFailure("critical step-up key is unavailable", true)
+		return &f
 	}
 	defer zeroRBACBytes(key)
 	proof := strings.TrimSpace(r.Header.Get(directStepUpHeader))
 	if proof == "" {
-		return &criticalAuthFailure{reason: "step-up proof is required"}
+		f := newCriticalAuthFailure("step-up proof is required", false)
+		return &f
 	}
 	if _, err := verifyCriticalStepUpProof(proof, key, now, s.directStepUpReplays()); err != nil {
 		if errors.Is(err, errCriticalUnavailable) {
-			return &criticalAuthFailure{reason: "critical step-up key is unavailable", unavailable: true}
+			f := newCriticalAuthFailure("critical step-up key is unavailable", true)
+			return &f
 		}
-		return &criticalAuthFailure{reason: "step-up proof was rejected"}
+		f := newCriticalAuthFailure("step-up proof was rejected", false)
+		return &f
 	}
 	return nil
 }

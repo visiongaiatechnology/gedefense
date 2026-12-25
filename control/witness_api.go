@@ -10,6 +10,10 @@ package main
 // a typed confirmation phrase and a dedicated rate budget on top of the shared
 // budget, so intent and restraint are both proven before a checkpoint leaves the
 // host.
+//
+// Welle 3D-2 (S4c): this file is handler-only. The engine (status projection,
+// checkpoint/push cycle, equivocation detector, outbox, client, export/import)
+// lives in control/internal/witness; the handlers below call its exported API.
 
 import (
 	"encoding/json"
@@ -18,6 +22,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/witness"
 )
 
 const (
@@ -33,7 +39,7 @@ const (
 // AttachWitness wires the witness engine into this server. The engine is
 // optional: without it the status endpoint reports an honest unavailable state
 // and every mutation is refused instead of dereferencing nil.
-func (s *APIServer) AttachWitness(engine *WitnessEngine) {
+func (s *APIServer) AttachWitness(engine *witness.WitnessEngine) {
 	s.witness = engine
 	if s.witnessLimiter == nil {
 		// One operator click is fine; a loop of pushes is not.
@@ -41,18 +47,10 @@ func (s *APIServer) AttachWitness(engine *WitnessEngine) {
 	}
 }
 
-// witnessUnavailableStatus is the honest projection when no engine is wired.
-func witnessUnavailableStatus() WitnessStatus {
-	return WitnessStatus{
-		Enabled: false, Mode: witnessModeOff, Wired: false, Healthy: false,
-		QuoteKind: witnessQuoteKindNone, KeyBinding: witnessKeyBinding,
-	}
-}
-
 // witnessStatus serves GET /api/v1/witness/status: read-only and bounded.
 func (s *APIServer) witnessStatus(w http.ResponseWriter, _ *http.Request) {
 	if s.witness == nil {
-		writeJSON(w, http.StatusOK, witnessUnavailableStatus())
+		writeJSON(w, http.StatusOK, witness.UnavailableStatus())
 		return
 	}
 	writeJSON(w, http.StatusOK, s.witness.StatusView())
@@ -171,7 +169,7 @@ func (s *APIServer) witnessImport(w http.ResponseWriter, r *http.Request) {
 	}
 	receipt, err := s.witness.ImportReceipt(r.Context(), raw)
 	if err != nil {
-		if errors.Is(err, errWitnessDisabled) {
+		if errors.Is(err, witness.ErrWitnessDisabled) {
 			writeWitnessRefusal(w, http.StatusConflict, "witness is disabled")
 			return
 		}
@@ -190,11 +188,11 @@ func (s *APIServer) witnessImport(w http.ResponseWriter, r *http.Request) {
 // publishing internal detail.
 func (s *APIServer) writeWitnessFailure(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, errWitnessDisabled):
+	case errors.Is(err, witness.ErrWitnessDisabled):
 		writeWitnessRefusal(w, http.StatusConflict, "witness is disabled")
-	case errors.Is(err, errWitnessOutboxFull):
+	case errors.Is(err, witness.ErrWitnessOutboxFull):
 		writeWitnessRefusal(w, http.StatusConflict, "witness outbox is full; no new checkpoint is created")
-	case errors.Is(err, errWitnessBusy):
+	case errors.Is(err, witness.ErrWitnessBusy):
 		writeWitnessRefusal(w, http.StatusConflict, "a witness cycle is already running")
 	default:
 		writeWitnessRefusal(w, http.StatusServiceUnavailable, "witness operation could not be completed")
@@ -203,159 +201,5 @@ func (s *APIServer) writeWitnessFailure(w http.ResponseWriter, err error) {
 
 // writeWitnessRefusal answers with a bounded, actionable reason.
 func writeWitnessRefusal(w http.ResponseWriter, status int, reason string) {
-	writeJSON(w, status, map[string]string{"error": witnessBoundText(reason, witnessMaxReasonBytes)})
-}
-
-// WitnessCheckpointStatus is the bounded checkpoint projection of the status API.
-type WitnessCheckpointStatus struct {
-	Epoch     uint64 `json:"epoch"`
-	Sequence  uint64 `json:"sequence"`
-	HeadHash  string `json:"head_hash,omitempty"`
-	ID        string `json:"id"`
-	CreatedAt string `json:"created_at"`
-}
-
-// WitnessAckStatus is the bounded last-ack projection of the status API.
-type WitnessAckStatus struct {
-	WitnessSeq   uint64 `json:"witness_seq"`
-	CheckpointID string `json:"checkpoint_id"`
-	At           string `json:"at"`
-}
-
-// WitnessOutboxStatus is the bounded outbox projection of the status API.
-type WitnessOutboxStatus struct {
-	Depth    int        `json:"depth"`
-	Bytes    int64      `json:"bytes"`
-	Full     bool       `json:"full"`
-	OldestAt *time.Time `json:"oldest_at,omitempty"`
-}
-
-// WitnessStatus is the §7 status object. It never carries a path, endpoint,
-// token or key: only enums, hashes, fingerprints and counters.
-type WitnessStatus struct {
-	Enabled          bool                     `json:"enabled"`
-	Mode             string                   `json:"mode"`
-	Wired            bool                     `json:"wired"`
-	Healthy          bool                     `json:"healthy"`
-	Degraded         bool                     `json:"degraded"`
-	DegradedReason   string                   `json:"degraded_reason,omitempty"`
-	LastError        string                   `json:"last_error,omitempty"`
-	Checkpoint       *WitnessCheckpointStatus `json:"checkpoint,omitempty"`
-	LastAck          *WitnessAckStatus        `json:"last_ack,omitempty"`
-	Outbox           WitnessOutboxStatus      `json:"outbox"`
-	ChallengePending bool                     `json:"challenge_pending"`
-	Equivocation     bool                     `json:"equivocation"`
-	EquivocationAt   *time.Time               `json:"equivocation_at,omitempty"`
-	EquivocationKind string                   `json:"equivocation_kind,omitempty"`
-	QuoteKind        string                   `json:"quote_kind"`
-	KeyBinding       string                   `json:"key_binding"`
-}
-
-// StatusView is the read-only, bounded §7 projection.
-func (e *WitnessEngine) StatusView() WitnessStatus {
-	e.mu.Lock()
-	settings := e.settings
-	status := WitnessStatus{
-		Enabled: settings.Enabled, Mode: settings.Mode,
-		QuoteKind: witnessQuoteKindNone, KeyBinding: witnessKeyBinding,
-		Degraded: e.degraded, LastError: witnessBoundText(e.lastError, witnessMaxReasonBytes),
-		Equivocation: e.equivocation, EquivocationKind: witnessBoundText(e.equivocationKind, 32),
-	}
-	if e.equivocationAt != nil {
-		at := *e.equivocationAt
-		status.EquivocationAt = &at
-	}
-	if e.lastCheckpoint != nil {
-		status.Checkpoint = &WitnessCheckpointStatus{
-			Epoch: e.lastCheckpoint.LedgerEpoch, Sequence: e.lastCheckpoint.Sequence,
-			HeadHash: e.lastCheckpoint.HeadHash, ID: e.lastCheckpoint.CheckpointID,
-			CreatedAt: e.lastCheckpoint.CreatedAt,
-		}
-	}
-	if e.ack.LastWitnessSeq > 0 {
-		status.LastAck = &WitnessAckStatus{WitnessSeq: e.ack.LastWitnessSeq, CheckpointID: e.ack.LastCheckpointID, At: e.ack.LastAcceptedAt}
-	}
-	if e.failClosed != "" {
-		status.Degraded = true
-		status.DegradedReason = witnessBoundText(e.failClosed, witnessMaxReasonBytes)
-	}
-	status.Wired = witnessModeActive(settings) && e.failClosed == "" && (settings.Mode != witnessModeHTTP || e.transport != nil)
-	outbox := e.outbox
-	transport := e.transport
-	e.mu.Unlock()
-	if outbox != nil {
-		status.Outbox = WitnessOutboxStatus{Depth: outbox.depth(), Bytes: outbox.storedBytes(), Full: outbox.full()}
-		if oldest := outbox.oldestAt(); !oldest.IsZero() {
-			status.Outbox.OldestAt = &oldest
-		}
-	}
-	if transport != nil {
-		status.ChallengePending = transport.ChallengePending()
-	}
-	status.Healthy = status.Enabled && status.Wired && !status.Degraded
-	return status
-}
-
-func (e *WitnessEngine) setLastError(reason string) {
-	e.mu.Lock()
-	e.lastError = witnessBoundText(reason, witnessMaxReasonBytes)
-	e.mu.Unlock()
-}
-
-// recordEvent writes one event through the existing (ledger-backed) event path.
-func (e *WitnessEngine) recordEvent(severity, kind, message string) {
-	if e.cfg.State == nil {
-		return
-	}
-	e.cfg.State.AddEvent(Event{Severity: severity, Kind: kind, Source: "witness", Message: message})
-}
-
-// recordEventOnce writes one event at most once per cooldown, so a recurring
-// condition cannot flood the signed chain.
-func (e *WitnessEngine) recordEventOnce(key, severity, kind, message string) {
-	state := e.cfg.State
-	if state == nil {
-		return
-	}
-	now := e.now()
-	e.mu.Lock()
-	if last, seen := e.eventSeen[key]; seen && now.Sub(last) < witnessEventCooldown {
-		e.mu.Unlock()
-		return
-	}
-	e.eventSeen[key] = now
-	e.mu.Unlock()
-	state.AddEvent(Event{Severity: severity, Kind: kind, Source: "witness", Message: message})
-}
-
-// witnessBoundText truncates one operator-visible detail string. The status API
-// is read-only and bounded; it is never a place for unbounded output.
-func witnessBoundText(value string, max int) string {
-	value = strings.TrimSpace(value)
-	if len(value) <= max {
-		return value
-	}
-	if max <= 1 {
-		return value[:max]
-	}
-	return value[:max-1] + "…"
-}
-
-// witnessNodeID turns the configured node name into the bounded checkpoint token
-// §3 accepts, without ever borrowing content from the host.
-func witnessNodeID(raw string) string {
-	var builder strings.Builder
-	for i := 0; i < len(raw) && builder.Len() < witnessCheckpointMaxNodeIDBytes; i++ {
-		c := raw[i]
-		alnum := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
-		if alnum || c == '.' || c == '-' || c == '_' || c == ':' {
-			builder.WriteByte(c)
-		} else {
-			builder.WriteByte('-')
-		}
-	}
-	if builder.Len() == 0 {
-		return "gedefense"
-	}
-	return builder.String()
+	writeJSON(w, status, map[string]string{"error": witness.BoundText(reason, witness.MaxReasonBytes)})
 }

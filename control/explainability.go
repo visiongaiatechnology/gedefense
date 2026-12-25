@@ -13,17 +13,14 @@ package main
 import (
 	"strings"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/policy"
 )
 
 // FindingExplainability is the mandatory explainability block of a finding.
-type FindingExplainability struct {
-	Stages                  []string `json:"stages,omitempty"`
-	Rules                   []string `json:"rules,omitempty"`
-	EvidenceHashes          []string `json:"evidence_hashes,omitempty"`
-	CapabilityStatus        string   `json:"capability_status,omitempty"`
-	ExoneratingEvidenceHint string   `json:"exonerating_evidence_hint,omitempty"`
-	Blindspots              []string `json:"blindspots,omitempty"`
-}
+// The struct definition moved to Layer-2b internal/policy (Wave 2B); the
+// package-main name stays a type alias so the JSON shape is unchanged.
+type FindingExplainability = policy.FindingExplainability
 
 // attachFindingExplainability enriches one incident with the mandatory
 // explainability block. It is metadata only: the incident is copied, and only
@@ -111,45 +108,16 @@ func explainabilityRules(ruleIDs []string) []string {
 	return out
 }
 
-// validEvidenceHash reports whether a value is a lowercase/uppercase SHA-256
-// hex digest. Only hashes that already exist on the incident are copied.
+// validEvidenceHash reports whether a value is a SHA-256 hex digest. The pure
+// predicate lives in internal/policy; this wrapper keeps the historical name.
 func validEvidenceHash(value string) bool {
-	if len(value) != 64 {
-		return false
-	}
-	for _, character := range value {
-		if (character < '0' || character > '9') &&
-			(character < 'a' || character > 'f') &&
-			(character < 'A' || character > 'F') {
-			return false
-		}
-	}
-	return true
+	return policy.ValidEvidenceHash(value)
 }
 
 // explainabilityEvidenceHashes lists the existing evidence digests of the
 // finding, deduplicated and bounded.
 func explainabilityEvidenceHashes(incident XDRIncident) []string {
-	out := make([]string, 0, 4)
-	seen := make(map[string]struct{}, 4)
-	for _, candidate := range []string{incident.CommandSHA256, incident.BodySHA256, incident.EvidenceRoot, incident.RecordHash} {
-		if !validEvidenceHash(candidate) {
-			continue
-		}
-		lowered := strings.ToLower(candidate)
-		if _, duplicate := seen[lowered]; duplicate {
-			continue
-		}
-		seen[lowered] = struct{}{}
-		out = append(out, lowered)
-		if len(out) >= 8 {
-			break
-		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	return policy.ExplainabilityEvidenceHashes(incident.CommandSHA256, incident.BodySHA256, incident.EvidenceRoot, incident.RecordHash)
 }
 
 // explainabilityCapabilityStatus reports the honest engine capability state.

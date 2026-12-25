@@ -8,11 +8,9 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"syscall"
 )
@@ -24,14 +22,6 @@ import (
 // not group/world-writable, resolved below a managed root) and sends bounded
 // `dev:ino` batches to the core, which owns the maps.
 // ---------------------------------------------------------------------------
-
-// kernelTrustInode is one verified `(s_dev, i_ino)` identity plus the resolved
-// path (the path stays local and is never sent to the core).
-type kernelTrustInode struct {
-	Dev  uint32
-	Ino  uint64
-	Path string
-}
 
 // trustedInodeRequiredUID is the owner every trusted candidate must have. It is
 // root in production; unit tests overwrite it only to build a temporary tree
@@ -51,74 +41,6 @@ type kernelHookTrustCore interface {
 	KernelHookTrustClear() error
 	KernelHookTrustSync(inodes []kernelTrustInode) error
 	KernelHookEnforceSet(enforce bool) error
-}
-
-// kernelTrustMaxSyncEntries must match the core-side request bound.
-const kernelTrustMaxSyncEntries = 64
-
-// kernelTrustStatus is the strictly parsed answer of BPF_GUARD_TRUST_STATUS /
-// KERNEL_HOOK_TRUST_STATUS: `enforce=<0|1>:trusted=<n>:epoch=<16 hex>`.
-type kernelTrustStatus struct {
-	Enforce bool
-	Trusted uint64
-	Epoch   string
-}
-
-func parseKernelTrustStatus(response string) (kernelTrustStatus, error) {
-	if len(response) > 128 || strings.TrimSpace(response) != response || response == "" {
-		return kernelTrustStatus{}, errors.New("core returned a malformed trust status")
-	}
-	parts := strings.Split(response, ":")
-	if len(parts) != 3 {
-		return kernelTrustStatus{}, errors.New("core returned a malformed trust status")
-	}
-	enforceText, trustedText, epochText := parts[0], parts[1], parts[2]
-	if enforceText != "enforce=0" && enforceText != "enforce=1" {
-		return kernelTrustStatus{}, errors.New("core returned an invalid trust enforce bit")
-	}
-	const trustedPrefix = "trusted="
-	if !strings.HasPrefix(trustedText, trustedPrefix) {
-		return kernelTrustStatus{}, errors.New("core returned an invalid trust counter")
-	}
-	trusted, err := strconv.ParseUint(strings.TrimPrefix(trustedText, trustedPrefix), 10, 32)
-	if err != nil {
-		return kernelTrustStatus{}, errors.New("core returned an invalid trust counter")
-	}
-	const epochPrefix = "epoch="
-	if !strings.HasPrefix(epochText, epochPrefix) || len(strings.TrimPrefix(epochText, epochPrefix)) != 16 {
-		return kernelTrustStatus{}, errors.New("core returned an invalid trust epoch")
-	}
-	epoch := strings.TrimPrefix(epochText, epochPrefix)
-	for index := 0; index < len(epoch); index++ {
-		character := epoch[index]
-		if (character < '0' || character > '9') && (character < 'a' || character > 'f') {
-			return kernelTrustStatus{}, errors.New("core returned an invalid trust epoch")
-		}
-	}
-	return kernelTrustStatus{Enforce: enforceText == "enforce=1", Trusted: trusted, Epoch: epoch}, nil
-}
-
-// encodeKernelTrustPair renders one identity in the strict core wire form.
-func encodeKernelTrustPair(inode kernelTrustInode) string {
-	return fmt.Sprintf("%08x:%016x", inode.Dev, inode.Ino)
-}
-
-// encodeKernelTrustSyncPayload renders a bounded comma list (max 64 entries).
-func encodeKernelTrustSyncPayload(inodes []kernelTrustInode) (string, error) {
-	if len(inodes) == 0 {
-		return "", errors.New("trust sync requires at least one verified inode")
-	}
-	if len(inodes) > kernelTrustMaxSyncEntries {
-		return "", fmt.Errorf("trust sync payload exceeds %d entries", kernelTrustMaxSyncEntries)
-	}
-	parts := make([]string, 0, len(inodes))
-	for _, inode := range inodes {
-		if inode.Dev == 0 || inode.Ino == 0 {
-			return "", errors.New("trust sync refuses a zero dev/ino identity")
-		}
-		parts = append(parts, encodeKernelTrustPair(inode))
-	}
-	return strings.Join(parts, ","), nil
 }
 
 // kernelTrustPathUnderAny is the shared managed-root check for resolved paths.

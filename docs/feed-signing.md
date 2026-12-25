@@ -100,7 +100,7 @@ Rotation muss der Dienst neu gestartet werden. Der Pin selbst ist Bootstrap-only
 
 **Alternative `/etc`-Ablage:** als root erzeugen, danach die Rechte für das
 Dienstkonto öffnen — Verzeichnis `0750 root:gedefense`, Private-Key
-`0640 root:gedefense` (`chgrp gedefense`, `chmod` wie in OPERATIONS.md). Der
+`0640 root:gedefense` (`chgrp gedefense`, `chmod` wie in docs/operations/OPERATIONS.md). Der
 Loader akzeptiert `0600` und `0640` und verweigert gruppen-/weltbeschreibbare
 Keys sowie Symlinks.
 

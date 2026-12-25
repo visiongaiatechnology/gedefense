@@ -1,6 +1,6 @@
 # GeDefense Linux 6.3.0 — Performance & System Overhead
 
-> **Source:** VGT HardRed 1.3 Live Benchmark (`Ubuntu 24.04 Linux HWE 7.0`, `4 vCPU`, `4 GiB RAM`, NGINX + PHP 8.3-FPM) · [`../benchmarks/vgt-hardred-6.3.0/reports/FINAL_BENCHMARK_REPORT_1.3.md`](../benchmarks/vgt-hardred-6.3.0/reports/FINAL_BENCHMARK_REPORT_1.3.md)
+> **Source:** VGT HardRed 1.3 Live Benchmark (`Ubuntu 24.04 Linux HWE 7.0`, `4 vCPU`, `4 GiB RAM`, NGINX + PHP 8.3-FPM) · `benchmarks/vgt-hardred-6.3.0/reports/FINAL_BENCHMARK_REPORT_1.3.md` (Lab-Artefakt, nicht im Repo)
 
 ---
 

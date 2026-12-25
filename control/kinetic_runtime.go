@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/kinetic"
 )
 
 const (
@@ -323,6 +325,11 @@ func (s *APIServer) handleKineticDecisions(events []KineticEvent) {
 			kind := "kinetic.response_suppressed"
 			expectedSuppression := errors.Is(err, ErrAllowlistProtected) || errors.Is(err, ErrBroadSectorProtected) ||
 				errors.Is(err, ErrSubnetEvidenceLow) || errors.Is(err, ErrRateLimitThrottled) || errors.Is(err, ErrEmergencyStopActive) || errors.Is(err, ErrResponseNotReady) || errors.Is(err, ErrAutoContainDisabled)
+			expectedSuppression = expectedSuppression || errors.Is(err, ErrSuppressedByTestMode)
+			// GF-004: a host self-IP target is refused on purpose. It is an
+			// expected safety suppression (low severity, counted as suppressed),
+			// never a failed response or a rollback trigger.
+			expectedSuppression = expectedSuppression || errors.Is(err, ErrSelfBanPrevented)
 			if expectedSuppression {
 				s.kineticResponse.RecordSuppressed()
 			} else {
@@ -384,7 +391,7 @@ func (s *APIServer) commitKineticBlockBatch(pending []pendingKineticBlock, now t
 		// signature/fsync per target. The whole tick writes one aggregate
 		// record below, so a 5.000-IP botnet burst costs O(1) evidence
 		// transactions instead of 5.000.
-		if _, ok := s.kineticResponse.commitAppliedState(item.decision, item.entry); !ok {
+		if _, ok := s.kineticResponse.CommitAppliedState(item.decision, item.entry); !ok {
 			continue
 		}
 		committed = append(committed, item)
@@ -425,7 +432,13 @@ func (s *APIServer) commitKineticBlockBatch(pending []pendingKineticBlock, now t
 	}
 	s.state.AddEvent(Event{Time: now, Severity: "high", Kind: "kinetic.block_batch", Source: "kinetic_response_engine",
 		Message: fmt.Sprintf("kinetic ingress block batch applied: count=%d targets=%s", len(committed), strings.Join(targets, ",")), Target: "ingress"})
-	s.recordKineticBlockBatchContext(committed, now)
+	if s.kineticXDR != nil {
+		xdrBlocks := make([]kinetic.XDRBatchBlock, 0, len(committed))
+		for _, item := range committed {
+			xdrBlocks = append(xdrBlocks, kinetic.XDRBatchBlock{RuleID: item.event.RuleID, Target: item.entry.Target})
+		}
+		s.kineticXDR.RecordBlockBatchContext(xdrBlocks, now)
+	}
 }
 
 // kineticBatchOverflowSuffix keeps the aggregate evidence message bounded while

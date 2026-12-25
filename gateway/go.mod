@@ -1,5 +1,5 @@
 module vgt.local/gedefense-access
 
-go 1.26
+go 1.27
 
 toolchain go1.27.5

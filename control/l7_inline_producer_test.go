@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	statecore "github.com/visiongaiatechnology/gedefense/control/internal/state"
 )
 
 // l7StatusWire marshals a status exactly as the API serves it and decodes it back into
@@ -321,13 +323,13 @@ func TestL7AttachmentFlagsAreDerivedFromCounters(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			inline, producer, attached := l7AttachmentFlags(test.status)
+			inline, producer, attached := statecore.L7AttachmentFlags(test.status)
 			if inline != test.inline || producer != test.producer || attached != test.attached {
 				t.Fatalf("flags mismatch: inline=%v producer=%v attached=%v, want %v/%v/%v",
 					inline, producer, attached, test.inline, test.producer, test.attached)
 			}
 			clone := test.status
-			clone.applyAttachmentSemantics()
+			clone.ApplyAttachmentSemantics()
 			if clone.InlineProducerAttached != test.inline || clone.ProducerAttached != test.producer || clone.TrafficPathAttached != test.attached {
 				t.Fatalf("applyAttachmentSemantics mismatch: %#v", clone)
 			}

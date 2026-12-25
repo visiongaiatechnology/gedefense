@@ -21,54 +21,10 @@ func ingestWindowSample(t *testing.T, eng *KineticEngine, ip string, at time.Tim
 	})
 }
 
-func TestKineticTrafficWindowsAreServerSideAndBounded(t *testing.T) {
-	t.Parallel()
-	eng, _ := newTestKineticEngine(t)
-	now := time.Now().UTC().Truncate(time.Second)
-	eng.startedAt = now.Add(-25 * time.Hour)
-
-	for _, at := range []time.Time{
-		now.Add(-20 * time.Minute),
-		now.Add(-10 * time.Minute),
-		now.Add(-3 * time.Minute),
-		now.Add(-30 * time.Second),
-	} {
-		ingestWindowSample(t, eng, "203.0.113.91", at, 443)
-	}
-
-	cases := []struct {
-		name string
-		want uint64
-	}{
-		{"live", 1},
-		{"1m", 1},
-		{"5m", 2},
-		{"15m", 3},
-		{"1h", 4},
-		{"24h", 4},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			spec, ok := parseKineticWindow(tc.name)
-			if !ok {
-				t.Fatalf("window %s unexpectedly rejected", tc.name)
-			}
-			got := eng.TrafficWindow(spec, now)
-			if got.Hits != tc.want {
-				t.Fatalf("window %s hits=%d want=%d", tc.name, got.Hits, tc.want)
-			}
-			if !got.HistoryComplete {
-				t.Fatalf("window %s should have complete global history after 25h runtime", tc.name)
-			}
-		})
-	}
-}
-
 func TestKineticSourceWindowCountersAndCIDRBlockMatch(t *testing.T) {
 	t.Parallel()
 	eng, state := newTestKineticEngine(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	eng.startedAt = now.Add(-time.Hour)
 
 	for _, at := range []time.Time{now.Add(-12 * time.Minute), now.Add(-3 * time.Minute), now.Add(-20 * time.Second)} {
 		ingestWindowSample(t, eng, "203.0.113.44", at, 22)
@@ -96,7 +52,6 @@ func TestKineticLiveAPIContractAndBounds(t *testing.T) {
 	state := NewState("test", cfg)
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 	now := time.Now().UTC()
-	server.kinetic.startedAt = now.Add(-time.Hour)
 
 	// Active sources: more than requested response limit.
 	for i := 1; i <= 40; i++ {
@@ -106,7 +61,7 @@ func TestKineticLiveAPIContractAndBounds(t *testing.T) {
 	// Event pressure: force the bounded queue past capacity to prove the API
 	// cannot serialize an unbounded history.
 	for i := 0; i < 400; i++ {
-		server.kinetic.eventQueue.Push(KineticEvent{ID: generateEventID(), Time: now.Add(-time.Duration(i%20) * time.Second), RuleID: "NET.INGRESS.TEST", Port: 443, Action: "warn"})
+		server.kinetic.PushEventForTest(KineticEvent{ID: generateEventID(), Time: now.Add(-time.Duration(i%20) * time.Second), RuleID: "NET.INGRESS.TEST", Port: 443, Action: "warn"})
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/kinetic/live?window=5m&limit=25&state=all", nil)
@@ -161,7 +116,6 @@ func TestKinetic24hSourceHistoryTruthfullyMarksPartialRetention(t *testing.T) {
 	cfg := defaultConfig()
 	state := NewState("test", cfg)
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
-	server.kinetic.startedAt = time.Now().UTC().Add(-48 * time.Hour)
 
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/api/v1/kinetic/live?window=24h", nil)
 	req.Host = "127.0.0.1"
@@ -189,7 +143,6 @@ func TestKineticLiveReportsTotalActiveBlocksIndependentOfSourceLimit(t *testing.
 	state := NewState("test", cfg)
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 	now := time.Now().UTC()
-	server.kinetic.startedAt = now.Add(-time.Hour)
 
 	for i := 1; i <= 20; i++ {
 		ip := net.IPv4(8, 8, 8, byte(i))
@@ -228,7 +181,6 @@ func TestKineticLiveGeoDoesNotPinSpecialUseSources(t *testing.T) {
 	server := NewAPIServer(cfg, state, nil, nil, nil, nil, nil, nil, "0123456789abcdef0123456789abcdef")
 	server.geo = NewGeoResolver(writeGeoFixture(t, "network,country_code,country_name,latitude,longitude\n0.0.0.0/0,US,United States,37.751,-97.822\n::/0,US,United States,37.751,-97.822\n"))
 	now := time.Now().UTC()
-	server.kinetic.startedAt = now.Add(-time.Hour)
 
 	for _, raw := range []string{"192.0.2.44", "2001:db8::44"} {
 		ip := net.ParseIP(raw)

@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	statecore "github.com/visiongaiatechnology/gedefense/control/internal/state"
 )
 
 func (e *XDREngine) Responses() *ResponseEngine {
@@ -43,6 +45,46 @@ func (e *XDREngine) PlatformCaps() PlatformCapabilities {
 
 func (e *XDREngine) Correlator() *IncidentCorrelator {
 	return e.correlator
+}
+
+// ---- Welle 4 / K3a: kinetic.XDRContextSink --------------------------------
+//
+// The kinetic-to-XDR context correlator moved into internal/kinetic. These
+// three thin methods keep the actual correlator, incident appender and state
+// event ring in the root; the sink interface returns only state DTOs.
+
+// IngestKineticAttackNode feeds one kinetic attack-story node into the incident
+// correlator and returns the resulting node list, evidence root and chain ID.
+func (e *XDREngine) IngestKineticAttackNode(now time.Time, actor, entityFamily, category string, node statecore.AttackStoryNode) ([]statecore.AttackStoryNode, string, string, bool) {
+	if e == nil {
+		return nil, "", "", false
+	}
+	correlator := e.Correlator()
+	if correlator == nil {
+		return nil, "", "", false
+	}
+	graph, _, err := correlator.IngestEvent(now, actor, entityFamily, category, node)
+	if err != nil || graph == nil {
+		return nil, "", "", false
+	}
+	return graph.CloneNodes(), graph.EvidenceRoot(), graph.ChainID, true
+}
+
+// AppendXDRIncident appends one kinetic context incident through the existing
+// root incident pipeline (GIEF/explainability/forensic log unchanged).
+func (e *XDREngine) AppendXDRIncident(incident statecore.XDRIncident) {
+	if e == nil {
+		return
+	}
+	e.appendIncident(incident)
+}
+
+// AddXDRKineticEvent appends the xdr.kinetic_block audit event to the state ring.
+func (e *XDREngine) AddXDRKineticEvent(event statecore.Event) {
+	if e == nil || e.state == nil {
+		return
+	}
+	e.state.AddEvent(event)
 }
 
 func (e *XDREngine) runtimeSettings() RuntimeSettings {
@@ -368,7 +410,17 @@ func (e *XDREngine) evaluate(p ProcessSample, conns []NetConnection, source stri
 	e.state.AddEvent(Event{Severity: severity, Kind: "xdr." + incident.Decision, Source: source, Message: incident.Summary + " [" + strings.Join(incident.RuleIDs, ",") + "]", Target: fmt.Sprintf("pid:%d", p.PID)})
 }
 
-func (e *XDREngine) respond(i XDRIncident) (string, string) {
+func (e *XDREngine) respond(i XDRIncident) (action string, outcome string) {
+	quarantineSuppressed := false
+	quarantineSelfPrevented := false
+	defer func() {
+		if quarantineSuppressed {
+			outcome += "; remote IP containment suppressed by test mode (would_contain_ip_suppressed)"
+		}
+		if quarantineSelfPrevented {
+			outcome += "; remote IP containment prevented by host self-IP guard"
+		}
+	}()
 	if degraded, _ := e.degradedState(); degraded {
 		return "none", "XDR degraded; active response disabled"
 	}
@@ -393,6 +445,14 @@ func (e *XDREngine) respond(i XDRIncident) (string, string) {
 	if i.Remote != "" && (containsString(i.RuleIDs, "XDR.THREAT_INTEL_C2") || containsString(i.RuleIDs, "KD.LINUX.REVERSE_SHELL")) {
 		if err := e.quarantineRemote(i.Remote, i); err == nil {
 			quarantined = true
+		} else if errors.Is(err, ErrSuppressedByTestMode) {
+			quarantineSuppressed = true
+		} else if errors.Is(err, ErrSelfBanPrevented) {
+			// GF-004: host self-IP guard refusal is an expected safety
+			// suppression. The dedicated KINETIC.SELF_BAN_PREVENTED audit
+			// event was already emitted by quarantineRemote; it must not be
+			// misreported as an XDR quarantine failure.
+			quarantineSelfPrevented = true
 		} else {
 			e.state.AddEvent(Event{Severity: "warning", Kind: "xdr.quarantine_failed", Source: "response", Message: err.Error(), Target: i.Remote})
 		}
@@ -503,7 +563,34 @@ func (e *XDREngine) quarantineRemote(remote string, incident XDRIncident) error 
 		return fmt.Errorf("remote quarantine suppressed during emergency stop")
 	}
 	ip := net.ParseIP(remote)
-	if ip == nil || !isPublicIP(ip.String()) {
+	if ip == nil {
+		return fmt.Errorf("remote quarantine rejected invalid public IP")
+	}
+	target := ip.String()
+	if ip.To4() != nil {
+		target += "/32"
+	} else {
+		target += "/128"
+	}
+	// GF-004 hard host self-IP guard: no automatic XDR containment may target
+	// one of the host's own interface addresses or loopback. The check runs
+	// before the public-IP filter so private interface addresses also get the
+	// explicit self-ban audit instead of a generic "invalid public IP"
+	// rejection. On an address-enumeration error the guard fails closed: no
+	// block, no kernel containment, audit event emitted.
+	now := time.Now().UTC()
+	if self, matched, guardErr := selfIPGuardMatch(target); guardErr != nil || self {
+		detail := fmt.Sprintf("target overlaps local host address %s", matched)
+		if guardErr != nil {
+			detail = fmt.Sprintf("host address enumeration failed (%v); quarantine withheld fail-closed", guardErr)
+		}
+		e.state.recordSelfBanPrevented(target, strings.Join(incident.RuleIDs, ","), selfBanSourceXDR, detail, now)
+		if guardErr != nil {
+			return fmt.Errorf("%w: remote quarantine %s host address guard unavailable: %v", ErrSelfBanPrevented, target, guardErr)
+		}
+		return fmt.Errorf("%w: remote quarantine target %s overlaps local host address %s", ErrSelfBanPrevented, target, matched)
+	}
+	if !isPublicIP(ip.String()) {
 		return fmt.Errorf("remote quarantine rejected invalid public IP")
 	}
 	allowlist := append([]string(nil), e.cfg.Defense.Allowlist...)
@@ -511,11 +598,27 @@ func (e *XDREngine) quarantineRemote(remote string, incident XDRIncident) error 
 	if xdrTargetInManagementAllowlist(ip, allowlist) {
 		return fmt.Errorf("remote quarantine rejected: target is within the immutable management allowlist")
 	}
-	target := ip.String()
-	if ip.To4() != nil {
-		target += "/32"
-	} else {
-		target += "/128"
+	runtimeSettings := e.runtimeSettings()
+	maxBlocks := e.cfg.Defense.MaxBlockEntries
+	if runtimeSettings.Network.MaxBlockEntries > 0 {
+		maxBlocks = runtimeSettings.Network.MaxBlockEntries
+	}
+	containTTL := 15 * time.Minute
+	if runtimeSettings.XDRFabric.ContainmentTTLSeconds > 0 {
+		containTTL = time.Duration(runtimeSettings.XDRFabric.ContainmentTTLSeconds) * time.Second
+	}
+	// Test mode suppresses ONLY the persistent XDR IP containment for the
+	// explicitly allowed target. Process-level response decisions continue, and
+	// the incident is still appended by the caller. Manual operator blocks never
+	// pass through this path and are therefore never suppressed.
+	e.state.reconcileTestModeExpiry(now)
+	if suppress, why := testModeSuppressesIPBan(runtimeSettings, target, "xdr", now); suppress {
+		ruleID := strings.Join(incident.RuleIDs, ",")
+		e.state.noteTestModeSuppression(target, "xdr", ruleID, now)
+		ttlSeconds := int64(containTTL.Seconds())
+		message := fmt.Sprintf("XDR remote containment suppressed by test mode (would_contain_ip_suppressed): %s for %s would have been quarantined for %ds (%s)", ruleID, target, ttlSeconds, why)
+		e.state.recordTestModeAudit(testModeEventSuppressed, "high", message, target, ruleID, testModeActionXDR, ttlSeconds, now)
+		return fmt.Errorf("%w: %s", ErrSuppressedByTestMode, target)
 	}
 	enforced := false
 	enforcement, _ := e.state.Modes()
@@ -524,14 +627,6 @@ func (e *XDREngine) quarantineRemote(remote string, incident XDRIncident) error 
 			return fmt.Errorf("kernel quarantine failed: %w", err)
 		}
 		enforced = true
-	}
-	maxBlocks := e.cfg.Defense.MaxBlockEntries
-	if runtime := e.runtimeSettings(); runtime.Network.MaxBlockEntries > 0 {
-		maxBlocks = runtime.Network.MaxBlockEntries
-	}
-	containTTL := 15 * time.Minute
-	if runtime := e.runtimeSettings(); runtime.XDRFabric.ContainmentTTLSeconds > 0 {
-		containTTL = time.Duration(runtime.XDRFabric.ContainmentTTLSeconds) * time.Second
 	}
 	block, err := e.state.AddBlock(target, "XDR containment: "+strings.Join(incident.RuleIDs, ","), "xdr", containTTL, enforced, maxBlocks)
 	if err != nil {

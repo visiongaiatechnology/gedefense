@@ -102,7 +102,7 @@ const (
 // Trust is compiled into both release binaries exclusively through these vars;
 // release builds set them synchronously via -ldflags -X (see the Makefile and
 // scripts/release-public-key-hex.sh). The defaults are the documented repository
-// anchor from RELEASE-KEYS.md so source builds without an explicit pin remain
+// anchor from docs/security/RELEASE-KEYS.md so source builds without an explicit pin remain
 // testable; an invalid build pin is a hard configuration error.
 var (
 	// PinnedReleasePublicKeyHex is the compile-time active release anchor

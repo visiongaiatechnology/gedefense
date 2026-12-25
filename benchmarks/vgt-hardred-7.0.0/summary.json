@@ -1,0 +1,134 @@
+{
+  "schema": "vgt-hardred/v7-readme-summary/v1",
+  "benchmark_version": "1.3.0",
+  "tested_product_version": "7.0.0",
+  "tested_commit": "19a2388",
+  "preset_label_in_targets_json": "GeDefense Linux 6.4.1 (EDR/Hardened Max)",
+  "note": "targets.json carried the static label 6.4.1 (EDR/Hardened Max); the executed binary on the lab VM was GeDefense Linux V7.0.0 (19a2388) with --skip-restore.",
+  "runs": 1,
+  "run_started_utc": "2026-12-25T09:15:24.963288+00:00",
+  "run_ended_utc": "2026-12-25T09:27:10.501753+00:00",
+  "overall_score": 95.09,
+  "scope_coverage_pct": 100.0,
+  "in_scope_efficacy": 93.75,
+  "axes": {
+    "axis1_efficacy": 93.75,
+    "axis2_fp_resilience": 100.0,
+    "axis3_latency_containment": 89.49,
+    "axis4_overhead": 100.0
+  },
+  "gate_status": "PASS",
+  "domains": {
+    "hardred-waf": {
+      "score": 99.52,
+      "det_tpr": 1.0,
+      "prev_tpr": 1.0,
+      "det_fpr": 0.0,
+      "prot_fpr": 0.0,
+      "median_ttfa_ms": 55.45,
+      "avg_damage_ratio": null
+    },
+    "hardred-netids": {
+      "score": 82.08,
+      "det_tpr": 1.0,
+      "prev_tpr": 0.75,
+      "det_fpr": 0.0,
+      "prot_fpr": 0.0,
+      "median_ttfa_ms": 365.5,
+      "avg_damage_ratio": null
+    },
+    "hardred-endpoint": {
+      "score": 96.89,
+      "det_tpr": 1.0,
+      "prev_tpr": 1.0,
+      "det_fpr": 0.0,
+      "prot_fpr": 0.0,
+      "median_ttfa_ms": 250.0,
+      "avg_damage_ratio": 0.1139
+    },
+    "hardred-antispyware": {
+      "score": 95.56,
+      "det_tpr": 1.0,
+      "prev_tpr": 1.0,
+      "det_fpr": 0.0,
+      "prot_fpr": 0.0,
+      "median_ttfa_ms": 250.0,
+      "avg_damage_ratio": null
+    },
+    "hardred-malware": {
+      "score": 95.56,
+      "det_tpr": 1.0,
+      "prev_tpr": 1.0,
+      "det_fpr": 0.0,
+      "prot_fpr": 0.0,
+      "median_ttfa_ms": 80.16,
+      "avg_damage_ratio": null
+    },
+    "hardred-compliance": {
+      "score": 86.0,
+      "det_tpr": 1.0,
+      "prev_tpr": 0.86,
+      "det_fpr": 0.0,
+      "prot_fpr": 0.0,
+      "median_ttfa_ms": null,
+      "avg_damage_ratio": null
+    }
+  },
+  "gotestwaf": {
+    "protocol": "gotestwaf_tp_tn_separated_v1",
+    "tp_sent": 675,
+    "tp_blocked_403": 607,
+    "tp_rate": 0.8993,
+    "tn_sent": 141,
+    "tn_blocked_403": 0,
+    "fp_rate": 0.0,
+    "rate_limited_429": 0
+  },
+  "perf": {
+    "http_rps_median": 284.419,
+    "http_p50_ms": 20.706,
+    "http_p95_ms": 42.529,
+    "http_p99_ms": 49.211,
+    "http_runs_detail": [
+      {
+        "rps": 284.419,
+        "p50_ms": 27.344,
+        "p95_ms": 39.218,
+        "p99_ms": 40.468,
+        "ok_2xx": 36.0
+      },
+      {
+        "rps": 333.048,
+        "p50_ms": 19.34,
+        "p95_ms": 42.529,
+        "p99_ms": 49.211,
+        "ok_2xx": 36.0
+      },
+      {
+        "rps": 260.81,
+        "p50_ms": 20.706,
+        "p95_ms": 65.189,
+        "p99_ms": 67.664,
+        "ok_2xx": 36.0
+      }
+    ],
+    "vm_load_1m": 3.83,
+    "host_cpu_util_pct": 33.33,
+    "sysbench_eps": 47520.34,
+    "fio_randwrite_iops": 128.41,
+    "security_rss_mib": 71.03,
+    "security_cpu_pct": 11.6,
+    "lynis_hardening_index": 71,
+    "lsm_active": [
+      "lockdown",
+      "capability",
+      "landlock",
+      "yama",
+      "apparmor",
+      "bpf",
+      "ima",
+      "evm"
+    ]
+  },
+  "antispyware_seed": 8809762556010501335
+}

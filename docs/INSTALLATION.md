@@ -1,6 +1,6 @@
 # GeDefense Linux 6.4.0 — GeDefense Vasili Edition (CE) Installation Guide
 
-> **Canonical Sources:** [`../ONECLICK-INSTALL.md`](../ONECLICK-INSTALL.md) · [`../OPERATIONS.md`](../OPERATIONS.md) · [`../TOOLCHAINS.lock`](../TOOLCHAINS.lock) · [`../RELEASE-KEYS.md`](../RELEASE-KEYS.md)
+> **Canonical Sources:** [`operations/ONECLICK-INSTALL.md`](operations/ONECLICK-INSTALL.md) · [`operations/OPERATIONS.md`](operations/OPERATIONS.md) · [`../TOOLCHAINS.lock`](../TOOLCHAINS.lock) · [`security/RELEASE-KEYS.md`](security/RELEASE-KEYS.md)
 
 ---
 
@@ -12,7 +12,7 @@
 | **Package Managers** | `apt` (Debian/Ubuntu), `dnf`/`yum` (Fedora/RHEL), `pacman` (Arch), or `zypper` (openSUSE) |
 | **Kernel Capabilities** | eBPF/XDP + `pidfd`; add `lsm=...,bpf` to kernel boot cmdline for full BPF-LSM `Titan Exec Gate` / `CredentialGuard` / `BPF_GUARD` enforcement |
 | **Runtime Library** | `libargon2.so.1` (for `gedefense-access` Argon2id auth) |
-| **Pinned Build Toolchains** | Go `1.27.4` · Rust `1.97.1` (`musl` target) · Rust `nightly-2026-07-16` · `bpf-linker` `0.10.3` · Node.js `22.16.0` (syntax audit) |
+| **Pinned Build Toolchains** | Go `1.27.5` · Rust `1.97.1` (`musl` target) · Rust `nightly-2026-07-16` · `bpf-linker` `0.10.3` · Node.js `22.16.0` (syntax audit) |
 
 ---
 
@@ -87,8 +87,8 @@ cd VGT_GeDefense_V6_6.4.0
   encrypted stores, storage master key and the new `*.mldsa87`/`*.pub.mldsa87`
   anchors before upgrading; keep the dual-verify windows
   (`GEDEFENSE_PQC_LEGACY_VERIFY`, `GEDEFENSE_MAC_LEGACY_VERIFY`) open until every
-  host has written V2 state. Details: [`MIGRATION-NOTES.md`](../MIGRATION-NOTES.md) ·
-  [`CRYPTOGRAPHY.md`](../CRYPTOGRAPHY.md) · [`PQC-MIGRATION.md`](PQC-MIGRATION.md).
+  host has written V2 state. Details: [`operations/MIGRATION-NOTES.md`](operations/MIGRATION-NOTES.md) ·
+  [`security/CRYPTOGRAPHY.md`](security/CRYPTOGRAPHY.md) · [`PQC-MIGRATION.md`](PQC-MIGRATION.md).
 
 ---
 
@@ -109,7 +109,7 @@ cat /sys/kernel/security/lsm
 # 4. AIDE compatibility (only relevant when the distribution ships AIDE):
 #    exactly /var/lib/vgt/gedefense/canaries is excluded from the AIDE scan so
 #    dailyaidecheck is not frozen by CANARY_SUSPICIOUS_SYSTEM_ACCESS. The canary
-#    access protection itself stays active (see ../ONECLICK-INSTALL.md).
+#    access protection itself stays active (see docs/operations/ONECLICK-INSTALL.md).
 cat /etc/aide/aide.conf.d/99-vgt-gedefense-canaries 2>/dev/null || true
 sudo /usr/libexec/gedefense/gedefense-aide-canary-exclusion --check
 

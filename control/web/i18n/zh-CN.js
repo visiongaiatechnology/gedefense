@@ -116,7 +116,6 @@ export const catalog = Object.freeze(
   "boot.platform": "平台",
   "boot.refresh": "重新测量",
   "brand.powered": "由 VisionGaiaTechnology 提供",
-  "brand.sub": "LINUX DEFENSE // V6.4 VASILI",
   "case.status.dismissed": "已忽略",
   "case.status.investigating": "调查中",
   "case.status.open": "开放",
@@ -2583,6 +2582,14 @@ export const catalog = Object.freeze(
   "overview.intel.type.kernel_spyware": "内核间谍软件 / eBPF 与 LKM Rootkit",
   "overview.intel.type.credential_theft": "凭据窃取与敏感密钥访问",
   "overview.intel.type.shell_c2": "反弹 Shell / Webshell / C2 信标",
-  "overview.intel.type.host_execution": "主机执行 / 持久化 / 行为异常"
+  "overview.intel.type.host_execution": "主机执行 / 持久化 / 行为异常",
+  "testMode.title": "警告：测试模式已启用（block_without_ban）",
+  "testMode.detail": "已抑制封禁：{scope} · CIDR：{cidrs} · 到期：{expires}",
+  "testMode.note": "检测、事件与证据链保持启用。",
+  "testMode.scope.kinetic": "Kinetic",
+  "testMode.scope.xdr": "XDR IP",
+  "testMode.scope.none": "—",
+  "testMode.cidrsUnknown": "未报告 CIDR",
+  "testMode.expiryUnknown": "未知"
 }
 );

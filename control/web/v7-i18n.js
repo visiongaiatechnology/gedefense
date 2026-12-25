@@ -1,0 +1,490 @@
+// GeDefense V7 — classic-script translations for the design studio, first-run
+// gallery and "What's new" modal. Loaded before v7-switcher.js (no modules, no
+// dependencies, no HTML sinks). The switcher reads this map and falls back to
+// German for any missing key. Language sources: localStorage['gedefense.language']
+// first (the dashboard's existing i18n choice), then <html lang>, then German;
+// zh / zh-* normalises to zh-CN.
+'use strict';
+
+(() => {
+  const FALLBACK_LANGUAGE = 'de';
+  const STORAGE_KEY = 'gedefense.language';
+
+  // Keep this object literal valid JSON: the Go contract test parses it directly
+  // and verifies that all four languages define exactly the same keys.
+  const CATALOGS = {
+    "de": {
+      "studio.edition": "VGT Glass Amethyst · Edition", "studio.accentColors": "Eigene Akzentfarben", "studio.accent1": "Akzent 1", "studio.accent2": "Akzent 2",
+      "studio.presetsAria": "Kuratierte Farbpresets", "studio.watermark": "Eigenes Logo-Wasserzeichen (lokal)", "studio.chooseLogo": "Logo wählen…", "studio.logoTooLarge": "Bitte ein Logo unter 2 MB wählen.",
+      "studio.logoWrongType": "Bitte nur PNG, SVG oder WebP wählen.", "studio.logoReadFailed": "Das Logo konnte nicht gelesen werden.", "studio.standard": "Standard", "studio.position": "Position",
+      "studio.posCorner": "Ecke", "studio.posCenter": "Zentriert", "studio.posOff": "Aus", "studio.opacity": "Deckkraft",
+      "studio.toDashboard": "→ Dashboard", "studio.gallery": "★ V7 Galerie", "studio.testMode": "Test-Mode Banner simulieren",
+      "studio.toggleAria": "Design-Studio öffnen", "studio.panelAria": "V7 Design-Studio", "studio.modelGroupAria": "Design-Edition wählen", "model.sovereign.name": "Amethyst Sovereign",
+      "model.sovereign.tag": "Empfohlen", "model.sovereign.sub": "Obsidian-Rauchglas · Iris & Champagner-Gold", "model.velvet.name": "Amethyst Velvet", "model.velvet.tag": "Velvet",
+      "model.velvet.sub": "Nachtpflaume · Orchid-Quarz & Platin", "model.champagne.name": "Obsidian Champagne", "model.champagne.tag": "Carbon", "model.champagne.sub": "Tiefcarbon · Champagner-Gold & Rauch",
+      "model.original.name": "Classic 6.4.5", "model.original.tag": "Legacy", "model.original.sub": "Bisheriges blaues Command-Center-Design", "preset.iris": "Iris & Champagner",
+      "preset.orchid": "Orchid & Platin", "preset.champagne": "Champagner & Rauch", "preset.sapphire": "Saphir & Titan", "preset.emerald": "Smaragd & Quarz",
+      "preset.rose": "Rosé-Gold & Iris", "onboard.eyebrow": "Willkommen in GeDefense V7", "onboard.title": "Wähle dein Admin-Design", "onboard.lead": "Dieses Auswahlfenster erscheint einmalig beim ersten Start. Klicke eine Karte an, um sie sofort live im Hintergrund zu sehen — du kannst später jederzeit unten rechts im Design-Studio wechseln.",
+      "onboard.close": "Schließen", "onboard.newsTitle": "Was ist neu in GeDefense V7?", "onboard.hint": "Eigene Akzentfarben & lokales Logo-Wasserzeichen findest du jederzeit unten rechts im Design-Studio.", "onboard.cta": "Auswahl speichern & starten →",
+      "news.glass.title": "VGT Glass Amethyst UI", "news.glass.desc": "Obsidian-Rauchglas, echtes Micro-Grain, gerichtete Oberlicht-Kanten und ruhigere Navigation ohne Box-Overkill.", "news.colors.title": "Voll dynamische Farbwelt", "news.colors.desc": "Alle Karten, Diagramme, Badges, Weltkarten-Arcs und Unterseiten folgen live deinem Design oder deinen eigenen Akzentfarben.",
+      "news.watermark.title": "Eigenes Logo-Wasserzeichen", "news.watermark.desc": "Lokal im Browser (kein Upload): PNG/SVG/WebP mit Position und Deckkraft für Login und Dashboard.", "news.modular.title": "Modulare Go-Architektur", "news.modular.desc": "Sauber getrennte interne Pakete für bessere Wartbarkeit, schnellere Audits und klarere Sicherheitsgrenzen.",
+      "news.redhard.title": "RedHard-Härtungen (GF-001…009)", "news.redhard.desc": "Schutz gegen Selbstbans (wp-cron), Airlock-False-Positive-Fix, PIE/RELRO-Binary-Hardening und CI-Supply-Chain-Pinning.", "news.classic.title": "Classic 6.4.5 bleibt erhalten", "news.classic.desc": "Jeder Admin kann das bisherige blaue Design behalten oder jederzeit unten rechts im Design-Studio wechseln.",
+      "nav.home": "Übersicht", "nav.statistic": "Statistic", "nav.filterPlaceholder": "Menü filtern …", "nav.filterAria": "Navigationspunkte filtern",
+      "nav.toggleAll": "Alle Gruppen auf-/zuklappen", "nav.collapseAll": "Alle Gruppen zuklappen", "nav.expandAll": "Alle Gruppen aufklappen", "home.eyebrow": "SCHUTZKOMMANDO · V7",
+      "home.title": "Übersicht", "home.statisticEyebrow": "STATISTIK & THREAT-TELEMETRIE", "home.statisticTitle": "Statistic", "home.loading": "Schutzlage wird geladen …",
+      "home.loadFailed": "Lagedaten konnten nicht geladen werden", "home.unavailable": "Quelle nicht erreichbar", "home.nodeMeta": "{node} · Uptime {uptime} · Policy Gen {generation}", "home.moduleHeading": "Modulstatus",
+      "home.verdict.ok": "SCHUTZ AKTIV · ENFORCE", "home.verdict.warn": "AUFMERKSAMKEIT", "home.verdict.bad": "KRITISCHE LAGE", "home.verdict.neutral": "STATUS UNBEKANNT",
+      "home.verdict.testMode": "TEST-MODE AKTIV", "home.verdict.okTitle": "Schutzlage ruhig — alle Pflichtschichten aktiv", "home.verdict.warnTitle": "Erhöhte Aufmerksamkeit — Schutzlage prüfen", "home.verdict.badTitle": "Kritische Lage — sofortige Prüfung erforderlich",
+      "home.verdict.neutralTitle": "Schutzstatus nicht verfügbar", "home.verdict.testModeTitle": "Schutz aktiv — Test-Mode unterdrückt IP-Bans", "home.verdict.okDesc": "Die korrelierte Lagebewertung meldet Vollschutz ohne offene Schutzlücken.", "home.verdict.warnDesc": "Die Lagebewertung meldet keine kritische Störung, aber offene Hinweise oder eingeschränkten Enforce-Betrieb.",
+      "home.verdict.badDesc": "Die korrelierte Lagebewertung meldet eine kritische Störung. Prüfe Schutzlücken und Module.", "home.verdict.neutralDesc": "Die Lagebewertung konnte nicht geladen werden. Es wird kein grüner Zustand angenommen; prüfe die Verbindung zur Control Plane.", "home.verdict.testModeDesc": "Erkennung, WAF und Evidence bleiben aktiv; IP-Bans werden für {cidrs} unterdrückt ({suppressed}× bisher).", "home.ring.ok": "VOLLSCHUTZ",
+      "home.ring.warn": "PRÜFEN", "home.ring.bad": "KRITISCH", "home.ring.neutral": "UNBEKANNT", "home.kpi.modules": "Module aktiv",
+      "home.kpi.blocked24h": "Abgewehrt 24h", "home.kpi.hardening": "Hardening", "home.kpi.evidence": "Evidence", "home.evidence.verified": "VERIFIZIERT",
+      "home.evidence.unverified": "PRÜFEN", "home.action.statistic": "Statistic & Weltkarte →", "home.action.protection": "Protection Center", "home.action.refresh": "Aktualisieren",
+      "home.chain.eyebrow": "ABWEHRKETTE · ECHTZEIT", "home.chain.title": "Vom Netzwerkpaket bis zur signierten Beweiskette", "home.chain.step01": "Netzwerk (XDP)", "home.chain.step02": "Edge (L7-WAF)",
+      "home.chain.step03": "App- & Worker-Schutz", "home.chain.step04": "Kernel (BPF-LSM)", "home.chain.step05": "Egress (StyX)", "home.chain.step06": "Evidence (signiert)",
+      "home.chain.m01": "{value} Hits", "home.chain.m02": "{value} Anfragen", "home.chain.m03": "{value} Prozesse", "home.chain.m04": "{value} Regeln",
+      "home.chain.m05": "{value} Flows", "home.chain.m06": "{value} Records", "home.group.core": "Kern-Abwehr", "home.group.coreSub": "Aktive Angriffsabwehr auf Web, Netz & Host",
+      "home.group.kernel": "Kernel & Isolation", "home.group.kernelSub": "BPF-LSM, Egress-Kontrolle & Notfallschutz", "home.group.trust": "Trust & Betrieb", "home.group.trustSub": "Integrität, Kryptografie, Härtung & Feeds",
+      "home.module.l7.name": "Application Defense (L7)", "home.module.kinetic.name": "Kinetic Defense", "home.module.xdr.name": "GeDefense XDR", "home.module.antispyware.name": "Antispyware AP-9",
+      "home.module.cms.name": "CMS Defense", "home.module.edge.name": "Edge-Proxy", "home.module.titan.name": "Titan Integrity", "home.module.titanExec.name": "Titan Exec",
+      "home.module.styx.name": "StyX Egress", "home.module.parserCells.name": "Parser Cells", "home.module.lockdown.name": "Emergency Lockdown", "home.module.lpe.name": "LPE-Guard",
+      "home.module.fim.name": "FIM & Integrität", "home.module.boot.name": "Boot Trust", "home.module.policy.name": "Policy Trust", "home.module.hardening.name": "Härtung (CIS)",
+      "home.module.feeds.name": "Threat Intelligence", "home.module.witness.name": "Out-of-Band Witness", "home.metric.l7": "{blocked} blockiert", "home.metric.kinetic": "{enforced} durchgesetzt",
+      "home.metric.kineticTestMode": "{suppressed} unterdrückt", "home.metric.xdr": "{processes} Prozesse · {incidents} Incidents", "home.metric.antispyware": "{stops} Stopps · {denied} Zugriffe verweigert", "home.metric.cms": "{listeners} Web-Listener",
+      "home.metric.edge": "{requests} Inline-Anfragen", "home.metric.titan": "{events} Events · {findings} offene Findings", "home.metric.titanExec": "{rules} Regeln · {denies} Denies", "home.metric.styx": "{flows} Flows · {events} Events",
+      "home.metric.parserCells": "{profiles} Profile · {active} aktiv", "home.metric.lpe": "{applied}/{total} Sockets bestätigt", "home.metric.fim": "{baseline} Baseline · {drift} Drift", "home.metric.boot": "{enabled}/{total} Nachweise aktiv",
+      "home.metric.policy": "Signer {signer}", "home.metric.hardening": "{passed} / {total} Controls", "home.metric.feeds": "{vectors} Vektoren", "home.metric.witness": "Seq {sequence} · Outbox {outbox}",
+      "home.metric.witnessNoCheckpoint": "Kein Checkpoint", "home.state.triggered": "AUSGELÖST", "home.state.armed": "SCHARF", "home.state.standby": "BEREIT",
+      "home.gaps.eyebrow": "HANDLUNGSBEDARF", "home.gaps.title": "Schutzlücken & Hinweise", "home.gaps.backendGap": "Control-Plane-Befund", "home.gaps.reason": "Lagehinweis",
+      "home.gaps.partialTitle": "Teilweise Datenlage", "home.gaps.partialText": "{count} Detailquelle(n) nicht erreichbar; betroffene Kacheln zeigen „—“ statt eines erfundenen Zustands.", "home.gaps.testModeTitle": "Test-Mode aktiv (block_without_ban)", "home.gaps.testModeDesc": "IP-Bans für {cidrs} werden unterdrückt ({suppressed}× bisher). Erkennung, WAF und Evidence bleiben aktiv.",
+      "home.gaps.cleanTitle": "Keine offenen Sicherheitslücken", "home.gaps.cleanDesc": "Die Control Plane meldet Vollschutz ohne offene Schutzlücken. Moduldetails bleiben in der Matrix sichtbar.", "home.gaps.neutralTitle": "Kein Vollschutz bestätigt", "home.gaps.neutralDesc": "Die Lagebewertung meldet keinen grünen Zustand und keine konkrete Schutzlücke. Prüfe die Moduldetails.",
+      "home.events.eyebrow": "LETZTE EREIGNISSE", "home.events.title": "Live-Sicherheitsmeldungen", "home.events.empty": "Keine Ereignisse im aktuellen Snapshot.", "home.events.all": "Alle in Statistic →",
+      "home.time.seconds": "vor {n} s", "home.time.minutes": "vor {n} Min.", "home.time.hours": "vor {n} Std.", "home.time.days": "vor {n} T.",
+      "login.trust.tls": "Verschlüsselt: TLS 1.3 · ML-KEM-768", "login.trust.auth": "Zugang: Argon2id · Step-Up RBAC", "login.trust.local": "Souverän: Local-First · Zero Cloud", "login.passwordShow": "Passwort anzeigen",
+      "login.passwordHide": "Passwort verbergen", "login.capsLock": "Feststelltaste ist aktiv", "login.unlock": "Sitzung entsperren →", "brand.edition": "Community Edition",
+      "preconfig.nextBtn": "Weiter: Vorkonfiguration →", "preconfig.skipBtn": "Überspringen (aktuelle Settings behalten)", "preconfig.eyebrow": "GE-DEFENSE V7.0.0 · VORKONFIGURATION",
+      "preconfig.title": "Wähle dein Sicherheitsprofil", "preconfig.lead": "Alle Profile bleiben lokal unter deiner Kontrolle. Bei einem Update kannst du überspringen und deine bisherigen Einstellungen unverändert behalten.",
+      "preconfig.tabDesktop": "Desktop / Computer", "preconfig.tabServer": "Server", "preconfig.recommended": "Empfohlen", "preconfig.highRisk": "Hohes Risiko",
+      "preconfig.osLabel": "Betriebssystem / Hinweis", "preconfig.modeLabel": "Aktivierungsmodus", "preconfig.modeStaged": "Stufenweise (Observe → Canary → Enforce)",
+      "preconfig.modeDirect": "Direct Enforce (mit Auto-Rollback)", "preconfig.confirmWindowLabel": "Bestätigungsfenster", "preconfig.stageWindowLabel": "Dauer je Stufe",
+      "preconfig.deadmanNotice": "DEAD-MAN'S-SWITCH: Wenn du die Aktivierung nicht innerhalb von {minutes} Min. aktiv bestätigst, rollt GeDefense automatisch auf deine vorherigen Einstellungen zurück (auch nach einem Neustart).",
+      "preconfig.noMcpHint": "Kein MCP-Server / keine Remote-KI-API: Der generierte AGENTS.md-Prompt ist ausschließlich für lokale Admin-/sudo-Sitzungen gedacht.",
+      "preconfig.applyBtn": "Profil anwenden & Prompt anzeigen →", "preconfig.promptEyebrow": "INDIVIDUELLER KI-PRÜFAUFTRAG (OHNE MCP)", "preconfig.promptTitle": "Dein maßgeschneiderter AGENTS.md-Prompt",
+      "preconfig.copyPromptBtn": "Prompt kopieren", "preconfig.downloadPromptBtn": "AGENTS.md herunterladen", "preconfig.doneBtn": "Fertig",
+      "preconfig.bannerArmed": "DIRECT ENFORCE — BITTE BESTÄTIGEN", "preconfig.bannerArmedDesc": "Profil {profile} ist aktiv. Ohne Bestätigung erfolgt der automatische Rollback auf deine vorherige Konfiguration.",
+      "preconfig.bannerStaged": "STUFENWEISE AKTIVIERUNG · {profile} ({step})", "preconfig.bannerStagedDesc": "Schaltet automatisch stufenweise hoch, sofern keine Störung oder Not-Aus vorliegt.",
+      "preconfig.confirmBtn": "Verbindung steht — behalten", "preconfig.rollbackNowBtn": "Sofort zurückrollen", "preconfig.stopStageBtn": "Hochstufung stoppen",
+      "preconfig.confirmedToast": "Konfiguration bestätigt — Rollback-Timer deaktiviert.", "preconfig.rolledBackToast": "Zurückgerollt / Stufenplan gestoppt.",
+      "preconfig.appliedDirectToast": "Profil im Direct-Enforce-Modus angewendet — bitte rechtzeitig bestätigen!", "preconfig.appliedStagedToast": "Profil in Observe gestartet — stufenweise Hochstufung aktiv.",
+      "preconfig.copiedToast": "AGENTS.md-Prompt in die Zwischenablage kopiert.", "preconfig.copyFailedToast": "Kopieren fehlgeschlagen — bitte manuell markieren.",
+      "preconfig.p.desktop_sovereign.name": "Sovereign Desktop", "preconfig.p.desktop_sovereign.tagline": "Hohe Sicherheit bei voller Alltagstauglichkeit für Arch, Ubuntu, Mint, Debian, RHEL & Fedora.",
+      "preconfig.p.desktop_sovereign.h1": "XDR, Ransom-Sensor, Credential-Guard & Persistence-Schutz aktiv", "preconfig.p.desktop_sovereign.h2": "Titan Exec startet in observe (keine Blockade von pacman/dnf/apt, Flatpak oder IDEs)",
+      "preconfig.p.desktop_sovereign.h3": "StyX Egress in monitor für volle Sichtbarkeit ausgehender Verbindungen", "preconfig.p.desktop_sovereign.h4": "LPE-Guard härtet TIPC/VSOCK/RDS/DCCP, lässt DHCP/mDNS (AF_PACKET) offen",
+      "preconfig.p.desktop_gamer.name": "Gamer", "preconfig.p.desktop_gamer.tagline": "Schlanker Schutz mit Kompatibilität für Steam, Proton/Wine, DXVK, GPU-Treiber & unterstützte Anti-Cheats.",
+      "preconfig.p.desktop_gamer.h1": "Titan Exec in observe: kompatibel mit Steam, compatdata/pfx, GE-Proton & Shader-Caches", "preconfig.p.desktop_gamer.h2": "StyX Egress in monitor (Steam TCP 27014–27050 & UDP 27000–27015 offen)",
+      "preconfig.p.desktop_gamer.h3": "LPE-Guard lässt AF_PACKET/SCTP/DCCP offen für Voice, LAN & Launcher", "preconfig.p.desktop_gamer.h4": "Ransom-Sensor, Credential-Guard & Threat-Feeds bleiben aktiv",
+      "preconfig.p.desktop_office.name": "Office / Behörde", "preconfig.p.desktop_office.tagline": "BSI IT-Grundschutz (SYS.2.3/SYS.2.1) & CIS-orientiert mit Smartcard, CUPS, SSSD & VPN.",
+      "preconfig.p.desktop_office.h1": "Titan Exec in untrusted: blockiert /tmp, /dev/shm & memfd", "preconfig.p.desktop_office.h2": "LPE-Guard schließt AF_PACKET, TIPC, VSOCK, RDS, DCCP & SCTP",
+      "preconfig.p.desktop_office.h3": "StyX Egress in monitor bis VPN, Kerberos, LDAPS & Proxy bestätigt sind", "preconfig.p.desktop_office.h4": "Kompatibel mit pcscd, SSSD/Kerberos & lokalem CUPS (127.0.0.1:631)",
+      "preconfig.p.server_sovereign.name": "Sovereign Server", "preconfig.p.server_sovereign.tagline": "CIS-orientierter Schutz für Web-, API-, Mail- & Hosting-Server (SSH/PQC-SSH, Nginx, PHP-FPM, DB, ACME).",
+      "preconfig.p.server_sovereign.h1": "L7-WAF (block), Web-Exposure, XDR, Ransom-Sensor & Credential-Guard aktiv", "preconfig.p.server_sovereign.h2": "Titan Exec in untrusted: blockt /tmp, /dev/shm & memfd; allow_paths bleiben erhalten",
+      "preconfig.p.server_sovereign.h3": "StyX Egress in monitor: ACME, SMTP, OS-Mirrors & Feed-Syncs bleiben erreichbar", "preconfig.p.server_sovereign.h4": "LPE-Guard schließt AF_PACKET, TIPC, VSOCK, RDS, DCCP & SCTP",
+      "preconfig.p.server_sovereign.lockout": "Vor Direct Enforce sicherstellen, dass deine Admin-IP in der Management-Allowlist steht und SSH/PQC-SSH erreichbar bleibt!",
+      "preconfig.p.server_office.name": "Office / Behörde Server", "preconfig.p.server_office.tagline": "Gehärteter Unternehmens-/Behörden-Server für Groupware, Files, ERP, Mail & Verzeichnisdienste (BSI/NIS2-Fokus).",
+      "preconfig.p.server_office.h1": "L7-WAF (block), Web-Exposure, XDR, Credential-Guard & Evidence-Kette aktiv", "preconfig.p.server_office.h2": "Titan Exec in untrusted (keine Ausführung aus beschreibbaren Temp-/Upload-Ordnern)",
+      "preconfig.p.server_office.h3": "StyX Egress in monitor bis LDAP/LDAPS, Kerberos, SMTP-Relay & Backups bestätigt sind", "preconfig.p.server_office.h4": "LPE-Guard schließt unnötige Socket-Familien und erzwingt ASLR + Modulschutz",
+      "preconfig.p.server_office.lockout": "Vor Direct Enforce Management-Allowlist, SSH/Bastion-Zugang und interne LDAP-/Kerberos-/SMTP-Verbindungen prüfen!",
+      "preconfig.p.server_fortress.name": "Hardened Bastion / Zero-Trust", "preconfig.p.server_fortress.tagline": "Maximale Härtung inkl. StyX-Egress-Enforce für exponierte Bastions, API-Gateways & kritische Einzelknoten.",
+      "preconfig.p.server_fortress.h1": "Alle Kern-Schichten scharf: L7-WAF (block), Titan Exec (untrusted), StyX (enforce), LPE-Guard (voll)", "preconfig.p.server_fortress.h2": "Maximale Eindämmung von C2-/Exfiltrations-Traffic und unerwarteten Subprozessen",
+      "preconfig.p.server_fortress.h3": "Ideal für eng zugeschnittene Hosts mit genau bekannten Egress-Zielen", "preconfig.p.server_fortress.h4": "Dead-Man's-Switch vor dem Bestätigen gegen SSH, DNS & Updates testen",
+      "preconfig.p.server_fortress.lockout": "HOHES AUSSPERR-RISIKO: StyX-Egress wird auf ENFORCE geschaltet! Nur mit aktiver Provider-Konsole (VNC/Serial) und Dead-Man's-Switch (2–5 Min.) aktivieren!",
+      "guardian.nav": "Guardian-App", "guardian.eyebrow": "GUARDIAN · P2P STATUS-SENDER", "guardian.title": "Guardian-P2P-Sender", "guardian.heading": "GeDefense Guardian — Nur-Lese-Sender",
+      "guardian.lead": "Verbinde deine GeDefense-Instanz direkt per P2P (TLS 1.3 ML-KEM + ML-DSA-87) mit PC- oder Handy-Apps. Keine Cloud, keine eingehenden Befehle.", "guardian.stateListening": "AKTIV", "guardian.stateOff": "DEAKTIVIERT", "guardian.stateError": "FEHLER",
+      "guardian.refresh": "Aktualisieren", "guardian.nodeLabel": "Knoten-ID", "guardian.protocolLabel": "Protokoll", "guardian.serverKeyLabel": "Server-Key (SHA-256)", "guardian.tlsPinLabel": "TLS-Zertifikat-Pin",
+      "guardian.connectedLabel": "Verbunden / Gekoppelt", "guardian.maxClients": "max. {max}", "guardian.configEyebrow": "PORT & ADRESSE", "guardian.configTitle": "Sender-Konfiguration", "guardian.enableLabel": "Guardian-Listener aktivieren (Standard: Aus)",
+      "guardian.listenAddrLabel": "Listen-Adresse (Host:Port)", "guardian.endpointLabel": "Erreichbarer Endpoint für Clients (optional)", "guardian.endpointHint": "Nur plain host:port (z. B. IP, VPN- oder DNS-Name). Keine URLs, Pfade oder Zugangsdaten.",
+      "guardian.topologyNote": "Richtung: Server/PC → PC/Handy. Handy ist ausschließlich Empfänger (kein eingehender Port).", "guardian.saveConfig": "Konfiguration speichern", "guardian.pairEyebrow": "EINMAL-KOPPLUNG", "guardian.pairTitle": "QR-Code & Pairing-Datei",
+      "guardian.startPairing": "Neues Pairing starten", "guardian.downloadFile": "Pairing-Datei (.vgtg.json)", "guardian.cancelPairing": "Abbrechen", "guardian.pairIdle": "Starte ein 120-Sekunden-Pairing, um einen lokalen QR-Code und eine geschützte PC-Pairing-Datei zu erzeugen.",
+      "guardian.ttlRemaining": "Gültig: {time}", "guardian.qrAlt": "Lokaler Guardian-Pairing-QR-Code", "guardian.compactLabel": "Kompakter Pairing-String (vgtg1:…)", "guardian.copyCompact": "Kopieren", "guardian.pairSingleUseNote": "Einmal-Token (120 s, max. 3 Fehlversuche). Niemals öffentlich teilen.",
+      "guardian.pairRemoteActiveNote": "Ein Pairing-Fenster ist bereits aktiv. Für den QR-Code ein neues Pairing starten oder die Datei direkt herunterladen.", "guardian.clientsEyebrow": "ZUGRIFFSLISTE", "guardian.clientsTitle": "Gekoppelte Geräte", "guardian.noClients": "Noch keine Guardian-Geräte gekoppelt.",
+      "guardian.colLabel": "Gerät", "guardian.colKey": "Key-Hash", "guardian.colPaired": "Gekoppelt am", "guardian.colStatus": "Zustand", "guardian.colAction": "Aktion", "guardian.clientOnline": "VERBUNDEN", "guardian.clientOffline": "GETRENNT",
+      "guardian.revoke": "Entziehen", "guardian.revokeConfirm": "Zugriff für Guardian-Gerät „{label}“ wirklich sofort entziehen?", "guardian.savedToast": "Guardian-Konfiguration gespeichert.", "guardian.pairStartedToast": "Neues 120s-Pairing gestartet.", "guardian.downloadedToast": "Pairing-Datei sicher heruntergeladen.",
+      "guardian.cancelledToast": "Pairing-Fenster abgebrochen und Token gelöscht.", "guardian.copiedToast": "Pairing-String kopiert.", "guardian.copyFailedToast": "Kopieren fehlgeschlagen.", "guardian.revokedToast": "Gerät widerrufen und getrennt.", "guardian.errorToast": "Guardian-Aktion fehlgeschlagen."
+    },
+    "en": {
+      "studio.edition": "VGT Glass Amethyst · Edition", "studio.accentColors": "Custom accent colours", "studio.accent1": "Accent 1", "studio.accent2": "Accent 2",
+      "studio.presetsAria": "Curated colour presets", "studio.watermark": "Custom logo watermark (local)", "studio.chooseLogo": "Choose logo…", "studio.logoTooLarge": "Please choose a logo under 2 MB.",
+      "studio.logoWrongType": "Please choose PNG, SVG or WebP only.", "studio.logoReadFailed": "The logo could not be read.", "studio.standard": "Default", "studio.position": "Position",
+      "studio.posCorner": "Corner", "studio.posCenter": "Centered", "studio.posOff": "Off", "studio.opacity": "Opacity",
+      "studio.toDashboard": "→ Dashboard", "studio.gallery": "★ V7 Gallery", "studio.testMode": "Simulate test-mode banner",
+      "studio.toggleAria": "Open design studio", "studio.panelAria": "V7 design studio", "studio.modelGroupAria": "Choose design edition", "model.sovereign.name": "Amethyst Sovereign",
+      "model.sovereign.tag": "Recommended", "model.sovereign.sub": "Obsidian smoked glass · Iris & champagne gold", "model.velvet.name": "Amethyst Velvet", "model.velvet.tag": "Velvet",
+      "model.velvet.sub": "Night plum · Orchid quartz & platinum", "model.champagne.name": "Obsidian Champagne", "model.champagne.tag": "Carbon", "model.champagne.sub": "Deep carbon · Champagne gold & smoke",
+      "model.original.name": "Classic 6.4.5", "model.original.tag": "Legacy", "model.original.sub": "The original blue command-center design", "preset.iris": "Iris & Champagne",
+      "preset.orchid": "Orchid & Platinum", "preset.champagne": "Champagne & Smoke", "preset.sapphire": "Sapphire & Titanium", "preset.emerald": "Emerald & Quartz",
+      "preset.rose": "Rosé gold & Iris", "onboard.eyebrow": "Welcome to GeDefense V7", "onboard.title": "Choose your admin design", "onboard.lead": "This picker appears once on first launch. Click a card to preview it live in the background — you can switch anytime via the design studio in the bottom-right corner.",
+      "onboard.close": "Close", "onboard.newsTitle": "What’s new in GeDefense V7?", "onboard.hint": "Custom accent colours and your local logo watermark are always available in the design studio at the bottom right.", "onboard.cta": "Save selection & launch →",
+      "news.glass.title": "VGT Glass Amethyst UI", "news.glass.desc": "Obsidian smoked glass, real micro-grain, directional top-light edges and calmer navigation without box overload.", "news.colors.title": "Fully dynamic colour world", "news.colors.desc": "Every card, chart, badge, world-map arc and subpage follows your design or custom accent colours live.",
+      "news.watermark.title": "Custom logo watermark", "news.watermark.desc": "Stored locally in the browser (no upload): PNG/SVG/WebP with position and opacity for login and dashboard.", "news.modular.title": "Modular Go architecture", "news.modular.desc": "Cleanly separated internal packages for better maintainability, faster audits and clearer security boundaries.",
+      "news.redhard.title": "RedHard hardening (GF-001…009)", "news.redhard.desc": "Protection against self-bans (wp-cron), airlock false-positive fix, PIE/RELRO binary hardening and CI supply-chain pinning.", "news.classic.title": "Classic 6.4.5 stays available", "news.classic.desc": "Every admin can keep the original blue design or switch at any time in the design studio at the bottom right.",
+      "nav.home": "Overview", "nav.statistic": "Statistic", "nav.filterPlaceholder": "Filter menu …", "nav.filterAria": "Filter navigation items",
+      "nav.toggleAll": "Expand/collapse all groups", "nav.collapseAll": "Collapse all groups", "nav.expandAll": "Expand all groups", "home.eyebrow": "PROTECTION COMMAND · V7",
+      "home.title": "Overview", "home.statisticEyebrow": "STATISTICS & THREAT TELEMETRY", "home.statisticTitle": "Statistic", "home.loading": "Loading protection posture …",
+      "home.loadFailed": "Situation data could not be loaded", "home.unavailable": "Source unavailable", "home.nodeMeta": "{node} · uptime {uptime} · policy gen {generation}", "home.moduleHeading": "Module status",
+      "home.verdict.ok": "PROTECTION ACTIVE · ENFORCE", "home.verdict.warn": "ATTENTION REQUIRED", "home.verdict.bad": "CRITICAL POSTURE", "home.verdict.neutral": "STATUS UNKNOWN",
+      "home.verdict.testMode": "TEST MODE ACTIVE", "home.verdict.okTitle": "Protection calm — all required layers active", "home.verdict.warnTitle": "Attention required — review protection posture", "home.verdict.badTitle": "Critical posture — immediate review required",
+      "home.verdict.neutralTitle": "Protection status unavailable", "home.verdict.testModeTitle": "Protection active — test mode suppresses IP bans", "home.verdict.okDesc": "The correlated situation assessment reports full protection with no open gaps.", "home.verdict.warnDesc": "The assessment reports no critical disruption, but open advisories or restricted enforcement remain.",
+      "home.verdict.badDesc": "The correlated assessment reports a critical disruption. Review gaps and modules.", "home.verdict.neutralDesc": "The situation assessment could not be loaded. No green state is assumed; check the control-plane connection.", "home.verdict.testModeDesc": "Detection, WAF and evidence stay active; IP bans are suppressed for {cidrs} ({suppressed}× so far).", "home.ring.ok": "FULL PROTECTION",
+      "home.ring.warn": "REVIEW", "home.ring.bad": "CRITICAL", "home.ring.neutral": "UNKNOWN", "home.kpi.modules": "Active modules",
+      "home.kpi.blocked24h": "Blocked 24h", "home.kpi.hardening": "Hardening score", "home.kpi.evidence": "Evidence ledger", "home.evidence.verified": "VERIFIED",
+      "home.evidence.unverified": "REVIEW", "home.action.statistic": "Statistic & world map →", "home.action.protection": "Protection center", "home.action.refresh": "Refresh",
+      "home.chain.eyebrow": "DEFENSE CHAIN · LIVE", "home.chain.title": "From network packet to signed evidence chain", "home.chain.step01": "Network (XDP)", "home.chain.step02": "Edge (L7 WAF)",
+      "home.chain.step03": "App & worker protection", "home.chain.step04": "Kernel (BPF LSM)", "home.chain.step05": "Egress control (StyX)", "home.chain.step06": "Evidence (signed)",
+      "home.chain.m01": "{value} hits", "home.chain.m02": "{value} requests", "home.chain.m03": "{value} processes", "home.chain.m04": "{value} rules",
+      "home.chain.m05": "{value} flows", "home.chain.m06": "{value} records", "home.group.core": "Core defense", "home.group.coreSub": "Active attack defense across web, network & host",
+      "home.group.kernel": "Kernel & isolation", "home.group.kernelSub": "BPF-LSM, egress control & emergency protection", "home.group.trust": "Trust & operations", "home.group.trustSub": "Integrity, cryptography, hardening & feeds",
+      "home.module.l7.name": "Application defense", "home.module.kinetic.name": "Kinetic defense", "home.module.xdr.name": "GeDefense XDR sensor", "home.module.antispyware.name": "Anti-spyware AP-9",
+      "home.module.cms.name": "CMS defense", "home.module.edge.name": "Edge proxy", "home.module.titan.name": "Titan integrity", "home.module.titanExec.name": "Titan exec gate",
+      "home.module.styx.name": "StyX egress", "home.module.parserCells.name": "Parser cells", "home.module.lockdown.name": "Emergency lockdown", "home.module.lpe.name": "LPE guard",
+      "home.module.fim.name": "FIM & integrity", "home.module.boot.name": "Boot trust", "home.module.policy.name": "Policy trust", "home.module.hardening.name": "Hardening (CIS)",
+      "home.module.feeds.name": "Threat intelligence", "home.module.witness.name": "Out-of-band witness", "home.metric.l7": "{blocked} blocked", "home.metric.kinetic": "{enforced} enforced",
+      "home.metric.kineticTestMode": "{suppressed} suppressed", "home.metric.xdr": "{processes} processes · {incidents} incidents", "home.metric.antispyware": "{stops} stops · {denied} accesses denied", "home.metric.cms": "{listeners} web listeners",
+      "home.metric.edge": "{requests} inline requests", "home.metric.titan": "{events} events · {findings} open findings", "home.metric.titanExec": "{rules} rules · {denies} denies", "home.metric.styx": "{flows} flows · {events} events",
+      "home.metric.parserCells": "{profiles} profiles · {active} active", "home.metric.lpe": "{applied}/{total} sockets confirmed", "home.metric.fim": "{baseline} baseline · {drift} drift", "home.metric.boot": "{enabled}/{total} evidence checks active",
+      "home.metric.policy": "Signer {signer}", "home.metric.hardening": "{passed} / {total} controls", "home.metric.feeds": "{vectors} vectors", "home.metric.witness": "seq {sequence} · outbox {outbox}",
+      "home.metric.witnessNoCheckpoint": "No checkpoint", "home.state.triggered": "TRIGGERED", "home.state.armed": "ARMED", "home.state.standby": "STANDBY",
+      "home.gaps.eyebrow": "ACTION NEEDED", "home.gaps.title": "Protection gaps & advisories", "home.gaps.backendGap": "Control-plane finding", "home.gaps.reason": "Situation advisory",
+      "home.gaps.partialTitle": "Partial data", "home.gaps.partialText": "{count} detail source(s) unavailable; affected tiles show “—” rather than an invented state.", "home.gaps.testModeTitle": "Test mode active (block_without_ban)", "home.gaps.testModeDesc": "IP bans for {cidrs} are suppressed ({suppressed}× so far). Detection, WAF and evidence remain active.",
+      "home.gaps.cleanTitle": "No open protection gaps", "home.gaps.cleanDesc": "The control plane reports full protection without open gaps. Module details remain visible in the matrix.", "home.gaps.neutralTitle": "Full protection not confirmed", "home.gaps.neutralDesc": "The assessment reports neither a green state nor a concrete gap. Review the module details.",
+      "home.events.eyebrow": "RECENT EVENTS", "home.events.title": "Live security events", "home.events.empty": "No events in the current snapshot.", "home.events.all": "All in Statistic →",
+      "home.time.seconds": "{n}s ago", "home.time.minutes": "{n} min ago", "home.time.hours": "{n} h ago", "home.time.days": "{n} d ago",
+      "login.trust.tls": "Encrypted: TLS 1.3 · ML-KEM-768", "login.trust.auth": "Access: Argon2id · Step-Up RBAC", "login.trust.local": "Sovereign: Local-First · Zero Cloud", "login.passwordShow": "Show password",
+      "login.passwordHide": "Hide password", "login.capsLock": "Caps Lock is on", "login.unlock": "Unlock session →", "brand.edition": "Community Edition",
+      "preconfig.nextBtn": "Next: Pre-configuration →", "preconfig.skipBtn": "Skip (keep current settings)", "preconfig.eyebrow": "GEDEFENSE V7.0.0 · PRE-CONFIGURATION",
+      "preconfig.title": "Choose your security profile", "preconfig.lead": "All profiles stay local under your control. After an upgrade you can skip this step and keep all existing settings unchanged.",
+      "preconfig.tabDesktop": "Desktop / Workstation", "preconfig.tabServer": "Server", "preconfig.recommended": "Recommended", "preconfig.highRisk": "High risk",
+      "preconfig.osLabel": "Operating system / hint", "preconfig.modeLabel": "Activation mode", "preconfig.modeStaged": "Staged (Observe → Canary → Enforce)",
+      "preconfig.modeDirect": "Direct Enforce (auto-rollback)", "preconfig.confirmWindowLabel": "Confirmation window", "preconfig.stageWindowLabel": "Duration per stage",
+      "preconfig.deadmanNotice": "DEAD-MAN'S SWITCH: Unless you explicitly confirm within {minutes} min, GeDefense automatically rolls back to your previous settings (even across a reboot).",
+      "preconfig.noMcpHint": "No MCP server / no remote AI API: the generated AGENTS.md prompt is strictly for local admin/sudo sessions.",
+      "preconfig.applyBtn": "Apply profile & show prompt →", "preconfig.promptEyebrow": "TAILORED AI REVIEW PROMPT (NO MCP)", "preconfig.promptTitle": "Your tailored AGENTS.md prompt",
+      "preconfig.copyPromptBtn": "Copy prompt", "preconfig.downloadPromptBtn": "Download AGENTS.md", "preconfig.doneBtn": "Done",
+      "preconfig.bannerArmed": "DIRECT ENFORCE — PLEASE CONFIRM", "preconfig.bannerArmedDesc": "Profile {profile} is active. Without confirmation, GeDefense rolls back automatically to your previous settings.",
+      "preconfig.bannerStaged": "STAGED ACTIVATION · {profile} ({step})", "preconfig.bannerStagedDesc": "Promotes automatically step by step unless degraded or emergency-stopped.",
+      "preconfig.confirmBtn": "Connected — keep settings", "preconfig.rollbackNowBtn": "Roll back now", "preconfig.stopStageBtn": "Stop promotion",
+      "preconfig.confirmedToast": "Configuration confirmed — rollback timer disarmed.", "preconfig.rolledBackToast": "Rolled back / staged promotion stopped.",
+      "preconfig.appliedDirectToast": "Profile applied in Direct Enforce — confirm before the timer expires!", "preconfig.appliedStagedToast": "Profile started in Observe — staged promotion active.",
+      "preconfig.copiedToast": "AGENTS.md prompt copied to clipboard.", "preconfig.copyFailedToast": "Copy failed — please select manually.",
+      "preconfig.p.desktop_sovereign.name": "Sovereign Desktop", "preconfig.p.desktop_sovereign.tagline": "Strong security with full daily usability for Arch, Ubuntu, Mint, Debian, RHEL & Fedora.",
+      "preconfig.p.desktop_sovereign.h1": "XDR, Ransom sensor, Credential Guard & persistence protection active", "preconfig.p.desktop_sovereign.h2": "Titan Exec starts in observe (never blocks pacman/dnf/apt, Flatpak or IDEs)",
+      "preconfig.p.desktop_sovereign.h3": "StyX egress in monitor for full visibility of outbound connections", "preconfig.p.desktop_sovereign.h4": "LPE Guard hardens TIPC/VSOCK/RDS/DCCP while keeping DHCP/mDNS (AF_PACKET) open",
+      "preconfig.p.desktop_gamer.name": "Gamer", "preconfig.p.desktop_gamer.tagline": "Lean protection compatible with Steam, Proton/Wine, DXVK, GPU drivers & supported anti-cheats.",
+      "preconfig.p.desktop_gamer.h1": "Titan Exec in observe: compatible with Steam, compatdata/pfx, GE-Proton & shader caches", "preconfig.p.desktop_gamer.h2": "StyX egress in monitor (Steam TCP 27014–27050 & UDP 27000–27015 open)",
+      "preconfig.p.desktop_gamer.h3": "LPE Guard keeps AF_PACKET/SCTP/DCCP open for voice, LAN & launchers", "preconfig.p.desktop_gamer.h4": "Ransom sensor, Credential Guard & threat feeds stay active",
+      "preconfig.p.desktop_office.name": "Office / Public Sector", "preconfig.p.desktop_office.tagline": "BSI IT-Grundschutz (SYS.2.3/SYS.2.1) & CIS-aligned with smartcard, CUPS, SSSD & VPN.",
+      "preconfig.p.desktop_office.h1": "Titan Exec in untrusted: blocks /tmp, /dev/shm & memfd execution", "preconfig.p.desktop_office.h2": "LPE Guard closes AF_PACKET, TIPC, VSOCK, RDS, DCCP & SCTP",
+      "preconfig.p.desktop_office.h3": "StyX egress in monitor until VPN, Kerberos, LDAPS & proxy rules are verified", "preconfig.p.desktop_office.h4": "Compatible with pcscd, SSSD/Kerberos & local CUPS (127.0.0.1:631)",
+      "preconfig.p.server_sovereign.name": "Sovereign Server", "preconfig.p.server_sovereign.tagline": "CIS-aligned protection for web, API, mail & hosting servers (SSH/PQC-SSH, Nginx, PHP-FPM, DB, ACME).",
+      "preconfig.p.server_sovereign.h1": "L7 WAF (block), Web Exposure, XDR, Ransom sensor & Credential Guard active", "preconfig.p.server_sovereign.h2": "Titan Exec in untrusted: blocks /tmp, /dev/shm & memfd; preserves allow_paths",
+      "preconfig.p.server_sovereign.h3": "StyX egress in monitor: ACME, SMTP, OS mirrors & feed syncs remain reachable", "preconfig.p.server_sovereign.h4": "LPE Guard closes AF_PACKET, TIPC, VSOCK, RDS, DCCP & SCTP",
+      "preconfig.p.server_sovereign.lockout": "Before Direct Enforce, verify your admin IP is allowlisted and SSH/PQC-SSH stays reachable!",
+      "preconfig.p.server_office.name": "Office / Public Sector Server", "preconfig.p.server_office.tagline": "Hardened enterprise/public-sector server for groupware, files, ERP, mail & directory services (BSI/NIS2 focus).",
+      "preconfig.p.server_office.h1": "L7 WAF (block), Web Exposure, XDR, Credential Guard & evidence chain active", "preconfig.p.server_office.h2": "Titan Exec in untrusted (no execution from writable temp/upload paths)",
+      "preconfig.p.server_office.h3": "StyX egress in monitor until LDAP/LDAPS, Kerberos, SMTP relay & backups are verified", "preconfig.p.server_office.h4": "LPE Guard closes unnecessary socket families and enforces ASLR + module protection",
+      "preconfig.p.server_office.lockout": "Before Direct Enforce, verify the management allowlist, SSH/bastion access and internal LDAP/Kerberos/SMTP paths!",
+      "preconfig.p.server_fortress.name": "Hardened Bastion / Zero-Trust", "preconfig.p.server_fortress.tagline": "Maximum hardening incl. StyX egress enforce for exposed bastions, API gateways & critical nodes.",
+      "preconfig.p.server_fortress.h1": "All core layers armed: L7 WAF (block), Titan Exec (untrusted), StyX (enforce), LPE Guard (full)", "preconfig.p.server_fortress.h2": "Maximum containment of C2/exfiltration traffic and unexpected subprocesses",
+      "preconfig.p.server_fortress.h3": "Ideal for tightly scoped hosts with well-known egress destinations", "preconfig.p.server_fortress.h4": "Test SSH, DNS & updates before confirming the dead-man's switch",
+      "preconfig.p.server_fortress.lockout": "HIGH LOCKOUT RISK: StyX egress switches to ENFORCE! Enable only with provider console (VNC/Serial) and dead-man's switch (2–5 min)!",
+      "guardian.nav": "Guardian", "guardian.eyebrow": "GUARDIAN · P2P STATUS SENDER", "guardian.title": "Guardian P2P", "guardian.heading": "GeDefense Guardian — Read-Only Sender",
+      "guardian.lead": "Link this GeDefense node directly via P2P (TLS 1.3 ML-KEM + ML-DSA-87) to desktop or mobile apps. Zero cloud, zero inbound commands.", "guardian.stateListening": "ACTIVE", "guardian.stateOff": "DISABLED", "guardian.stateError": "ERROR",
+      "guardian.refresh": "Refresh", "guardian.nodeLabel": "Node ID", "guardian.protocolLabel": "Protocol", "guardian.serverKeyLabel": "Server key (SHA-256)", "guardian.tlsPinLabel": "TLS cert pin",
+      "guardian.connectedLabel": "Connected / Paired", "guardian.maxClients": "max {max}", "guardian.configEyebrow": "LISTENER & ENDPOINT", "guardian.configTitle": "Sender configuration", "guardian.enableLabel": "Enable Guardian listener (default: off)",
+      "guardian.listenAddrLabel": "Listen address (host:port)", "guardian.endpointLabel": "Advertised endpoint for clients (optional)", "guardian.endpointHint": "Plain host:port only (IP, VPN or DNS name). No URLs, paths or credentials.",
+      "guardian.topologyNote": "Direction: Server/PC → PC/Mobile. Mobile acts strictly as receiver (no inbound port).", "guardian.saveConfig": "Save configuration", "guardian.pairEyebrow": "ONE-TIME PAIRING", "guardian.pairTitle": "QR code & pairing file",
+      "guardian.startPairing": "Start new pairing", "guardian.downloadFile": "Pairing file (.vgtg.json)", "guardian.cancelPairing": "Cancel", "guardian.pairIdle": "Start a 120-second pairing window to generate a local QR code and protected PC pairing file.",
+      "guardian.ttlRemaining": "Expires: {time}", "guardian.qrAlt": "Local Guardian pairing QR code", "guardian.compactLabel": "Compact pairing string (vgtg1:…)", "guardian.copyCompact": "Copy", "guardian.pairSingleUseNote": "Single-use token (120s, max 3 failed attempts). Never share publicly.",
+      "guardian.pairRemoteActiveNote": "A pairing window is already active. Start a new pairing to display a QR code or download the active file.", "guardian.clientsEyebrow": "ALLOWLIST", "guardian.clientsTitle": "Paired devices", "guardian.noClients": "No Guardian devices paired yet.",
+      "guardian.colLabel": "Device", "guardian.colKey": "Key hash", "guardian.colPaired": "Paired at", "guardian.colStatus": "Status", "guardian.colAction": "Action", "guardian.clientOnline": "ONLINE", "guardian.clientOffline": "OFFLINE",
+      "guardian.revoke": "Revoke", "guardian.revokeConfirm": "Immediately revoke access for Guardian device “{label}”?", "guardian.savedToast": "Guardian configuration saved.", "guardian.pairStartedToast": "New 120s pairing window opened.", "guardian.downloadedToast": "Pairing file downloaded securely.",
+      "guardian.cancelledToast": "Pairing window cancelled and token wiped.", "guardian.copiedToast": "Pairing string copied.", "guardian.copyFailedToast": "Copy failed.", "guardian.revokedToast": "Device revoked and disconnected.", "guardian.errorToast": "Guardian action failed."
+    },
+    "ru": {
+      "studio.edition": "VGT Glass Amethyst · Коллекция", "studio.accentColors": "Свои акцентные цвета", "studio.accent1": "Акцент 1", "studio.accent2": "Акцент 2",
+      "studio.presetsAria": "Кураторские цветовые пресеты", "studio.watermark": "Собственный логотип-водяной знак (локально)", "studio.chooseLogo": "Выбрать логотип…", "studio.logoTooLarge": "Выберите логотип размером менее 2 МБ.",
+      "studio.logoWrongType": "Выберите только PNG, SVG или WebP.", "studio.logoReadFailed": "Не удалось прочитать логотип.", "studio.standard": "Стандарт", "studio.position": "Позиция",
+      "studio.posCorner": "Угол", "studio.posCenter": "По центру", "studio.posOff": "Выкл.", "studio.opacity": "Непрозрачность",
+      "studio.toDashboard": "→ Панель управления", "studio.gallery": "★ Галерея V7", "studio.testMode": "Симулировать баннер тестового режима",
+      "studio.toggleAria": "Открыть студию дизайна", "studio.panelAria": "Студия дизайна V7", "studio.modelGroupAria": "Выбрать дизайн-издание", "model.sovereign.name": "Amethyst Sovereign",
+      "model.sovereign.tag": "Рекомендуемый", "model.sovereign.sub": "Обсидиановое дымчатое стекло · Ирис и шампанское золото", "model.velvet.name": "Amethyst Velvet", "model.velvet.tag": "Бархат",
+      "model.velvet.sub": "Ночная слива · Орхидея-кварц и платина", "model.champagne.name": "Obsidian Champagne", "model.champagne.tag": "Карбон", "model.champagne.sub": "Глубокий карбон · Шампанское золото и дымка",
+      "model.original.name": "Classic 6.4.5", "model.original.tag": "Классика", "model.original.sub": "Прежний синий дизайн командного центра", "preset.iris": "Ирис и шампанское",
+      "preset.orchid": "Орхидея и платина", "preset.champagne": "Шампанское и дымка", "preset.sapphire": "Сапфир и титан", "preset.emerald": "Изумруд и кварц",
+      "preset.rose": "Розовое золото и ирис", "onboard.eyebrow": "Добро пожаловать в GeDefense V7", "onboard.title": "Выберите дизайн для администратора", "onboard.lead": "Это окно выбора появляется один раз при первом запуске. Нажмите на карточку, чтобы сразу увидеть её в фоне — позже вы сможете переключаться в студии дизайна в правом нижнем углу.",
+      "onboard.close": "Закрыть", "onboard.newsTitle": "Что нового в GeDefense V7?", "onboard.hint": "Свои акцентные цвета и локальный логотип-водяной знак всегда доступны в студии дизайна в правом нижнем углу.", "onboard.cta": "Сохранить выбор и начать →",
+      "news.glass.title": "VGT Glass Amethyst UI", "news.glass.desc": "Обсидиановое дымчатое стекло, настоящая микрозернистость, направленные верхние кромки света и более спокойная навигация без нагромождения рамок.", "news.colors.title": "Полностью динамическая цветовая система", "news.colors.desc": "Все карточки, графики, бейджи, дуги мировой карты и подстраницы в реальном времени следуют выбранному дизайну или вашим акцентным цветам.",
+      "news.watermark.title": "Собственный логотип-водяной знак", "news.watermark.desc": "Локально в браузере (без загрузки на сервер): PNG/SVG/WebP с настройкой позиции и непрозрачности для входа и панели управления.", "news.modular.title": "Модульная архитектура Go", "news.modular.desc": "Чётко разделённые внутренние пакеты для удобства сопровождения, быстрых аудитов и более ясных границ безопасности.",
+      "news.redhard.title": "Усиления RedHard (GF-001…009)", "news.redhard.desc": "Защита от самоблокировок (wp-cron), исправление ложных срабатываний Airlock, усиление бинарников PIE/RELRO и фиксация цепочки поставок CI.", "news.classic.title": "Classic 6.4.5 остаётся", "news.classic.desc": "Каждый администратор может сохранить прежний синий дизайн или в любой момент переключиться в студии дизайна в правом нижнем углу.",
+      "nav.home": "Обзор", "nav.statistic": "Статистика", "nav.filterPlaceholder": "Фильтр меню …", "nav.filterAria": "Фильтровать пункты навигации",
+      "nav.toggleAll": "Развернуть/свернуть все группы", "nav.collapseAll": "Свернуть все группы", "nav.expandAll": "Развернуть все группы", "home.eyebrow": "КОМАНДНЫЙ ЦЕНТР ЗАЩИТЫ · V7",
+      "home.title": "Обзор", "home.statisticEyebrow": "СТАТИСТИКА И ТЕЛЕМЕТРИЯ УГРОЗ", "home.statisticTitle": "Статистика", "home.loading": "Загрузка состояния защиты …",
+      "home.loadFailed": "Не удалось загрузить данные обстановки", "home.unavailable": "Источник недоступен", "home.nodeMeta": "{node} · аптайм {uptime} · поколение политики {generation}", "home.moduleHeading": "Состояние модулей",
+      "home.verdict.ok": "ЗАЩИТА АКТИВНА · ENFORCE", "home.verdict.warn": "ТРЕБУЕТ ВНИМАНИЯ", "home.verdict.bad": "КРИТИЧЕСКАЯ СИТУАЦИЯ", "home.verdict.neutral": "СТАТУС НЕИЗВЕСТЕН",
+      "home.verdict.testMode": "TEST-MODE АКТИВЕН", "home.verdict.okTitle": "Обстановка спокойная — все обязательные слои активны", "home.verdict.warnTitle": "Требуется внимание — проверьте состояние защиты", "home.verdict.badTitle": "Критическая ситуация — требуется немедленная проверка",
+      "home.verdict.neutralTitle": "Статус защиты недоступен", "home.verdict.testModeTitle": "Защита активна — Test-Mode подавляет блокировки IP", "home.verdict.okDesc": "Скореллированная оценка обстановки сообщает о полной защите без открытых пробелов.", "home.verdict.warnDesc": "Оценка не выявила критических сбоев, но остаются открытые предупреждения или ограниченный режим Enforce.",
+      "home.verdict.badDesc": "Скореллированная оценка сообщает о критическом сбое. Проверьте пробелы и модули.", "home.verdict.neutralDesc": "Не удалось загрузить оценку обстановки. Зелёный статус не предполагается; проверьте соединение с Control Plane.", "home.verdict.testModeDesc": "Обнаружение, WAF и Evidence остаются активны; блокировки IP подавлены для {cidrs} ({suppressed}× на данный момент).", "home.ring.ok": "ПОЛНАЯ ЗАЩИТА",
+      "home.ring.warn": "ПРОВЕРИТЬ", "home.ring.bad": "КРИТИЧЕСКИ", "home.ring.neutral": "НЕИЗВЕСТНО", "home.kpi.modules": "Активные модули",
+      "home.kpi.blocked24h": "Отражено за 24 ч", "home.kpi.hardening": "Усиление", "home.kpi.evidence": "Доказательства", "home.evidence.verified": "ПОДТВЕРЖДЕНО",
+      "home.evidence.unverified": "ПРОВЕРИТЬ", "home.action.statistic": "Statistic и карта мира →", "home.action.protection": "Центр защиты", "home.action.refresh": "Обновить",
+      "home.chain.eyebrow": "ЦЕПОЧКА ЗАЩИТЫ · РЕАЛЬНОЕ ВРЕМЯ", "home.chain.title": "От сетевого пакета до подписанной цепочки доказательств", "home.chain.step01": "Сеть (XDP)", "home.chain.step02": "Периметр (L7-WAF)",
+      "home.chain.step03": "Защита приложений и воркеров", "home.chain.step04": "Ядро (BPF-LSM)", "home.chain.step05": "Исходящий трафик (StyX)", "home.chain.step06": "Доказательства (подпись)",
+      "home.chain.m01": "{value} попаданий", "home.chain.m02": "{value} запросов", "home.chain.m03": "{value} процессов", "home.chain.m04": "{value} правил",
+      "home.chain.m05": "{value} потоков", "home.chain.m06": "{value} записей", "home.group.core": "Базовая защита", "home.group.coreSub": "Активная защита от атак на веб, сеть и хост",
+      "home.group.kernel": "Ядро и изоляция", "home.group.kernelSub": "BPF-LSM, контроль исходящего трафика и аварийная защита", "home.group.trust": "Доверие и эксплуатация", "home.group.trustSub": "Целостность, криптография, усиление и фиды",
+      "home.module.l7.name": "Защита приложений (L7)", "home.module.kinetic.name": "Кинетическая защита", "home.module.xdr.name": "Сенсор GeDefense XDR", "home.module.antispyware.name": "Антишпион AP-9",
+      "home.module.cms.name": "Защита CMS", "home.module.edge.name": "Edge-прокси", "home.module.titan.name": "Целостность Titan", "home.module.titanExec.name": "Исполнение Titan",
+      "home.module.styx.name": "Исходящий StyX", "home.module.parserCells.name": "Ячейки парсера", "home.module.lockdown.name": "Аварийная блокировка", "home.module.lpe.name": "Защита LPE",
+      "home.module.fim.name": "FIM и целостность", "home.module.boot.name": "Доверие загрузке", "home.module.policy.name": "Доверие политике", "home.module.hardening.name": "Усиление (CIS)",
+      "home.module.feeds.name": "Аналитика угроз", "home.module.witness.name": "Внешний свидетель", "home.metric.l7": "{blocked} заблокировано", "home.metric.kinetic": "{enforced} применено",
+      "home.metric.kineticTestMode": "{suppressed} подавлено", "home.metric.xdr": "{processes} процессов · {incidents} инцидентов", "home.metric.antispyware": "{stops} остановок · {denied} отказов доступа", "home.metric.cms": "{listeners} веб-слушателей",
+      "home.metric.edge": "{requests} встроенных запросов", "home.metric.titan": "{events} событий · {findings} открытых находок", "home.metric.titanExec": "{rules} правил · {denies} отказов", "home.metric.styx": "{flows} потоков · {events} событий",
+      "home.metric.parserCells": "{profiles} профилей · {active} активно", "home.metric.lpe": "{applied}/{total} сокетов подтверждено", "home.metric.fim": "{baseline} базовых · {drift} расхождений", "home.metric.boot": "{enabled}/{total} подтверждений активно",
+      "home.metric.policy": "Подписант {signer}", "home.metric.hardening": "{passed} / {total} контролей", "home.metric.feeds": "{vectors} векторов", "home.metric.witness": "Seq {sequence} · очередь {outbox}",
+      "home.metric.witnessNoCheckpoint": "Нет контрольной точки", "home.state.triggered": "СРАБОТАЛ", "home.state.armed": "ВЗВЕДЁН", "home.state.standby": "ОЖИДАНИЕ",
+      "home.gaps.eyebrow": "ТРЕБУЕТСЯ ДЕЙСТВИЕ", "home.gaps.title": "Пробелы защиты и рекомендации", "home.gaps.backendGap": "Заключение Control Plane", "home.gaps.reason": "Примечание обстановки",
+      "home.gaps.partialTitle": "Частичные данные", "home.gaps.partialText": "{count} детальных источник(ов) недоступно; затронутые плитки показывают «—» вместо выдуманного состояния.", "home.gaps.testModeTitle": "Test-Mode активен (block_without_ban)", "home.gaps.testModeDesc": "Блокировки IP для {cidrs} подавлены ({suppressed}× на данный момент). Обнаружение, WAF и Evidence остаются активны.",
+      "home.gaps.cleanTitle": "Открытых пробелов защиты нет", "home.gaps.cleanDesc": "Control Plane сообщает о полной защите без открытых пробелов. Детали модулей остаются в матрице.", "home.gaps.neutralTitle": "Полная защита не подтверждена", "home.gaps.neutralDesc": "Оценка не сообщает ни зелёного статуса, ни конкретного пробела. Проверьте детали модулей.",
+      "home.events.eyebrow": "ПОСЛЕДНИЕ СОБЫТИЯ", "home.events.title": "События безопасности в реальном времени", "home.events.empty": "В текущем снимке нет событий.", "home.events.all": "Все в Statistic →",
+      "home.time.seconds": "{n} с назад", "home.time.minutes": "{n} мин назад", "home.time.hours": "{n} ч назад", "home.time.days": "{n} дн назад",
+      "login.trust.tls": "Шифрование: TLS 1.3 · ML-KEM-768", "login.trust.auth": "Доступ: Argon2id · Step-Up RBAC", "login.trust.local": "Суверенно: Local-First · Zero Cloud", "login.passwordShow": "Показать пароль",
+      "login.passwordHide": "Скрыть пароль", "login.capsLock": "Включён Caps Lock", "login.unlock": "Разблокировать сеанс →", "brand.edition": "Community Edition",
+      "preconfig.nextBtn": "Далее: Преднастройка →", "preconfig.skipBtn": "Пропустить (оставить текущие)", "preconfig.eyebrow": "GEDEFENSE V7.0.0 · ПРЕДНАСТРОЙКА",
+      "preconfig.title": "Выберите профиль безопасности", "preconfig.lead": "Все профили остаются полностью локальными. После обновления можно пропустить шаг и сохранить текущие настройки.",
+      "preconfig.tabDesktop": "ПК / Рабочая станция", "preconfig.tabServer": "Сервер", "preconfig.recommended": "Рекомендуемый", "preconfig.highRisk": "Высокий риск",
+      "preconfig.osLabel": "ОС / подсказка", "preconfig.modeLabel": "Режим активации", "preconfig.modeStaged": "Поэтапно (Observe → Canary → Enforce)",
+      "preconfig.modeDirect": "Direct Enforce (автооткат)", "preconfig.confirmWindowLabel": "Окно подтверждения", "preconfig.stageWindowLabel": "Длительность этапа",
+      "preconfig.deadmanNotice": "ПЕРЕКЛЮЧАТЕЛЬ МЕРТВЕЦА: если не подтвердить активацию в течение {minutes} мин, GeDefense автоматически откатит настройки назад (включая после перезагрузки).",
+      "preconfig.noMcpHint": "Без MCP-сервера и удалённого ИИ-API: сгенерированный AGENTS.md предназначен только для локальных сессий sudo/root.",
+      "preconfig.applyBtn": "Применить профиль и показать промпт →", "preconfig.promptEyebrow": "ИНДИВИДУАЛЬНЫЙ ПРОМПТ ДЛЯ ИИ (БЕЗ MCP)", "preconfig.promptTitle": "Ваш персональный промпт AGENTS.md",
+      "preconfig.copyPromptBtn": "Копировать промпт", "preconfig.downloadPromptBtn": "Скачать AGENTS.md", "preconfig.doneBtn": "Готово",
+      "preconfig.bannerArmed": "DIRECT ENFORCE — ПОДТВЕРДИТЕ", "preconfig.bannerArmedDesc": "Профиль {profile} активен. Без подтверждения выполнится автоматический откат.",
+      "preconfig.bannerStaged": "ПОЭТАПНАЯ АКТИВАЦИЯ · {profile} ({step})", "preconfig.bannerStagedDesc": "Повышает режим автоматически при отсутствии сбоев и аварийной остановки.",
+      "preconfig.confirmBtn": "Связь есть — сохранить", "preconfig.rollbackNowBtn": "Откатить сейчас", "preconfig.stopStageBtn": "Остановить повышение",
+      "preconfig.confirmedToast": "Конфигурация подтверждена — таймер отката отключён.", "preconfig.rolledBackToast": "Откат выполнен / повышение остановлено.",
+      "preconfig.appliedDirectToast": "Профиль применён в Direct Enforce — подтвердите вовремя!", "preconfig.appliedStagedToast": "Профиль запущен в Observe — поэтапное повышение активно.",
+      "preconfig.copiedToast": "Промпт AGENTS.md скопирован.", "preconfig.copyFailedToast": "Не удалось скопировать — выделите вручную.",
+      "preconfig.p.desktop_sovereign.name": "Sovereign Desktop", "preconfig.p.desktop_sovereign.tagline": "Высокая безопасность и комфорт для Arch, Ubuntu, Mint, Debian, RHEL и Fedora.",
+      "preconfig.p.desktop_sovereign.h1": "Активны XDR, антишифровальщик, Credential Guard и защита от закрепления", "preconfig.p.desktop_sovereign.h2": "Titan Exec в режиме observe (не блокирует pacman/dnf/apt, Flatpak и IDE)",
+      "preconfig.p.desktop_sovereign.h3": "StyX Egress в monitor для видимости всех исходящих соединений", "preconfig.p.desktop_sovereign.h4": "LPE Guard закрывает TIPC/VSOCK/RDS/DCCP, оставляя DHCP/mDNS (AF_PACKET)",
+      "preconfig.p.desktop_gamer.name": "Gamer", "preconfig.p.desktop_gamer.tagline": "Лёгкая защита с совместимостью для Steam, Proton/Wine, DXVK, GPU-драйверов и поддерживаемых античитов.",
+      "preconfig.p.desktop_gamer.h1": "Titan Exec в observe: совместим со Steam, compatdata/pfx, GE-Proton и кэшем шейдеров", "preconfig.p.desktop_gamer.h2": "StyX Egress в monitor (порты Steam TCP 27014–27050 и UDP 27000–27015 открыты)",
+      "preconfig.p.desktop_gamer.h3": "LPE Guard оставляет AF_PACKET/SCTP/DCCP для голоса, LAN и лаунчеров", "preconfig.p.desktop_gamer.h4": "Антишифровальщик, Credential Guard и фиды угроз остаются активны",
+      "preconfig.p.desktop_office.name": "Офис / Госсектор", "preconfig.p.desktop_office.tagline": "Ориентировано на BSI IT-Grundschutz (SYS.2.3/SYS.2.1) и CIS: смарт-карты, CUPS, SSSD и VPN.",
+      "preconfig.p.desktop_office.h1": "Titan Exec в untrusted: блокирует /tmp, /dev/shm и memfd", "preconfig.p.desktop_office.h2": "LPE Guard закрывает AF_PACKET, TIPC, VSOCK, RDS, DCCP и SCTP",
+      "preconfig.p.desktop_office.h3": "StyX Egress в monitor до проверки VPN, Kerberos, LDAPS и прокси", "preconfig.p.desktop_office.h4": "Совместим с pcscd, SSSD/Kerberos и локальным CUPS (127.0.0.1:631)",
+      "preconfig.p.server_sovereign.name": "Sovereign Server", "preconfig.p.server_sovereign.tagline": "Защита по CIS для веб-, API-, почтовых и хостинг-серверов (SSH/PQC-SSH, Nginx, PHP-FPM, БД, ACME).",
+      "preconfig.p.server_sovereign.h1": "Активны L7-WAF (block), Web-Exposure, XDR, антишифровальщик и Credential Guard", "preconfig.p.server_sovereign.h2": "Titan Exec в untrusted: блокирует /tmp, /dev/shm и memfd; allow_paths сохраняются",
+      "preconfig.p.server_sovereign.h3": "StyX Egress в monitor: ACME, SMTP, зеркала ОС и фиды остаются доступны", "preconfig.p.server_sovereign.h4": "LPE Guard закрывает AF_PACKET, TIPC, VSOCK, RDS, DCCP и SCTP",
+      "preconfig.p.server_sovereign.lockout": "Перед Direct Enforce убедитесь, что ваш IP в allowlist и доступ по SSH/PQC-SSH сохранён!",
+      "preconfig.p.server_office.name": "Офис / Госсектор (Сервер)", "preconfig.p.server_office.tagline": "Усиленный корпоративный/гос-сервер для ERP, почты, файлов и каталогов (BSI/NIS2).",
+      "preconfig.p.server_office.h1": "Активны L7-WAF (block), Web-Exposure, XDR, Credential Guard и цепочка доказательств", "preconfig.p.server_office.h2": "Titan Exec в untrusted (запрет запуска из временных и upload-каталогов)",
+      "preconfig.p.server_office.h3": "StyX Egress в monitor до проверки LDAP/LDAPS, Kerberos, SMTP-релея и бэкапов", "preconfig.p.server_office.h4": "LPE Guard закрывает лишние семейства сокетов и включает ASLR + защиту модулей",
+      "preconfig.p.server_office.lockout": "Перед Direct Enforce проверьте allowlist управления, доступ SSH/Bastion и внутренние пути LDAP/Kerberos/SMTP!",
+      "preconfig.p.server_fortress.name": "Hardened Bastion / Zero-Trust", "preconfig.p.server_fortress.tagline": "Максимальная защита с StyX Egress Enforce для бастионов, API-шлюзов и критичных узлов.",
+      "preconfig.p.server_fortress.h1": "Все слои активны: L7-WAF (block), Titan Exec (untrusted), StyX (enforce), LPE Guard (полный)", "preconfig.p.server_fortress.h2": "Максимальное подавление C2-/эксфильтрации и неожиданных подпроцессов",
+      "preconfig.p.server_fortress.h3": "Подходит для узко настроенных хостов с известными исходящими целями", "preconfig.p.server_fortress.h4": "Проверьте SSH, DNS и обновления до подтверждения таймера отката",
+      "preconfig.p.server_fortress.lockout": "ВЫСОКИЙ РИСК БЛОКИРОВКИ: StyX переходит в ENFORCE! Включайте только при наличии консоли провайдера (VNC/Serial) и таймера отката (2–5 мин)!",
+      "guardian.nav": "Guardian", "guardian.eyebrow": "GUARDIAN · P2P-ОТПРАВИТЕЛЬ СТАТУСА", "guardian.title": "Guardian P2P", "guardian.heading": "GeDefense Guardian — отправитель (только чтение)",
+      "guardian.lead": "Подключайте узел GeDefense напрямую по P2P (TLS 1.3 ML-KEM + ML-DSA-87) к ПК и мобильным приложениям. Без облака и входящих команд.", "guardian.stateListening": "АКТИВЕН", "guardian.stateOff": "ОТКЛЮЧЁН", "guardian.stateError": "ОШИБКА",
+      "guardian.refresh": "Обновить", "guardian.nodeLabel": "ID узла", "guardian.protocolLabel": "Протокол", "guardian.serverKeyLabel": "Ключ сервера (SHA-256)", "guardian.tlsPinLabel": "Отпечаток TLS",
+      "guardian.connectedLabel": "Онлайн / Сопряжено", "guardian.maxClients": "макс. {max}", "guardian.configEyebrow": "СЛУШАТЕЛЬ И АДРЕС", "guardian.configTitle": "Настройка отправителя", "guardian.enableLabel": "Включить слушатель Guardian (по умолчанию выкл.)",
+      "guardian.listenAddrLabel": "Адрес прослушивания (host:port)", "guardian.endpointLabel": "Внешний адрес для клиентов (опционально)", "guardian.endpointHint": "Только host:port (IP, VPN или DNS). Без URL, путей и учётных данных.",
+      "guardian.topologyNote": "Направление: Сервер/ПК → ПК/Телефон. Телефон работает только как приёмник (без входящего порта).", "guardian.saveConfig": "Сохранить настройки", "guardian.pairEyebrow": "РАЗОВОЕ СОПРЯЖЕНИЕ", "guardian.pairTitle": "QR-код и файл сопряжения",
+      "guardian.startPairing": "Начать сопряжение", "guardian.downloadFile": "Файл сопряжения (.vgtg.json)", "guardian.cancelPairing": "Отмена", "guardian.pairIdle": "Запустите окно на 120 секунд для локального QR-кода и защищённого файла сопряжения для ПК.",
+      "guardian.ttlRemaining": "Действует: {time}", "guardian.qrAlt": "Локальный QR-код сопряжения Guardian", "guardian.compactLabel": "Компактная строка сопряжения (vgtg1:…)", "guardian.copyCompact": "Копировать", "guardian.pairSingleUseNote": "Одноразовый токен (120 с, до 3 попыток). Не передавайте посторонним.",
+      "guardian.pairRemoteActiveNote": "Окно сопряжения уже открыто. Начните новое для показа QR-кода или скачайте активный файл.", "guardian.clientsEyebrow": "СПИСОК ДОСТУПА", "guardian.clientsTitle": "Сопряжённые устройства", "guardian.noClients": "Устройства Guardian ещё не подключены.",
+      "guardian.colLabel": "Устройство", "guardian.colKey": "Хэш ключа", "guardian.colPaired": "Дата", "guardian.colStatus": "Статус", "guardian.colAction": "Действие", "guardian.clientOnline": "В СЕТИ", "guardian.clientOffline": "НЕ В СЕТИ",
+      "guardian.revoke": "Отозвать", "guardian.revokeConfirm": "Немедленно отозвать доступ для устройства Guardian «{label}»?", "guardian.savedToast": "Настройки Guardian сохранены.", "guardian.pairStartedToast": "Открыто новое окно сопряжения (120 с).", "guardian.downloadedToast": "Файл сопряжения безопасно скачан.",
+      "guardian.cancelledToast": "Сопряжение отменено, токен очищен.", "guardian.copiedToast": "Строка сопряжения скопирована.", "guardian.copyFailedToast": "Ошибка копирования.", "guardian.revokedToast": "Устройство отозвано и отключено.", "guardian.errorToast": "Ошибка операции Guardian."
+    },
+    "zh-CN": {
+      "studio.edition": "VGT Glass Amethyst · 版本系列", "studio.accentColors": "自定义强调色", "studio.accent1": "强调色 1", "studio.accent2": "强调色 2",
+      "studio.presetsAria": "精选配色预设", "studio.watermark": "自定义 Logo 水印（本地）", "studio.chooseLogo": "选择 Logo…", "studio.logoTooLarge": "请选择小于 2 MB 的 Logo。",
+      "studio.logoWrongType": "请仅选择 PNG、SVG 或 WebP。", "studio.logoReadFailed": "无法读取该 Logo。", "studio.standard": "默认", "studio.position": "位置",
+      "studio.posCorner": "角落", "studio.posCenter": "居中", "studio.posOff": "关闭", "studio.opacity": "不透明度",
+      "studio.toDashboard": "→ 仪表盘", "studio.gallery": "★ V7 画廊", "studio.testMode": "模拟测试模式横幅",
+      "studio.toggleAria": "打开设计工作室", "studio.panelAria": "V7 设计工作室", "studio.modelGroupAria": "选择设计版本", "model.sovereign.name": "Amethyst Sovereign",
+      "model.sovereign.tag": "推荐", "model.sovereign.sub": "黑曜石烟熏玻璃 · 鸢尾紫与香槟金", "model.velvet.name": "Amethyst Velvet", "model.velvet.tag": "丝绒",
+      "model.velvet.sub": "夜梅 · 兰紫石英与铂金", "model.champagne.name": "Obsidian Champagne", "model.champagne.tag": "碳黑", "model.champagne.sub": "深碳 · 香槟金与烟熏紫",
+      "model.original.name": "Classic 6.4.5", "model.original.tag": "经典", "model.original.sub": "原有蓝色指挥中心设计", "preset.iris": "鸢尾紫与香槟金",
+      "preset.orchid": "兰紫与铂金", "preset.champagne": "香槟金与烟熏紫", "preset.sapphire": "蓝宝石与钛金", "preset.emerald": "祖母绿与石英",
+      "preset.rose": "玫瑰金与鸢尾紫", "onboard.eyebrow": "欢迎使用 GeDefense V7", "onboard.title": "选择你的管理员主题", "onboard.lead": "此选择窗口仅在首次启动时出现一次。点击卡片即可在背景中实时预览——之后可随时通过右下角的设计工作室切换。",
+      "onboard.close": "关闭", "onboard.newsTitle": "GeDefense V7 有哪些新功能？", "onboard.hint": "自定义强调色与本地 Logo 水印随时可在右下角的设计工作室中设置。", "onboard.cta": "保存选择并开始 →",
+      "news.glass.title": "VGT Glass Amethyst UI", "news.glass.desc": "黑曜石烟熏玻璃、真实微颗粒、定向顶光边缘，以及更从容、不再堆砌方框的导航。", "news.colors.title": "全面动态色彩世界", "news.colors.desc": "所有卡片、图表、徽章、世界地图弧线与子页面都会实时跟随所选主题或自定义强调色。",
+      "news.watermark.title": "自定义 Logo 水印", "news.watermark.desc": "完全在浏览器本地处理（不上传）：支持 PNG/SVG/WebP，可设置位置与不透明度，用于登录页与仪表盘。", "news.modular.title": "模块化 Go 架构", "news.modular.desc": "清晰分离的内部包，带来更好的可维护性、更快的审计与更明确的安全边界。",
+      "news.redhard.title": "RedHard 加固（GF-001…009）", "news.redhard.desc": "防止自我封禁（wp-cron）、Airlock 误报修复、PIE/RELRO 二进制加固以及 CI 供应链固定。", "news.classic.title": "Classic 6.4.5 得以保留", "news.classic.desc": "每位管理员都可以保留原有蓝色设计，或随时通过右下角的设计工作室切换。",
+      "nav.home": "概览", "nav.statistic": "统计", "nav.filterPlaceholder": "筛选菜单 …", "nav.filterAria": "筛选导航项",
+      "nav.toggleAll": "展开/折叠所有分组", "nav.collapseAll": "折叠所有分组", "nav.expandAll": "展开所有分组", "home.eyebrow": "防护指挥中心 · V7",
+      "home.title": "概览", "home.statisticEyebrow": "统计与威胁遥测", "home.statisticTitle": "统计", "home.loading": "正在加载防护态势 …",
+      "home.loadFailed": "无法加载态势数据", "home.unavailable": "数据源不可用", "home.nodeMeta": "{node} · 运行时间 {uptime} · 策略代次 {generation}", "home.moduleHeading": "模块状态",
+      "home.verdict.ok": "防护已启用 · ENFORCE", "home.verdict.warn": "需要关注", "home.verdict.bad": "危急态势", "home.verdict.neutral": "状态未知",
+      "home.verdict.testMode": "TEST-MODE 已启用", "home.verdict.okTitle": "态势平稳 — 所有必需防护层均已启用", "home.verdict.warnTitle": "需要关注 — 请检查防护态势", "home.verdict.badTitle": "危急态势 — 需立即检查",
+      "home.verdict.neutralTitle": "防护状态不可用", "home.verdict.testModeTitle": "防护已启用 — Test-Mode 抑制 IP 封禁", "home.verdict.okDesc": "关联态势评估显示全面防护且无未闭合缺口。", "home.verdict.warnDesc": "评估未发现严重中断，但仍存在未处理提示或执行模式受限。",
+      "home.verdict.badDesc": "关联评估报告严重中断。请检查缺口与模块。", "home.verdict.neutralDesc": "无法加载态势评估。系统不会假定绿色状态；请检查控制平面连接。", "home.verdict.testModeDesc": "检测、WAF 与证据链保持启用；对 {cidrs} 的 IP 封禁被抑制（迄今 {suppressed} 次）。", "home.ring.ok": "全面防护",
+      "home.ring.warn": "待检查", "home.ring.bad": "危急", "home.ring.neutral": "未知", "home.kpi.modules": "活动模块",
+      "home.kpi.blocked24h": "24 小时拦截", "home.kpi.hardening": "加固", "home.kpi.evidence": "证据链", "home.evidence.verified": "已验证",
+      "home.evidence.unverified": "待检查", "home.action.statistic": "Statistic 与世界地图 →", "home.action.protection": "防护中心", "home.action.refresh": "刷新",
+      "home.chain.eyebrow": "防御链 · 实时", "home.chain.title": "从网络数据包到签名证据链", "home.chain.step01": "网络 (XDP)", "home.chain.step02": "边缘 (L7-WAF)",
+      "home.chain.step03": "应用与工作进程防护", "home.chain.step04": "内核 (BPF-LSM)", "home.chain.step05": "出站流量 (StyX)", "home.chain.step06": "证据链（签名）",
+      "home.chain.m01": "{value} 次命中", "home.chain.m02": "{value} 次请求", "home.chain.m03": "{value} 个进程", "home.chain.m04": "{value} 条规则",
+      "home.chain.m05": "{value} 条流", "home.chain.m06": "{value} 条记录", "home.group.core": "核心防御", "home.group.coreSub": "覆盖 Web、网络与主机的主动攻击防御",
+      "home.group.kernel": "内核与隔离", "home.group.kernelSub": "BPF-LSM、出站控制与应急保护", "home.group.trust": "信任与运维", "home.group.trustSub": "完整性、密码学、加固与情报源",
+      "home.module.l7.name": "应用防御 (L7)", "home.module.kinetic.name": "动态防御", "home.module.xdr.name": "GeDefense XDR 传感器", "home.module.antispyware.name": "反间谍 AP-9",
+      "home.module.cms.name": "CMS 防御", "home.module.edge.name": "边缘代理", "home.module.titan.name": "Titan 完整性", "home.module.titanExec.name": "Titan 执行门控",
+      "home.module.styx.name": "StyX 出站", "home.module.parserCells.name": "解析器单元", "home.module.lockdown.name": "紧急锁定", "home.module.lpe.name": "LPE 防护",
+      "home.module.fim.name": "FIM 与完整性", "home.module.boot.name": "启动信任", "home.module.policy.name": "策略信任", "home.module.hardening.name": "加固 (CIS)",
+      "home.module.feeds.name": "威胁情报", "home.module.witness.name": "带外见证", "home.metric.l7": "已拦截 {blocked} 次", "home.metric.kinetic": "已执行 {enforced} 次",
+      "home.metric.kineticTestMode": "已抑制 {suppressed} 次", "home.metric.xdr": "{processes} 个进程 · {incidents} 起事件", "home.metric.antispyware": "{stops} 次终止 · {denied} 次访问拒绝", "home.metric.cms": "{listeners} 个 Web 监听器",
+      "home.metric.edge": "{requests} 次内联请求", "home.metric.titan": "{events} 个事件 · {findings} 项待处理发现", "home.metric.titanExec": "{rules} 条规则 · {denies} 次拒绝", "home.metric.styx": "{flows} 条流 · {events} 个事件",
+      "home.metric.parserCells": "{profiles} 个配置 · {active} 个活动", "home.metric.lpe": "{applied}/{total} 个套接字已确认", "home.metric.fim": "{baseline} 个基线 · {drift} 项偏差", "home.metric.boot": "{enabled}/{total} 项证据已启用",
+      "home.metric.policy": "签名者 {signer}", "home.metric.hardening": "{passed} / {total} 项控制", "home.metric.feeds": "{vectors} 个向量", "home.metric.witness": "序号 {sequence} · 待发 {outbox}",
+      "home.metric.witnessNoCheckpoint": "无检查点", "home.state.triggered": "已触发", "home.state.armed": "已布防", "home.state.standby": "待命",
+      "home.gaps.eyebrow": "需要处理", "home.gaps.title": "防护缺口与提示", "home.gaps.backendGap": "控制平面发现", "home.gaps.reason": "态势提示",
+      "home.gaps.partialTitle": "部分数据", "home.gaps.partialText": "{count} 个详情数据源不可用；相关磁贴显示“—”，不会编造状态。", "home.gaps.testModeTitle": "Test-Mode 已启用 (block_without_ban)", "home.gaps.testModeDesc": "对 {cidrs} 的 IP 封禁被抑制（迄今 {suppressed} 次）。检测、WAF 与证据链保持启用。",
+      "home.gaps.cleanTitle": "没有未闭合的防护缺口", "home.gaps.cleanDesc": "控制平面报告全面防护且无未闭合缺口。模块详情仍可在矩阵中查看。", "home.gaps.neutralTitle": "未确认全面防护", "home.gaps.neutralDesc": "评估既未报告绿色状态，也未给出具体缺口。请检查模块详情。",
+      "home.events.eyebrow": "最近事件", "home.events.title": "实时安全事件", "home.events.empty": "当前快照中没有事件。", "home.events.all": "在 Statistic 中查看全部 →",
+      "home.time.seconds": "{n} 秒前", "home.time.minutes": "{n} 分钟前", "home.time.hours": "{n} 小时前", "home.time.days": "{n} 天前",
+      "login.trust.tls": "加密传输：TLS 1.3 · ML-KEM-768", "login.trust.auth": "访问控制：Argon2id · Step-Up RBAC", "login.trust.local": "主权：Local-First · Zero Cloud", "login.passwordShow": "显示密码",
+      "login.passwordHide": "隐藏密码", "login.capsLock": "大写锁定已开启", "login.unlock": "解锁会话 →", "brand.edition": "Community Edition",
+      "preconfig.nextBtn": "下一步：预配置 →", "preconfig.skipBtn": "跳过（保留当前设置）", "preconfig.eyebrow": "GEDEFENSE V7.0.0 · 预配置",
+      "preconfig.title": "选择你的安全配置方案", "preconfig.lead": "所有方案完全本地可控。升级用户可跳过此步骤并保留现有设置不变。",
+      "preconfig.tabDesktop": "桌面 / 工作站", "preconfig.tabServer": "服务器", "preconfig.recommended": "推荐", "preconfig.highRisk": "高风险",
+      "preconfig.osLabel": "操作系统提示", "preconfig.modeLabel": "启用模式", "preconfig.modeStaged": "分阶段（Observe → Canary → Enforce）",
+      "preconfig.modeDirect": "Direct Enforce（自动回滚）", "preconfig.confirmWindowLabel": "确认窗口", "preconfig.stageWindowLabel": "每阶段时长",
+      "preconfig.deadmanNotice": "失联自动回滚：如未在 {minutes} 分钟内明确确认，GeDefense 将自动回滚至先前配置（重启后同样生效）。",
+      "preconfig.noMcpHint": "无 MCP 服务器 / 无远程 AI API：生成的 AGENTS.md 提示词仅适用于本地管理员/sudo 会话。",
+      "preconfig.applyBtn": "应用方案并显示提示词 →", "preconfig.promptEyebrow": "定制 AI 核查提示词（无 MCP）", "preconfig.promptTitle": "你的定制 AGENTS.md 提示词",
+      "preconfig.copyPromptBtn": "复制提示词", "preconfig.downloadPromptBtn": "下载 AGENTS.md", "preconfig.doneBtn": "完成",
+      "preconfig.bannerArmed": "DIRECT ENFORCE — 请确认", "preconfig.bannerArmedDesc": "方案 {profile} 已启用。若未确认将自动回滚至先前配置。",
+      "preconfig.bannerStaged": "分阶段启用 · {profile} ({step})", "preconfig.bannerStagedDesc": "在无故障且未紧急停止时自动逐级提升。",
+      "preconfig.confirmBtn": "连接正常 — 保留配置", "preconfig.rollbackNowBtn": "立即回滚", "preconfig.stopStageBtn": "停止升级",
+      "preconfig.confirmedToast": "配置已确认 — 回滚计时器已解除。", "preconfig.rolledBackToast": "已回滚 / 已停止分阶段升级。",
+      "preconfig.appliedDirectToast": "方案已按 Direct Enforce 应用，请及时确认！", "preconfig.appliedStagedToast": "方案已从 Observe 启动，分阶段升级已激活。",
+      "preconfig.copiedToast": "AGENTS.md 提示词已复制。", "preconfig.copyFailedToast": "复制失败，请手动选择。",
+      "preconfig.p.desktop_sovereign.name": "Sovereign Desktop", "preconfig.p.desktop_sovereign.tagline": "兼顾高安全性与日常可用性，适配 Arch、Ubuntu、Mint、Debian、RHEL 与 Fedora。",
+      "preconfig.p.desktop_sovereign.h1": "启用 XDR、勒索传感器、Credential Guard 与持久化防护", "preconfig.p.desktop_sovereign.h2": "Titan Exec 以 observe 启动（不拦截 pacman/dnf/apt、Flatpak 或 IDE）",
+      "preconfig.p.desktop_sovereign.h3": "StyX 出站处于 monitor，全面可视化外部连接", "preconfig.p.desktop_sovereign.h4": "LPE Guard 加固 TIPC/VSOCK/RDS/DCCP，保留 DHCP/mDNS (AF_PACKET)",
+      "preconfig.p.desktop_gamer.name": "Gamer", "preconfig.p.desktop_gamer.tagline": "轻量防护，兼容 Steam、Proton/Wine、DXVK、GPU 驱动及受支持的反作弊。",
+      "preconfig.p.desktop_gamer.h1": "Titan Exec 处于 observe：兼容 Steam、compatdata/pfx、GE-Proton 与着色器缓存", "preconfig.p.desktop_gamer.h2": "StyX 出站处于 monitor（开放 Steam TCP 27014–27050 与 UDP 27000–27015）",
+      "preconfig.p.desktop_gamer.h3": "LPE Guard 保留 AF_PACKET/SCTP/DCCP 以兼容语音、局域网与启动器", "preconfig.p.desktop_gamer.h4": "勒索传感器、Credential Guard 与威胁情报源保持启用",
+      "preconfig.p.desktop_office.name": "办公 / 政务", "preconfig.p.desktop_office.tagline": "面向 BSI IT-Grundschutz (SYS.2.3/SYS.2.1) 与 CIS，兼容智能卡、CUPS、SSSD 与 VPN。",
+      "preconfig.p.desktop_office.h1": "Titan Exec 处于 untrusted：拦截 /tmp、/dev/shm 与 memfd 执行", "preconfig.p.desktop_office.h2": "LPE Guard 关闭 AF_PACKET、TIPC、VSOCK、RDS、DCCP 与 SCTP",
+      "preconfig.p.desktop_office.h3": "StyX 出站先处于 monitor，待 VPN、Kerberos、LDAPS 与代理核实", "preconfig.p.desktop_office.h4": "兼容 pcscd、SSSD/Kerberos 与本地 CUPS (127.0.0.1:631)",
+      "preconfig.p.server_sovereign.name": "Sovereign Server", "preconfig.p.server_sovereign.tagline": "面向 Web、API、邮件与托管服务器的 CIS 加固（SSH/PQC-SSH、Nginx、PHP-FPM、数据库、ACME）。",
+      "preconfig.p.server_sovereign.h1": "启用 L7-WAF (block)、Web 暴露面、XDR、勒索传感器与 Credential Guard", "preconfig.p.server_sovereign.h2": "Titan Exec 处于 untrusted：拦截 /tmp、/dev/shm 与 memfd，保留 allow_paths",
+      "preconfig.p.server_sovereign.h3": "StyX 出站处于 monitor：ACME、SMTP、系统源与情报源保持可达", "preconfig.p.server_sovereign.h4": "LPE Guard 关闭 AF_PACKET、TIPC、VSOCK、RDS、DCCP 与 SCTP",
+      "preconfig.p.server_sovereign.lockout": "开启 Direct Enforce 前请确认管理 IP 已在白名单内，且 SSH/PQC-SSH 保持可达！",
+      "preconfig.p.server_office.name": "办公 / 政务服务器", "preconfig.p.server_office.tagline": "面向协作、文件、ERP、邮件与目录服务的加固服务器（BSI/NIS2 导向）。",
+      "preconfig.p.server_office.h1": "启用 L7-WAF (block)、Web 暴露面、XDR、Credential Guard 与证据链", "preconfig.p.server_office.h2": "Titan Exec 处于 untrusted（禁止从可写临时/上传目录执行）",
+      "preconfig.p.server_office.h3": "StyX 出站处于 monitor，待 LDAP/LDAPS、Kerberos、SMTP 中继与备份确认", "preconfig.p.server_office.h4": "LPE Guard 关闭冗余套接字族并强制 ASLR 与模块防护",
+      "preconfig.p.server_office.lockout": "开启 Direct Enforce 前请检查管理白名单、SSH/堡垒机访问及内部 LDAP/Kerberos/SMTP！",
+      "preconfig.p.server_fortress.name": "Hardened Bastion / Zero-Trust", "preconfig.p.server_fortress.tagline": "最高级别加固（含 StyX 出站 Enforce），适用于堡垒机、API 网关与关键节点。",
+      "preconfig.p.server_fortress.h1": "全部核心层武装：L7-WAF (block)、Titan Exec (untrusted)、StyX (enforce)、LPE Guard (全开)", "preconfig.p.server_fortress.h2": "最大限度遏制 C2/外泄流量与异常子进程",
+      "preconfig.p.server_fortress.h3": "适合出站目标明确且范围精简的主机", "preconfig.p.server_fortress.h4": "解除回滚前请验证 SSH、DNS 与更新通道",
+      "preconfig.p.server_fortress.lockout": "高锁定风险：StyX 出站将切换为 ENFORCE！请仅在拥有云商控制台（VNC/Serial）及 2–5 分钟自动回滚时启用！",
+      "guardian.nav": "Guardian", "guardian.eyebrow": "GUARDIAN · P2P 状态发送端", "guardian.title": "Guardian P2P", "guardian.heading": "GeDefense Guardian — 只读发送端",
+      "guardian.lead": "通过 P2P（TLS 1.3 ML-KEM + ML-DSA-87）将此 GeDefense 节点直连桌面或手机端。零云端、零入站指令。", "guardian.stateListening": "已启用", "guardian.stateOff": "已关闭", "guardian.stateError": "错误",
+      "guardian.refresh": "刷新", "guardian.nodeLabel": "节点 ID", "guardian.protocolLabel": "协议", "guardian.serverKeyLabel": "服务端密钥 (SHA-256)", "guardian.tlsPinLabel": "TLS 证书指纹",
+      "guardian.connectedLabel": "在线 / 已配对", "guardian.maxClients": "最多 {max}", "guardian.configEyebrow": "监听与端点", "guardian.configTitle": "发送端配置", "guardian.enableLabel": "启用 Guardian 监听（默认关闭）",
+      "guardian.listenAddrLabel": "监听地址 (host:port)", "guardian.endpointLabel": "客户端可见端点（可选）", "guardian.endpointHint": "仅限 host:port（IP、VPN 或域名）。禁止 URL、路径或凭据。",
+      "guardian.topologyNote": "方向：服务器/电脑 → 电脑/手机。手机仅作接收端（不开入站端口）。", "guardian.saveConfig": "保存配置", "guardian.pairEyebrow": "一次性配对", "guardian.pairTitle": "二维码与配对文件",
+      "guardian.startPairing": "开始新配对", "guardian.downloadFile": "配对文件 (.vgtg.json)", "guardian.cancelPairing": "取消", "guardian.pairIdle": "开启 120 秒配对窗口以生成本地二维码及受保护的电脑端配对文件。",
+      "guardian.ttlRemaining": "剩余：{time}", "guardian.qrAlt": "本地 Guardian 配对二维码", "guardian.compactLabel": "紧凑配对字符串 (vgtg1:…)", "guardian.copyCompact": "复制", "guardian.pairSingleUseNote": "一次性令牌（120 秒，最多 3 次失败尝试），请勿公开分享。",
+      "guardian.pairRemoteActiveNote": "已有活动配对窗口。请重新开始以显示二维码，或直接下载当前配对文件。", "guardian.clientsEyebrow": "允许列表", "guardian.clientsTitle": "已配对设备", "guardian.noClients": "尚未配对任何 Guardian 设备。",
+      "guardian.colLabel": "设备", "guardian.colKey": "密钥哈希", "guardian.colPaired": "配对时间", "guardian.colStatus": "状态", "guardian.colAction": "操作", "guardian.clientOnline": "在线", "guardian.clientOffline": "离线",
+      "guardian.revoke": "吊销", "guardian.revokeConfirm": "确定立即吊销 Guardian 设备“{label}”的访问权限？", "guardian.savedToast": "Guardian 配置已保存。", "guardian.pairStartedToast": "已开启新的 120 秒配对窗口。", "guardian.downloadedToast": "配对文件已安全下载。",
+      "guardian.cancelledToast": "已取消配对并清除令牌。", "guardian.copiedToast": "配对字符串已复制。", "guardian.copyFailedToast": "复制失败。", "guardian.revokedToast": "设备已吊销并断开连接。", "guardian.errorToast": "Guardian 操作失败。"
+    }
+  };
+  const LANGUAGES = Object.freeze(Object.keys(CATALOGS));
+
+  function normalizeLanguage(value) {
+    if (typeof value !== 'string') return '';
+    const raw = value.trim().toLowerCase().replace(/_/g, '-');
+    if (!raw) return '';
+    if (raw === 'zh' || raw.indexOf('zh-') === 0) return 'zh-CN';
+    if (raw === 'de' || raw.indexOf('de-') === 0) return 'de';
+    if (raw === 'en' || raw.indexOf('en-') === 0) return 'en';
+    if (raw === 'ru' || raw.indexOf('ru-') === 0) return 'ru';
+    return '';
+  }
+
+  function storedLanguage() {
+    try {
+      return normalizeLanguage(window.localStorage.getItem(STORAGE_KEY) || '');
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function documentLanguage() {
+    const root = typeof document !== 'undefined' ? document.documentElement : null;
+    return normalizeLanguage((root && root.lang) || '');
+  }
+
+  function detectLanguage() {
+    return storedLanguage() || documentLanguage() || FALLBACK_LANGUAGE;
+  }
+
+  let language = detectLanguage();
+
+  function text(key, vars) {
+    const current = CATALOGS[language] || CATALOGS[FALLBACK_LANGUAGE];
+    let value = Object.prototype.hasOwnProperty.call(current, key) ? current[key] : undefined;
+    if (value === undefined) {
+      const fallback = CATALOGS[FALLBACK_LANGUAGE];
+      value = Object.prototype.hasOwnProperty.call(fallback, key) ? fallback[key] : key;
+    }
+    if (vars && typeof vars === 'object') {
+      Object.keys(vars).forEach((name) => {
+        value = value.replaceAll('{' + name + '}', String(vars[name]));
+      });
+    }
+    return value;
+  }
+
+  function setLanguage(value) {
+    language = normalizeLanguage(value) || detectLanguage();
+    return language;
+  }
+
+  function apply(root) {
+    const scope = root && typeof root.querySelectorAll === 'function' ? root : document;
+    scope.querySelectorAll('[data-v7-i18n]').forEach((node) => {
+      node.textContent = text(node.getAttribute('data-v7-i18n'));
+    });
+    scope.querySelectorAll('[data-v7-i18n-aria]').forEach((node) => {
+      node.setAttribute('aria-label', text(node.getAttribute('data-v7-i18n-aria')));
+    });
+    scope.querySelectorAll('[data-v7-i18n-title]').forEach((node) => {
+      node.setAttribute('title', text(node.getAttribute('data-v7-i18n-title')));
+    });
+    scope.querySelectorAll('[data-v7-i18n-placeholder]').forEach((node) => {
+      node.setAttribute('placeholder', text(node.getAttribute('data-v7-i18n-placeholder')));
+    });
+    return scope;
+  }
+
+  window.GeDefenseV7I18n = Object.freeze({
+    fallback: FALLBACK_LANGUAGE,
+    languages: LANGUAGES,
+    catalogs: CATALOGS,
+    keys: Object.freeze(Object.keys(CATALOGS[FALLBACK_LANGUAGE])),
+    normalizeLanguage: normalizeLanguage,
+    detectLanguage: detectLanguage,
+    language: () => language,
+    setLanguage: setLanguage,
+    text: text,
+    apply: apply,
+  });
+})();

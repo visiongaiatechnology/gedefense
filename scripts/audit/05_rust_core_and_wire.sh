@@ -12,9 +12,59 @@ missing = []
 
 def read(relative):
     path = root / relative
-    if not path.is_file():
-        missing.append(f'missing file: {relative}')
-        return ''
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3D-4 (S4e): ParserCells manager/kernel/supervision moved into internal/parsercells.
+    if name.startswith(('parser_cells_manager', 'parser_cells_kernel', 'parser_cells_supervision')):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3D-3: GaiaCells/CellGuard moved into internal/gaiacells (split files).
+    if name.startswith('cells') or name.startswith('cell_guard'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'gaiacells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
     return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
@@ -34,13 +84,17 @@ for forbidden_dependency in ('serde', 'toml'):
     if forbidden_dependency in helper_cargo:
         missing.append(f'helper-cargo: forbidden dependency {forbidden_dependency} (offline text contract)')
 
+# Welle 6: the helper crate is split into module directories too (sandbox/,
+# lifecycle/, protocol/, types/ and CLI/IPC/dispatch modules). Read the whole
+# recursive source set so sandbox/execve/main anchors remain enforced.
+helper_root = root / 'rust' / 'gedefense-cell-helper' / 'src'
 helper_sources = {}
-for source_path in sorted((root / 'rust' / 'gedefense-cell-helper' / 'src').glob('*.rs')):
-    helper_sources[source_path.name] = source_path.read_text(encoding='utf-8')
-for required in ('main.rs', 'protocol.rs', 'protocol_fd.rs', 'protocol_list.rs', 'config.rs', 'lifecycle.rs', 'export.rs', 'types.rs', 'sandbox.rs', 'seccomp.rs'):
+for source_path in sorted(helper_root.rglob('*.rs')):
+    helper_sources[source_path.relative_to(helper_root).as_posix()] = source_path.read_text(encoding='utf-8')
+for required in ('main.rs', 'cli.rs', 'check.rs', 'ipc.rs', 'dispatch.rs', 'protocol.rs', 'protocol_fd.rs', 'protocol_list.rs', 'config.rs', 'lifecycle.rs', 'export.rs', 'types.rs', 'sandbox/mod.rs', 'seccomp.rs'):
     if required not in helper_sources:
         missing.append(f'helper-crate: missing source {required}')
-sandbox = helper_sources.get('sandbox.rs', '')
+sandbox = ''.join(source for name, source in helper_sources.items() if name == 'sandbox.rs' or name.startswith('sandbox/'))
 seccomp = helper_sources.get('seccomp.rs', '')
 protocol = helper_sources.get('protocol.rs', '')
 protocol_fd = helper_sources.get('protocol_fd.rs', '')
@@ -48,7 +102,7 @@ config = helper_sources.get('config.rs', '')
 export = helper_sources.get('export.rs', '')
 lifecycle = helper_sources.get('lifecycle.rs', '')
 types = helper_sources.get('types.rs', '')
-main = helper_sources.get('main.rs', '')
+main = ''.join(helper_sources.get(name, '') for name in ('main.rs', 'cli.rs', 'check.rs', 'ipc.rs', 'dispatch.rs'))
 
 # Sandbox contract (spec §4): namespaces, tmpfs/read-only mounts, credential and
 # capability drop, no_new_privs and a single pinned execve as the last child step.
@@ -148,17 +202,17 @@ if 'Path::new("/sys/fs/cgroup/cgroup.kill")' in main:
 # v6.4.0 AP5f3 — Anchor nachgezogen, keine Abschwächung: the obsolete doc
 # tag was replaced by the real listener/setup code anchors (socket bind, replay
 # cache and bounded request loop stay pinned elsewhere in this stage).
-need('helper-main', main, 'fn setup_listener(path: &Path, owner_uid: u32, gid: u32) -> Result<UnixListener, ErrorCode> {')
+need('helper-main', main, 'pub(crate) fn setup_listener(\n    path: &Path,\n    owner_uid: u32,\n    gid: u32,\n) -> Result<UnixListener, ErrorCode> {')
 need('helper-main', main, 'UnixListener::bind(path)')
 need('helper-main', main, 'protocol::REPLAY_CACHE_CAPACITY')
 
-# execve may only exist in sandbox.rs; no helper module other than sandbox.rs may
-# contain a shell/command sink (the pre-existing daemon gate above is untouched).
+# execve may only exist in the sandbox module; no other helper module may contain
+# a shell/command sink (the pre-existing daemon gate above is untouched).
 for name, source in helper_sources.items():
-    if name == 'sandbox.rs':
+    if name == 'sandbox.rs' or name.startswith('sandbox/'):
         continue
     if 'libc::execve' in source:
-        missing.append(f'helper-crate: libc::execve outside sandbox.rs: {name}')
+        missing.append(f'helper-crate: libc::execve outside sandbox module: {name}')
 for name, source in helper_sources.items():
     body = re.sub(r'#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]', '', source)
     for pattern in (r'std::process::Command', r'\bCommand::new\b', r'libc::system\b', r'["\'`]/bin/(?:ba)?sh\b'):
@@ -172,23 +226,23 @@ manager_ops = read('control/parser_cells_manager_ops.go')
 settings = read('control/parser_cells_settings.go')
 kernel = read('control/parser_cells_kernel.go')
 api = read('control/parser_cells_api.go')
-runtime_settings = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('runtime_settings*.go')) if not p.name.endswith('_test.go'))
+runtime_settings = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'settings').glob('*.go')) if not p.name.endswith('_test.go'))
 server = ''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('server*.go')) if not p.name.endswith('_test.go'))
 guard = read('control/cell_guard.go')
-bootstrap = read('control/config.go')
+bootstrap = read('control/internal/config/config.go')
 for anchor in (
     # v6.4.0 AP5f3 — Anchor nachgezogen, keine Abschwächung: wire tags are
     # VGT5/VGT5R and the MAC is HMAC-SHA-512 over MAC_DOMAIN_V2; the pinned
     # cross-language vector must stay byte-identical on the Go and Rust side.
-    'parserCellFrameTag         = "VGT5"', 'parserCellResponseTag      = "VGT5R"',
-    'parserCellTimestampSkewSecs = 30', 'syscall.SO_PEERCRED', 'syscall.Recvmsg',
-    'syscall.ParseUnixRights', 'syscall.CmsgSpace', 'ErrParserCellsRuntimeUnavailable',
-    'ErrParserCellsPeer', '"capability-missing"', '"sandbox-unavailable"', '"export-overflow"',
+    'FrameTag = "VGT5"', 'ResponseTag = "VGT5R"',
+    'TimestampSkewSeconds = 30', 'syscall.SO_PEERCRED', 'syscall.Recvmsg',
+    'syscall.ParseUnixRights', 'syscall.CmsgSpace', 'ErrRuntimeUnavailable',
+    'ErrPeer', '"capability-missing"', '"sandbox-unavailable"', '"export-overflow"',
 ):
     need('go-client', client, anchor)
 need_match('go-client', client, 'exactly one export FD is accepted for CELL_EXPORT_READ only',
-           r'len\(fds\) == 1 && command != parserCellCommandExportRead')
-need('go-client', client, 'parserCellCloseFDs')
+           r'len\(fds\) == 1 && command != CommandExportRead')
+need('go-client', client, 'closeFDs')
 helper_vector = helper_sources.get('protocol_tests.rs', '')
 need('helper-protocol', helper_vector, 'fn cross_language_mac_vector_matches_go()')
 need('helper-protocol', protocol, 'type HmacSha512 = Hmac<Sha512>;')
@@ -201,17 +255,18 @@ need('go-client', go_vector, 'parserCellVectorRequestHex = "e67a25be')
 need('go-client', go_vector, 'parserCellVectorResponseHex = "48cc934c')
 for anchor in (
     'type ParserCellManager struct {', 'parserCellKindBurnIntent  = "cells.parser.burn.intent"',
-    'state.RecordEvidence', 'Helper: "disabled"', 'capability-missing', 'parserCellStateBurned',
+    'ports.State.RecordEvidence', 'StatePort', 'state.EvidenceGate', 'state.EvidenceRecorder', 'state.EventSink',
+    'Helper: "disabled"', 'capability-missing', 'parserCellStateBurned',
 ):
     need('go-manager', manager, anchor)
 need('go-manager', manager_ops, 'm.evidence(EvidenceRecord{Severity: "high", Kind: kind')
-need('go-settings', settings, 'parserCellsClassEphemeral = "parser-ephemeral"')
+need('go-settings', settings, 'ParserCellsClassEphemeral = "parser-ephemeral"')
 need_match('go-settings', settings, 'parser_cells defaults to disabled', r'Enabled:\s+false,')
 # POINT 5 (P5-T3) raised the schema to v16 (lockdown namespace). This P2 anchor
 # must follow the current schema version instead of pinning 15, exactly like the
 # P1 anchor above; the parser_cells migration proof below is unchanged.
 need_match('go-runtime', runtime_settings, 'settings schema version is at least v16 (POINT 5 lockdown migration)',
-           r'const fabricSettingsVersion = (?:1[6-9]|[2-9][0-9])')
+           r'const FabricSettingsVersion = (?:1[6-9]|[2-9][0-9])')
 need('go-runtime', runtime_settings, 'parser_cells namespace added with enabled=false')
 for anchor in (
     'CELL_POLICY_SET(cgroup, DENY_NON_UNIX_SOCKET)', 'StyxModeSet', 'TitanExecScopeSet',
@@ -251,7 +306,7 @@ need('go-supervision', read('control/parser_cells_supervision.go'), 'm.kernel.Re
 need('go-api', api, 'parserCellInputBodyLimit int64 = 12 << 20')
 need('go-api', api, '12 MiB base64 request bound')
 need('go-client', client, 'Wayland')
-need('go-client-codec', read('control/parser_cells_client_codec.go'), 'parseParserCellCapabilitiesPayload')
+need('go-client-codec', read('control/parser_cells_client_codec.go'), 'ParseCapabilitiesPayload')
 
 # --- packaging/deployment boundary ------------------------------------------
 unit = read('packaging/systemd/gedefense-cell-helper.service')

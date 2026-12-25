@@ -25,7 +25,7 @@ use crate::types::{
 };
 
 pub const SEP: u8 = 0x1f;
-/// Versioned cross-language MAC domain (must match control/parser_cells_client.go).
+/// Versioned cross-language MAC domain (must match control/internal/parsercells/client_frame.go).
 pub const MAC_DOMAIN_V2: &[u8] = b"VGT-GEDEFENSE-CELL-MAC-V2\x00";
 pub const MAX_REQUEST_BYTES: usize = 8192;
 pub const MAX_RESPONSE_BYTES: usize = 65536;

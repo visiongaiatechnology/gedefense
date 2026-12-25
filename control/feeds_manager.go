@@ -395,27 +395,6 @@ func (m *FeedManager) syncInternal(ctx context.Context) ([]string, map[string]er
 	return blockUnion, errs
 }
 
-// feedTransientError marks a failure that is worth retrying: a network fault or
-// a temporary upstream status. Deterministic rejections (validation or security)
-// are never retried.
-type feedTransientError struct {
-	Message string
-	Err     error
-}
-
-func (e *feedTransientError) Error() string {
-	if e.Err != nil {
-		return fmt.Sprintf("%s: %v", e.Message, e.Err)
-	}
-	return e.Message
-}
-
-func (e *feedTransientError) Unwrap() error { return e.Err }
-
-func newFeedTransientError(message string, err error) *feedTransientError {
-	return &feedTransientError{Message: message, Err: err}
-}
-
 // threatFeedRetryable reports whether a failed attempt may be repeated.
 func threatFeedRetryable(err error) bool {
 	if err == nil {

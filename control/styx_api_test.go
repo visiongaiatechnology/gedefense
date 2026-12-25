@@ -30,7 +30,7 @@ func styxAPIFixture(t *testing.T) (*APIServer, *styxPolicyFakeCore, *XDREngine) 
 	beaconClock := newBeaconTestClock()
 	engine.styxBeacon = NewStyxBeaconEngine(StyxBeaconConfig{
 		Enabled: true, Mode: StyxModeMonitor, FlowCapabilityKnown: true, Now: beaconClock.Now,
-	}, engine.correlator, engine.emitStyxBeaconIncident)
+	}, styxStoryIngestor{engine.correlator}, engine.emitStyxBeaconIncident)
 	engine.styxPolicy = NewStyxPolicySyncer(core, server.state, settings)
 	engine.setStyxBeaconCapability(true)
 	if got := engine.styxPolicy.Sync(context.Background()); got.State != StyxSyncStateApplied {

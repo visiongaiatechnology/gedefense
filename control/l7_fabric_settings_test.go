@@ -104,11 +104,11 @@ func TestFabricL7HotRevisionReachesLiveSnapshot(t *testing.T) {
 	if view.ApplyState != "applied" {
 		t.Fatalf("hot revision reported apply state %q", view.ApplyState)
 	}
-	live := engine.live.config()
+	live := engine.RuntimeForTest().ConfigForTest()
 	if live.AlertScore != 55 || live.MaxURIBytes != 4096 {
 		t.Fatalf("live snapshot did not adopt the revision: alert=%d uri=%d", live.AlertScore, live.MaxURIBytes)
 	}
-	if !engine.live.current().sensitivePath("/admin/secret/token") {
+	if !engine.RuntimeForTest().CurrentForTest().SensitivePathForTest("/admin/secret/token") {
 		t.Fatal("newly configured sensitive path is not enforced live")
 	}
 
@@ -224,7 +224,7 @@ func TestFabricL7AlertOnlyRulesCannotAuthoriseABlock(t *testing.T) {
 	snapshot := buildL7RuntimeSnapshot(fabric, 7)
 
 	findings := []L7Finding{newL7Finding("L7.XSS.SCRIPT_TAG", "xss", "high", 90, 96, "query.q", "<script>", "fixture")}
-	kept, blockable := snapshot.applyRuleOverrides(findings)
+	kept, blockable := snapshot.ApplyRuleOverridesForTest(findings)
 	if len(kept) != 1 || kept[0].Score != 200 || kept[0].Confidence != 99 {
 		t.Fatalf("score/confidence override not applied: %+v", kept)
 	}
@@ -234,7 +234,7 @@ func TestFabricL7AlertOnlyRulesCannotAuthoriseABlock(t *testing.T) {
 
 	fabric.Rules = nil
 	plain := buildL7RuntimeSnapshot(fabric, 8)
-	kept, blockable = plain.applyRuleOverrides(findings)
+	kept, blockable = plain.ApplyRuleOverridesForTest(findings)
 	if len(kept) != 1 || len(blockable) != 1 {
 		t.Fatalf("empty registry must preserve the historical behaviour: kept=%d blockable=%d", len(kept), len(blockable))
 	}
@@ -242,7 +242,7 @@ func TestFabricL7AlertOnlyRulesCannotAuthoriseABlock(t *testing.T) {
 	// A family override covers every runtime-generated identifier below it.
 	fabric.Rules = []L7RuleOverride{{ID: "L7.RATE_LIMIT", Enabled: false, Score: 95, Confidence: 99}}
 	family := buildL7RuntimeSnapshot(fabric, 9)
-	_, blockable = family.applyRuleOverrides([]L7Finding{newL7Finding("L7.RATE_LIMIT.SENSITIVE_ROUTE_GLOBAL", "rate-limit", "high", 95, 99, "request", "x", "fixture")})
+	_, blockable = family.ApplyRuleOverridesForTest([]L7Finding{newL7Finding("L7.RATE_LIMIT.SENSITIVE_ROUTE_GLOBAL", "rate-limit", "high", 95, 99, "request", "x", "fixture")})
 	if len(blockable) != 0 {
 		t.Fatal("family override did not cover the generated rate-limit identifier")
 	}
@@ -320,7 +320,7 @@ func TestFabricL7DocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 	legacy.FabricVersion = 2
 	legacy.L7 = nil
 	legacy.Kinetic.VelocityLimit = 4242
-	mac, err := seeded.mac(legacy)
+	mac, err := seeded.MAC(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -99,9 +99,12 @@ func TestTUFManifestRequiresHybridArchitecture(t *testing.T) {
 	_, err = roles.verify(t, raw, options)
 	tufTestRequireReason(t, err, TUFReasonPQCRequired)
 
-	// Legacy V1 envelope without a hybrid signature: accepted inside the window,
-	// refused once the window is closed.
+	// Legacy V1 envelope without a hybrid signature: rejected by default in
+	// V7.0.0, accepted when the window is explicitly opened, refused when closed.
 	legacyRaw := roles.envelopeBytes(t, tufTestEnvelopeSpec{})
+	_, err = roles.verify(t, legacyRaw, options)
+	tufTestRequireReason(t, err, TUFReasonPQCRequired)
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	if _, err := roles.verify(t, legacyRaw, options); err != nil {
 		t.Fatalf("legacy TUF envelope rejected inside the window: %v", err)
 	}

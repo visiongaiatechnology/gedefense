@@ -171,14 +171,14 @@ func TestLPECellPolicySetValidatesBeforeIPC(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			if err := client.lpeCellPolicySet(tc.cgroup, tc.flags); err == nil {
+			if err := lpeCellPolicySet(client, tc.cgroup, tc.flags); err == nil {
 				t.Fatal("invalid cell policy request was accepted")
 			}
 		})
 	}
 	// The 6.1.0 deny mask itself is a valid flag word (the transport failure is
 	// expected because this client has no socket; it must not be a flag error).
-	if err := client.lpeCellPolicySet(42, 0x7e); err == nil {
+	if err := lpeCellPolicySet(client, 42, 0x7e); err == nil {
 		t.Fatal("a client without a core socket unexpectedly succeeded")
 	}
 }

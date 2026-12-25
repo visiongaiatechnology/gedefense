@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
@@ -12,7 +13,21 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/deception"
 )
+
+// parserCellsRuntime is the narrow engine-local view of the parser-cell manager
+// (Welle 3D-4 / S4e): the correlator projects the settings revision, the lineage
+// starts the supervisor loop and the security-critical report reads the local
+// status snapshot. The concrete *ParserCellManager (root alias) implements it;
+// root tests may inject a three-method fake instead of reaching into the
+// manager's unexported state.
+type parserCellsRuntime interface {
+	Configure(settings RuntimeSettings)
+	Run(ctx context.Context)
+	Status() ParserCellsStatus
+}
 
 type protectedObject struct {
 	path   string
@@ -207,7 +222,7 @@ type XDREngine struct {
 	// POINT 2 / P2-T3: the ephemeral parser-cell manager. It owns its own helper
 	// client and supervisor loop; the XDR engine only attaches it, starts it with the
 	// engine context and projects the settings revision onto it.
-	parserCells *ParserCellManager
+	parserCells parserCellsRuntime
 	// POINT 5 / P5-T3: the Emergency Lockdown engine observes the incident stream
 	// through appendIncident. It is optional: without it the XDR path is unchanged
 	// and no lockdown event is ever created.
@@ -598,6 +613,26 @@ func newProtectedObject(path, digest string) (protectedObject, bool) {
 	return protectedObject{path: path, digest: digest, mode: st.Mode().Perm(), size: st.Size()}, true
 }
 
+// styxStoryIngestor adapts the root *IncidentCorrelator to the Layer-3
+// styx.StoryIngestor port. The correlator, the attack-story graph and the
+// incident log stay in the composition root; the engines only receive the
+// committed nodes and the evidence root. A nil correlator is an honest "no
+// story" (ok=false), never a typed-nil interface call. The type lives here in
+// xdr.go (an existing SCC member) on purpose: a new root adapter file would
+// join the largest SCC.
+type styxStoryIngestor struct{ correlator *IncidentCorrelator }
+
+func (s styxStoryIngestor) IngestStory(now time.Time, actor, entityFamily, category string, node AttackStoryNode) ([]AttackStoryNode, string, bool) {
+	if s.correlator == nil {
+		return nil, "", false
+	}
+	graph, _, err := s.correlator.IngestEvent(now, actor, entityFamily, category, node)
+	if err != nil || graph == nil {
+		return nil, "", false
+	}
+	return graph.CloneNodes(), graph.EvidenceRoot(), true
+}
+
 func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager, policy *PolicyStore, settings *SettingsStore, configPath string) (*XDREngine, error) {
 	runtime := defaultRuntimeSettings(cfg)
 	if settings != nil {
@@ -711,6 +746,12 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 		}
 		return nil
 	})
+	// GF-004: every automatic ResponseEngine IP containment is routed through
+	// the hard host self-IP guard (response_engine.go). Its refusal is audited
+	// with the concrete rule/reason code through the state event machinery.
+	e.responses.selfIPAudit = func(target, ruleID, detail string, now time.Time) {
+		state.recordSelfBanPrevented(target, ruleID, selfBanSourceXDR, detail, now)
+	}
 	storageDir := filepath.Dir(cfg.XDR.IncidentLog)
 	if storageDir == "" || storageDir == "." {
 		storageDir = "/var/lib/vgt-gedefense"
@@ -736,7 +777,17 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	if len(deceptionKey) < 16 {
 		log.Printf("[VGT-DECEPTION] Fail-closed: authenticated storage root key unavailable, deception engine offline")
 	} else {
-		if dec, err := NewDeceptionEngine(deceptionKey, e.responses, e.correlator, func(inc XDRIncident) error {
+		// Consumer-side ports: a nil engine/correlator must stay a nil interface
+		// (a typed nil would defeat the old nil guards in HandleCanaryAccess).
+		var responses deception.ResponsePort
+		if e.responses != nil {
+			responses = e.responses
+		}
+		var correlator deception.CorrelatorPort
+		if e.correlator != nil {
+			correlator = deceptionCorrelatorPort(e.correlator)
+		}
+		if dec, err := deception.NewEngine(deceptionKey, responses, correlator, func(inc XDRIncident) error {
 			e.appendIncident(inc)
 			return nil
 		}); err == nil {
@@ -745,8 +796,8 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 			// first ApplyPolicy projection (main.go applies the Hardening fabric
 			// right after NewXDREngine), otherwise the engine falls back to writing
 			// decoys with the unprivileged identity.
-			AttachCanaryBroker(dec, core)
-			e.deception = dec
+			deception.AttachCanaryBroker(dec, core)
+			e.deception = &DeceptionEngine{Engine: dec}
 		}
 	}
 
@@ -755,12 +806,23 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	// evidence; it is NOT a default-deny egress enforcement point. Kernel-level
 	// egress enforcement is owned by the Rust core/eBPF layer (T4). Do not count
 	// this engine as enforced egress control.
-	e.styx = NewStyxEngine(EgressModeMonitored, e.correlator, func(inc XDRIncident) error {
+	// Consumer-side port wiring: a missing correlator stays an untyped nil
+	// interface (a typed nil *IncidentCorrelator would defeat the adapter's own
+	// nil guard and the engines' single-node fallback).
+	var story styxStoryPort
+	if e.correlator != nil {
+		story = styxStoryIngestor{e.correlator}
+	}
+	e.styx = NewStyxEngine(EgressModeMonitored, story, func(inc XDRIncident) error {
 		e.appendIncident(inc)
 		return nil
 	})
 	if feeds != nil {
-		e.styx.SetThreatIndex(feeds.BlockIndex())
+		// A typed-nil *ThreatIndex inside the ThreatMatcher interface would be
+		// non-nil and panic on ContainsString: only install a live block index.
+		if index := feeds.BlockIndex(); index != nil {
+			e.styx.SetThreatIndex(index)
+		}
 	}
 	// POINT 3 / P3-T5: the kernel-side StyX detector (aggregated per-cgroup flow
 	// telemetry, docs/POINT3-EGRESS-BEACON.md §8.2) and the policy syncer. Both are
@@ -774,9 +836,15 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 		DNSObservationAvailable: false,
 		DNSAttribution:          e.DNSQueryObservedForPID,
 		CanaryCorrelation:       e.styxCanaryCorrelation,
-	}, e.correlator, e.emitStyxBeaconIncident)
+	}, story, e.emitStyxBeaconIncident)
 	e.applyStyxBeaconSettings(runtime)
-	e.styxPolicy = NewStyxPolicySyncer(core, state, runtime)
+	// A nil core must stay an untyped nil PolicyCore: a typed nil *CoreClient in
+	// the interface would defeat the syncer's `s.core == nil` capability guard.
+	var styxCore styxPolicyCore
+	if core != nil {
+		styxCore = core
+	}
+	e.styxPolicy = NewStyxPolicySyncer(styxCore, state, runtime)
 	// POINT 1 / P1-T5: the Titan exec-gate policy syncer is independent of the XDR
 	// detection state for the same reason the StyX syncer is: the kernel policy is
 	// not an XDR feature, and a slow or absent core must never roll back an
@@ -786,7 +854,7 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 	if core != nil {
 		titanExecCore = core
 	}
-	e.titanExec = NewTitanExecPolicySyncer(titanExecCore, state, runtime, titanExecPlanDeps{})
+	e.titanExec = NewTitanExecPolicySyncer(titanExecCore, titanExecEventSink(state), runtime, newTitanExecPlanDeps(state))
 	e.morpheus = NewMorpheusRASP("", e.correlator, func(inc XDRIncident) error {
 		e.appendIncident(inc)
 		return nil
@@ -823,13 +891,13 @@ func NewXDREngine(cfg Config, state *State, core *CoreClient, feeds *FeedManager
 // AttachParserCells binds the ephemeral parser-cell manager to the engine lifetime.
 // Additive: without wiring the status payload stays byte-identical and no helper
 // socket is ever opened.
-func (e *XDREngine) AttachParserCells(manager *ParserCellManager) {
+func (e *XDREngine) AttachParserCells(manager parserCellsRuntime) {
 	e.parserCells = manager
 }
 
 // ParserCells exposes the wired manager (nil without P2-T3 wiring) to the API and
 // to the automatic CellGuard dispatch.
-func (e *XDREngine) ParserCells() *ParserCellManager {
+func (e *XDREngine) ParserCells() parserCellsRuntime {
 	if e == nil {
 		return nil
 	}

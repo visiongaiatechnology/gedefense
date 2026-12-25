@@ -40,7 +40,7 @@ func TestBUG01DeleteBlockResetsKineticTrackingAndReputation(t *testing.T) {
 	server := NewAPIServer(cfg, state, nil, nil, policy, nil, release, nil, fabricTestToken)
 	kinetic := NewKineticEngine(cfg.Kinetic, state, NewKineticRuleRegistry(), cfg.Defense.Allowlist)
 	resp, _ := newTestResponseEngine(t)
-	resp.state = state
+	resp = NewKineticResponseEngine(resp.ConfigForTest(), state, &mockNetworkBlockCore{blocked: make(map[string]bool)})
 	server.kinetic = kinetic
 	server.kineticResponse = resp
 
@@ -64,9 +64,7 @@ func TestBUG01DeleteBlockResetsKineticTrackingAndReputation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddBlockAt: %v", err)
 	}
-	resp.mu.Lock()
-	resp.reputation[target] = &TargetReputation{StrikeCount: 3, LastStrikeAt: now}
-	resp.mu.Unlock()
+	resp.SetTargetReputationForTest(target, TargetReputation{StrikeCount: 3, LastStrikeAt: now})
 
 	// Operator removes the block via DELETE /api/v1/blocks/{id}.
 	body := `{"confirmation":"REMOVE BLOCK ` + target + `","reason":"operator clears verified false positive"}`
@@ -85,9 +83,7 @@ func TestBUG01DeleteBlockResetsKineticTrackingAndReputation(t *testing.T) {
 	}
 
 	// Reputation must also have been cleared so a future offense starts at base TTL.
-	resp.mu.RLock()
-	_, stillHasRep := resp.reputation[target]
-	resp.mu.RUnlock()
+	_, stillHasRep := resp.TargetReputationForTest(target)
 	if stillHasRep {
 		t.Fatal("expected target reputation to be cleared on operator unban")
 	}
@@ -126,11 +122,11 @@ func TestBUG02L7HTTPBlocksIncrementKineticStrikesAndEscalate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewL7Engine: %v", err)
 	}
-	l7Engine.canBlock = func() bool { return true }
+	l7Engine.SetCanBlockForTest(func() bool { return true })
 
 	var captured []KineticEvent
 	l7Engine.SetHTTPBlockSink(func(clientIP, method, path string, score int, findings []L7Finding, now time.Time) {
-		evts := kinetic.IngestL7HTTPBlock(clientIP, method, path, score, findings, now)
+		evts := kinetic.IngestL7HTTPBlock(clientIP, method, path, score, kineticSignalFindings(findings), now)
 		captured = append(captured, evts...)
 	})
 
@@ -178,7 +174,7 @@ func TestOBS01KineticResponseDeduplicatesAlreadyEnforcedTarget(t *testing.T) {
 	t.Parallel()
 	resp, state := newTestResponseEngine(t)
 	now := time.Now().UTC()
-	maxTTL := time.Duration(resp.cfg.Defense.MaxTTLSeconds) * time.Second
+	maxTTL := time.Duration(resp.ConfigForTest().Defense.MaxTTLSeconds) * time.Second
 
 	d1 := NetworkDecision{
 		Target: "203.0.113.99/32", RuleIDs: []string{"NET.INGRESS.PORT_SCAN"},

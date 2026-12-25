@@ -9,7 +9,61 @@ root=Path(sys.argv[1])
 missing=[]
 
 def read(relative):
-    return (root/relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    # Welle 4 / Titan S1+S2: integrity and exec-gate syncer moved into Layer 3.
+    # titan_exec_settings matches the settings prefix above first.
+    if name.startswith('titan_exec_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'exec').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    if name.startswith('titan_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'integrity').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
     if anchor not in text:
@@ -31,8 +85,8 @@ settings=read('control/titan_exec_settings.go')
 syncer=read('control/titan_exec_syncer.go')
 syncer_status=read('control/titan_exec_syncer_status.go')
 events=read('control/titan_exec_events.go')
-runtime=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('runtime_settings*.go')) if not p.name.endswith('_test.go'))
-schema=read('control/fabric_schema.go')
+runtime=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'settings').glob('*.go')) if not p.name.endswith('_test.go'))
+schema=read('control/fabric_schema.go') + read('control/fabric_schema_definitions.go')
 server=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('server*.go')) if not p.name.endswith('_test.go'))
 state=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('state*.go')) if not p.name.endswith('_test.go'))
 
@@ -75,7 +129,7 @@ need('rust-core', core, 'let bpf_lsm_active = match titan_exec::bpf_lsm_active_f
 need('rust-core', core_titan, 'pub fn bpf_lsm_active_from_list(list: &str) -> bool {')
 need('rust-core', core_titan, 'pub fn bpf_lsm_active_from_sys_fs() -> Result<bool, String> {')
 need('rust-core', core_titan, 'pub const ENFORCEMENT_UNAVAILABLE: &str = "enforcement-unavailable";')
-# v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: the link-pin handoff
+# v6.4.0 AP6.4 â€” Anchor nachgezogen, keine AbschwÃ¤chung: the link-pin handoff
 # keeps the same Titan attach semantics but adds bpffs handoff arguments.
 need('rust-core', core, 'fn attach_titan_exec_lsm(')
 need('rust-core', core, 'links_dir: Option<&Path>,')
@@ -91,7 +145,7 @@ need('rust-core', core, 'self.rejected_events = self.rejected_events.saturating_
 need('rust-core', core, 'fn enforcement_available(&self) -> bool {')
 need('rust-core', core, 'if mode != TITAN_EXEC_MODE_OFF && !self.enforcement_available() {')
 need('rust-core', core, 'return Err(titan_exec::ENFORCEMENT_UNAVAILABLE.into());')
-# v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: rustfmt reflowed the
+# v6.4.0 AP6.4 â€” Anchor nachgezogen, keine AbschwÃ¤chung: rustfmt reflowed the
 # map take; both the take and its missing-map error stay pinned.
 need('rust-core', core, 'take_map("TITAN_EXEC_STATE")')
 need('rust-core', core, '"TITAN_EXEC_STATE missing"')
@@ -109,7 +163,7 @@ need('rust-core', core, 'titan_exec_offsets_match_ebpf_slots(&offsets)')
 need('rust-core', btf, 'u16::from_le_bytes')
 need('rust-core', btf, 'u32::from_le_bytes')
 need('rust-core', btf, 'pub const MAX_VMLINUX_BTF_BYTES: usize = 64 * 1024 * 1024;')
-# v6.4.0 AP6.4 — Anchor nachgezogen, keine Abschwächung: the gated attach call
+# v6.4.0 AP6.4 â€” Anchor nachgezogen, keine AbschwÃ¤chung: the gated attach call
 # keeps both hooks and now hands the pinned links over (link_handoff arguments).
 need_match('rust-core', core, 'Titan hooks attach only on active BPF LSM, valid offsets and supported hook arity',
            r'if titan_exec\.offsets_valid && titan_slots_supported && bpf_lsm_active \{.*?attach_titan_exec_lsm\(\s*&mut ebpf,\s*btf,\s*links_dir\.as_deref\(\),\s*&mut handoff\.counters,\s*\)')
@@ -124,10 +178,10 @@ need('rust-core', core, 'fn require_cell_lsm(&self) -> Result<(), BoxError> {')
 # Go control plane: settings namespace (v14, default off), read-only status/event
 # API, strict parsers, capability sentinel and the fail-closed enforcement gate.
 need('go-ipc', ipc, 'var ErrTitanExecUnavailable = errors.New("titan-exec capability unavailable")')
-need('go-ipc', ipc, 'func (c *CoreClient) TitanExecEvents() (string, error) {')
-need('go-ipc', ipc, 'func (c *CoreClient) TitanExecStatus() (TitanExecCoreStatus, error) {')
+need('go-ipc', ipc, 'func (c *Client) TitanExecEvents() (string, error) {')
+need('go-ipc', ipc, 'func (c *Client) TitanExecStatus() (TitanExecCoreStatus, error) {')
 need('go-ipc', ipc, 'func parseTitanExecCoreStatus(payload string) (TitanExecCoreStatus, error) {')
-need('go-events', events, 'func parseCoreTitanExecEvents(payload string) (events []CoreTitanExecEvent, dropped uint64, err error) {')
+need('go-events', read('control/internal/titan/exec/events.go'), 'func ParseCoreTitanExecEvents(payload string) (events []CoreTitanExecEvent, dropped uint64, err error) {')
 need('go-settings', settings, 'func defaultTitanExecFabricSettings() TitanExecFabricSettings {')
 need_match('go-settings', settings, 'titan_exec defaults are disabled and off',
            r'func defaultTitanExecFabricSettings\(\) TitanExecFabricSettings \{.*?Enabled:\s+false,.*?Mode:\s+TitanExecModeOff,')
@@ -136,18 +190,18 @@ need_match('go-settings', settings, 'titan_exec defaults are disabled and off',
 # otherwise a legitimate v15 upgrade fails the P1 gate. The titan_exec migration
 # note below still proves the P1 namespace migration exists in v15.
 need_match('go-settings', runtime, 'settings schema version is at least v15 (P2 parser_cells migration)',
-           r'const fabricSettingsVersion = (?:1[5-9]|[2-9][0-9])')
+           r'const FabricSettingsVersion = (?:1[5-9]|[2-9][0-9])')
 need('go-settings', runtime, 'titan_exec namespace added with enabled=false and mode=off')
 need('go-schema', schema, '{module: "titan_exec", group: "Kernel Exec Gate", key: "enabled"')
-need('go-syncer', syncer, 'type titanExecPolicySyncer struct {')
-need('go-syncer', syncer, 'func NewTitanExecPolicySyncer(')
-need('go-syncer', syncer_status, 'func titanExecEnforcementUnavailable(plan titanExecPolicyPlan, status TitanExecCoreStatus) (reason, state string, unavailable bool) {')
+need('go-syncer', syncer, 'type PolicySyncer struct {')
+need('go-syncer', syncer, 'func NewPolicySyncer(')
+need('go-syncer', syncer_status, 'func EnforcementUnavailable(plan PolicyPlan, status coreipc.TitanExecCoreStatus) (reason, syncState string, unavailable bool) {')
 need('go-syncer', syncer_status, 'if plan.Mode == 0 {')
 need('go-syncer', syncer_status, 'BPF-LSM is not active in the running kernel; add bpf to the lsm= kernel command line and reboot before enforcing')
-need('go-syncer', syncer_status, 'func (s *titanExecPolicySyncer) finishEnforcementUnavailable(')
-need('go-syncer', syncer_status, 'TitanExecSyncStateInactive')
+need('go-syncer', syncer_status, 'func (s *PolicySyncer) finishEnforcementUnavailable(')
+need('go-syncer', syncer_status, 'SyncStateInactive')
 need('go-xdr', xdr, 'func (e *XDREngine) TitanExecPolicyStatus() TitanExecSyncStatus {')
-need('go-xdr', xdr, 'e.titanExec = NewTitanExecPolicySyncer(titanExecCore, state, runtime, titanExecPlanDeps{})')
+need('go-xdr', xdr, 'e.titanExec = NewTitanExecPolicySyncer(titanExecCore, titanExecEventSink(state), runtime, newTitanExecPlanDeps(state))')
 need('go-xdr', xdr, 'func (e *XDREngine) titanExecSensorState() string {')
 need('go-xdr', xdr, 'case errors.Is(drainErr, ErrTitanExecUnavailable):')
 need_match('go-state', state, 'status snapshot carries the bounded titan_exec field',
@@ -175,7 +229,61 @@ root=Path(sys.argv[1])
 missing=[]
 
 def read(relative):
-    return (root/relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    # Welle 4 / Titan S1+S2: integrity and exec-gate syncer moved into Layer 3.
+    # titan_exec_settings matches the settings prefix above first.
+    if name.startswith('titan_exec_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'exec').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    if name.startswith('titan_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'integrity').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
     if anchor not in text:
@@ -198,7 +306,7 @@ titan=read('rust/gedefense-ebpf/src/titan_exec.rs')
 need('titan-exec', titan, 'fn titan_path_denied(path: &[u8]) -> bool {')
 need('titan-exec', titan, 'if index == 0 {\n        return true;')
 need('titan-exec', titan, 'rest.starts_with(UNTRUSTED_ROOT_TMP)')
-need('titan-exec', titan, 'fn titan_untrusted_file(file: &TitanFile, offsets: &TitanOffsets) -> Option<TitanUntrusted> {')
+need('titan-exec', titan, 'pub(super) fn titan_untrusted_file(\n    file: &TitanFile,\n    offsets: &TitanOffsets,\n) -> Option<TitanUntrusted> {')
 need('titan-exec', titan, 'dentry = titan_probe(dentry, offsets.dentry_parent)?;')
 need('titan-exec', titan, 'let untrusted = match titan_untrusted_file(&file, &offsets) {')
 
@@ -226,7 +334,61 @@ root=Path(sys.argv[1])
 missing=[]
 
 def read(relative):
-    return (root/relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    # Welle 4 / Titan S1+S2: integrity and exec-gate syncer moved into Layer 3.
+    # titan_exec_settings matches the settings prefix above first.
+    if name.startswith('titan_exec_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'exec').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    if name.startswith('titan_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'integrity').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
     if anchor not in text:
@@ -261,7 +423,61 @@ root=Path(sys.argv[1])
 missing=[]
 
 def read(relative):
-    return (root/relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    # Welle 4 / Titan S1+S2: integrity and exec-gate syncer moved into Layer 3.
+    # titan_exec_settings matches the settings prefix above first.
+    if name.startswith('titan_exec_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'exec').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    if name.startswith('titan_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'integrity').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    return path.read_text(encoding='utf-8')
 
 def need(component, text, anchor):
     if anchor not in text:
@@ -271,13 +487,12 @@ def need_match(component, text, label, pattern):
     if re.search(pattern, text, re.S) is None:
         missing.append(f'{component}: {label}')
 
-events=read('control/titan_exec_events.go')
-xdr=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('xdr*.go')) if not p.name.endswith('_test.go'))
+events=read('control/internal/titan/exec/events.go')
 settings=read('control/titan_exec_settings.go')
 
-need('go-events', events, 'func decodeTitanExecComm(field string) (string, error) {')
-need('go-events', events, 'sanitizeTitanExecComm(decoded[:end])')
-need('go-xdr', xdr, 'func sanitizeTitanExecComm(raw []byte) string {')
+need('go-events', events, 'func DecodeComm(field string) (string, error) {')
+need('go-events', events, 'SanitizeComm(decoded[:end])')
+need('go-events', events, 'func SanitizeComm(raw []byte) string {')
 need_match('go-settings', settings, 'enabled mode=off policies with rules are rejected (drafts stay allowed)',
            r'if in\.Enabled && mode == 0 &&[\s\S]{0,220}?len\(in\.ExecRoots\) > 0')
 
@@ -325,7 +540,61 @@ import sys
 root=Path(sys.argv[1])
 missing=[]
 def read(relative):
-    return (root/relative).read_text(encoding='utf-8')
+    path = root / relative
+    if path.is_file():
+        return path.read_text(encoding='utf-8')
+    # Welle 6: a split Rust module (foo.rs -> foo/{mod,*.rs}) stays covered as a
+    # whole source set, so security anchors survive a module-only refactor.
+    if relative.startswith('rust/') and relative.endswith('.rs'):
+        module_dir = path.with_suffix('')
+        if module_dir.is_dir():
+            parts = sorted(module_dir.rglob('*.rs'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    name = relative.rsplit('/', 1)[-1]
+    # Welle 3A: the VGT5 parser-cell client core moved into internal/parsercells.
+    if name.startswith('parser_cells_client'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'parsercells').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 3B: capture-helper wire/client/server moved into internal/capture.
+    if name.startswith('capture_helper'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'capture').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    # Welle 2A/2B: coreipc, evidence, testmode, settings and policy moved into
+    # internal packages. Read the extracted package source set (split files stay
+    # covered) so anchors remain enforced after moves.
+    prefixes = (
+        ('coreipc', ('coreipc',)),
+        ('evidence', ('evidence_', 'forensics', 'chronos_fim', 'pqc_evidence')),
+        ('testmode', ('test_mode',)),
+        ('settings', ('runtime_settings', 'fabric_', 'module_settings', 'module_', 'styx_settings',
+                      'styx_policy_plan', 'titan_exec_settings', 'witness_settings', 'lockdown_settings',
+                      'parser_cells_settings', 'trust_fabric', 'hardening_fabric', 'integrity_fabric',
+                      'forensics_fabric', 'system_fabric', 'threat_intel_fabric', 'detection_fabric')),
+        ('policy', ('policy', 'release_', 'transactions', 'permit_', 'response_engine', 'explainability')),
+    )
+    for sub, key_prefixes in prefixes:
+        if name.startswith(key_prefixes):
+            parts = sorted(p for p in (root / 'control' / 'internal' / sub).glob('*.go') if not p.name.endswith('_test.go'))
+            if parts:
+                return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    for sub in ('coreipc', 'evidence', 'testmode', 'settings', 'policy', 'integrity'):
+        candidate = root / 'control' / 'internal' / sub / name
+        if candidate.is_file():
+            return candidate.read_text(encoding='utf-8')
+    # Welle 4 / Titan S1+S2: integrity and exec-gate syncer moved into Layer 3.
+    # titan_exec_settings matches the settings prefix above first.
+    if name.startswith('titan_exec_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'exec').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    if name.startswith('titan_'):
+        parts = sorted(p for p in (root / 'control' / 'internal' / 'titan' / 'integrity').glob('*.go') if not p.name.endswith('_test.go'))
+        if parts:
+            return ''.join(p.read_text(encoding='utf-8') for p in parts)
+    return path.read_text(encoding='utf-8')
 def need(component, text, anchor):
     if anchor not in text:
         missing.append(f'{component}: {anchor}')
@@ -359,7 +628,7 @@ need('rust-ebpf-maps', maps, 'IPV6_GUARD_FRAGMENT_DROPS')
 need('rust-ebpf-maps', maps, 'IPV6_GUARD_EXT_HEADER_DROPS')
 poller=read('rust/gedefense-core/src/poller.rs')
 need('rust-poller', poller, 'ipv6_fragment_drops')
-go_sys=read('control/xdr_systemd_services.go')
+go_sys=read('control/internal/xdr/core/systemd_services.go')
 need('go-systemd', go_sys, 'func verifiedCoreSystemdService(pid int) (string, bool) {')
 need('go-systemd', go_sys, 'func coreSystemdServiceVerified(entry maintenanceProc) bool {')
 need('go-systemd', go_sys, '"/system.slice/"')
@@ -367,7 +636,7 @@ if '.Comm ==' in go_sys or 'entry.Comm' in go_sys:
     missing.append('go-systemd: comm must not be a protection input')
 go_maint=read('control/xdr_ransom.go')
 need('go-maintenance', go_maint, 'if event.Reason == RansomReasonRenameStorm {')
-need('go-maintenance', go_maint, 'coreSystemdServiceProbe(event.TGID)')
+need('go-maintenance', go_maint, 'verifiedCoreSystemdService(event.TGID)')
 go_ingress=read('control/coreipc_network.go')
 need('go-ingress', go_ingress, 'IPv6FragmentDrops')
 need('go-ingress', go_ingress, 'IPv6ExtHeaderDrops')

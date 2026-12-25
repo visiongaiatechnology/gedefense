@@ -8,10 +8,11 @@ import (
 	"log"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/deception"
+	"github.com/visiongaiatechnology/gedefense/control/internal/state"
 )
 
 func (e *XDREngine) protectedPaths() []string {
@@ -35,8 +36,16 @@ func (e *XDREngine) Run(ctx context.Context) {
 	defer e.workers.Wait()
 
 	// Kernel-observed deception canaries: fanotify events become incidents and
-	// reversible responses without any manual API call.
-	StartCanarySensor(ctx, e.core, e.deception, e.state)
+	// reversible responses without any manual API call. The old nil-deception
+	// and nil-core guards are preserved; a nil State stays a nil EventSink
+	// instead of a typed nil.
+	if e.deception != nil {
+		var events state.EventSink
+		if e.state != nil {
+			events = e.state
+		}
+		deception.StartCanarySensor(ctx, e.core, e.deception.Engine, events)
+	}
 	// S20: bounded syslog saturation/timestamp-skew watcher. It is read-only and
 	// independent of the XDR worker queues; a missing syslog file yields no
 	// telemetry rather than a fake clean result.
@@ -758,31 +767,4 @@ func (e *XDREngine) titanExecCapabilityKnown() bool {
 	e.titanExecMu.Lock()
 	defer e.titanExecMu.Unlock()
 	return e.titanExecCapability == titanExecCapabilityAvailable
-}
-
-// sanitizeTitanExecComm renders a raw kernel task name for operator surfaces.
-// PR_SET_NAME lets a process choose arbitrary bytes, so the parser accepts them
-// unconditionally (§3.2 comm contract); this renderer replaces every invalid or
-// non-printable rune with '?' so the value can never forge a line or a field
-// separator, while valid printable UTF-8 stays unchanged. It always terminates
-// and never grows the value beyond its raw byte length.
-func sanitizeTitanExecComm(raw []byte) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var builder strings.Builder
-	builder.Grow(len(raw))
-	for len(raw) > 0 {
-		character, size := utf8.DecodeRune(raw)
-		switch {
-		case character == utf8.RuneError && size == 1:
-			builder.WriteByte('?')
-		case strconv.IsPrint(character):
-			builder.WriteRune(character)
-		default:
-			builder.WriteByte('?')
-		}
-		raw = raw[size:]
-	}
-	return builder.String()
 }

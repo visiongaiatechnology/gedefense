@@ -178,7 +178,7 @@ func validateQuarantinePath(path string, policy quarantinePolicy) error {
 	clean := filepath.Clean(path)
 	if path == "" || len(path) > 2048 || !filepath.IsAbs(path) ||
 		clean != path || strings.ContainsRune(path, '\x00') ||
-		policy.pathForbidden(clean) || policy.pathOutsideAllowedRoots(clean) {
+		policy.PathForbidden(clean) || policy.PathOutsideAllowedRoots(clean) {
 		return errors.New("quarantine path is invalid")
 	}
 	return nil
@@ -187,7 +187,7 @@ func validateQuarantinePath(path string, policy quarantinePolicy) error {
 // quarantinePathForbidden keeps the compiled-in rule set available for callers
 // that have no published policy.
 func quarantinePathForbidden(path string) bool {
-	return quarantinePolicy{}.pathForbidden(path)
+	return quarantinePolicy{}.PathForbidden(path)
 }
 
 // validateQuarantinePathBuiltin applies only the immutable rules. The malware

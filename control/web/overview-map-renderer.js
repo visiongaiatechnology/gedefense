@@ -4,7 +4,7 @@ import world from './vendor/jsvectormap/maps/world-merc.js';
 import { LIMITS, stateFor } from './overview-map-data.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const COLORS = Object.freeze({ blocked: '#ff3366', suspicious: '#ffaa00', tracked: '#00f3ff' });
+const COLORS = Object.freeze({ blocked: '#ff3366', suspicious: '#ffaa00', tracked: 'var(--v7-accent, #a78bfa)' });
 const WIDTH = 900;
 const HEIGHT = 583.0802520919394;
 
@@ -46,12 +46,12 @@ export class OverviewMapRenderer {
     for (const [kind, color] of Object.entries(COLORS)) {
       const gradient = svgNode('linearGradient', { id: `overview-gradient-${kind}`, x1: '0%', y1: '0%', x2: '100%', y2: '0%' });
       gradient.append(svgNode('stop', { offset: '0%', 'stop-color': color, 'stop-opacity': '.85' }),
-        svgNode('stop', { offset: '100%', 'stop-color': '#00f3ff', 'stop-opacity': '.4' }));
+        svgNode('stop', { offset: '100%', 'stop-color': 'var(--v7-accent, #a78bfa)', 'stop-opacity': '.45' }));
       defs.append(gradient);
     }
     const glow = svgNode('radialGradient', { id: 'overview-origin-glow' });
-    glow.append(svgNode('stop', { offset: '0%', 'stop-color': '#00f3ff', 'stop-opacity': '.8' }),
-      svgNode('stop', { offset: '100%', 'stop-color': '#00f3ff', 'stop-opacity': '0' }));
+    glow.append(svgNode('stop', { offset: '0%', 'stop-color': 'var(--v7-accent, #a78bfa)', 'stop-opacity': '.78' }),
+      svgNode('stop', { offset: '100%', 'stop-color': 'var(--v7-accent, #a78bfa)', 'stop-opacity': '0' }));
     defs.append(glow);
     this.viewport = svgNode('g');
     const countries = svgNode('g', { class: 'overview-world-countries' });
@@ -171,7 +171,7 @@ export class OverviewMapRenderer {
         'data-source': source.ip, 'data-ips': entries.map(item => item.ip).join(','), tabindex: '0', role: 'button',
         'aria-label': `${source.ip} · ${source.country || source.countryCode} · ${entries.length}` });
       group.append(svgNode('circle', { class: 'overview-sonar-pulse', r: entries.length > 1 ? 13 : 9, fill: color }),
-        svgNode('circle', { r: entries.length > 1 ? 8.5 : 5, fill: '#060e1a', stroke: color, 'stroke-width': '1.2' }),
+        svgNode('circle', { r: entries.length > 1 ? 8.5 : 5, fill: 'var(--bg-deep, #06050b)', stroke: color, 'stroke-width': '1.2' }),
         svgNode('circle', { r: entries.length > 1 ? 4.2 : 3.2, fill: color, class: 'overview-marker-core' }));
       if (entries.length > 1) group.append(svgNode('text', { y: '2.8', 'text-anchor': 'middle', class: 'overview-cluster-count' }, String(entries.length)));
       this.markers.append(group);
@@ -179,8 +179,8 @@ export class OverviewMapRenderer {
     if (origin) {
       this.hub.setAttribute('transform', `translate(${origin.join(' ')})`);
       this.hub.append(svgNode('circle', { r: 28, fill: 'url(#overview-origin-glow)' }),
-        svgNode('circle', { r: 14, class: 'overview-origin-ping', fill: 'none', stroke: '#00f3ff', 'stroke-width': '1.2' }),
-        svgNode('circle', { r: 8, fill: '#00f3ff26', stroke: '#00ffaa', 'stroke-width': '1.5' }),
+        svgNode('circle', { r: 14, class: 'overview-origin-ping', fill: 'none', stroke: 'var(--v7-accent, #a78bfa)', 'stroke-width': '1.2' }),
+        svgNode('circle', { r: 8, fill: 'color-mix(in srgb, var(--v7-accent, #a78bfa) 22%, transparent)', stroke: '#00ffaa', 'stroke-width': '1.5' }),
         svgNode('circle', { r: 4.5, fill: '#00ffaa' }),
         svgNode('text', { y: -18, 'text-anchor': 'middle', class: 'overview-origin-label' }, this.hostLabel));
     }

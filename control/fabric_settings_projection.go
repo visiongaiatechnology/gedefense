@@ -1,10 +1,7 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"reflect"
-	"sort"
 )
 
 // Fabric settings module projections split out of fabric_settings.go
@@ -179,17 +176,6 @@ func (s *APIServer) fabricModuleApplyState(settings RuntimeSettings, module stri
 	return "applied"
 }
 
-// equalThreatIntelSettings compares a published revision with the persisted one
-// so the module can report an honest apply state.
-func equalThreatIntelSettings(a, b ThreatIntelFabricSettings) bool {
-	left, errLeft := json.Marshal(a)
-	right, errRight := json.Marshal(b)
-	if errLeft != nil || errRight != nil {
-		return false
-	}
-	return bytes.Equal(left, right)
-}
-
 // fabricModuleDetails exposes module-specific presentation data that must not
 // participate in the settings diff, such as the L7 rule catalogue and the
 // computed inspection memory budget.
@@ -258,7 +244,7 @@ func (s *APIServer) fabricModuleDetails(module string) map[string]any {
 			"core_ms":     settings.Core.RequestTimeoutMillis,
 		}
 		if s.core != nil {
-			details["core_deadline_ms"] = s.core.deadline().Milliseconds()
+			details["core_deadline_ms"] = s.core.Deadline().Milliseconds()
 		}
 		return details
 	}
@@ -324,8 +310,8 @@ func (s *APIServer) fabricModuleDetails(module string) map[string]any {
 				"roots":   settings.FIM.Roots,
 			},
 			"packages": map[string]any{
-				"database_root":   s.packages.dbRoot,
-				"filesystem_root": s.packages.fsRoot,
+				"database_root":   s.packages.DatabaseRoot(),
+				"filesystem_root": s.packages.FilesystemRoot(),
 				"available":       s.packages.Status().Available,
 			},
 		}
@@ -343,9 +329,16 @@ func (s *APIServer) fabricModuleDetails(module string) map[string]any {
 	}
 	if module == "hardening" {
 		settings := effectiveHardeningSettings(s.settings.Get())
-		posture := s.hardening.Collect(s.state.Snapshot(), s.bootTrust.Collect())
+		snapshot := s.state.Snapshot()
+		posture := s.hardening.Collect(HardeningPostureInputs{
+			FIMEnabled:      snapshot.FIM.Enabled,
+			FIMHealth:       snapshot.FIM.Health,
+			EvidenceEnabled: snapshot.Evidence.Enabled,
+			EvidenceHealthy: snapshot.Evidence.Healthy,
+			EvidenceError:   snapshot.Evidence.Error,
+		}, s.bootTrust.Collect())
 		posture.Checks = append(posture.Checks, packageIntegrityPostureCheck(s.packages.Status()))
-		summarized := summarizeHardening(posture.CollectedAt, posture.Checks, settings.Posture.thresholds())
+		summarized := summarizeHardening(posture.CollectedAt, posture.Checks, settings.Posture.Thresholds())
 		details := map[string]any{
 			"posture": map[string]any{
 				"score":            summarized.Score,
@@ -370,22 +363,6 @@ func (s *APIServer) fabricModuleDetails(module string) map[string]any {
 		return details
 	}
 	return nil
-}
-
-// sysctlControlCatalog publishes the closed control vocabulary so the dashboard
-// renders the real allowlist instead of a hand-maintained copy.
-func sysctlControlCatalog() []map[string]any {
-	out := make([]map[string]any, 0, len(sysctlControlDefinitions))
-	for id, definition := range sysctlControlDefinitions {
-		keys := make([]string, 0, len(definition.Values))
-		for key := range definition.Values {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		out = append(out, map[string]any{"id": id, "keys": keys, "mask": definition.Mask})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i]["id"].(string) < out[j]["id"].(string) })
-	return out
 }
 
 // --------------------------------------------------- titan_exec module projection

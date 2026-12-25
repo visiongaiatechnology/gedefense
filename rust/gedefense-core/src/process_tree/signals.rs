@@ -349,6 +349,11 @@ pub(crate) fn signal_process_tree(
     if protected_proc_entry(root_entry, root_exe.as_deref(), own_pid) {
         return Err("kill tree root is protected".into());
     }
+    if rule == "XDR.RANSOM_RENAME_STORM"
+        && super::panel_maintenance_verified(root_pid).unwrap_or(false)
+    {
+        return Err("kill tree root is protected (verified panel maintenance)".into());
+    }
     // FIND-018: the tree snapshot must not have raced a PID reuse between the
     // caller's identity proof and the actual signaling.
     if proc_start_ticks(root_pid)? != expected_start {

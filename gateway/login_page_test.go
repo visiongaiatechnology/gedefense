@@ -34,25 +34,32 @@ func TestLoginPageRendersTheAttestedFacts(t *testing.T) {
 		}
 	}
 
-	// The card matrix, the hero claim and the glow are gone. Each was a pattern the
-	// design standard names explicitly, and each would otherwise creep back.
+	// The card matrix, the retired hero claim, the full-shell glass and the decorative
+	// grid are gone. The v2 smoke glass belongs only to the scoped stage and terminal
+	// and is asserted in login_v7_test.go; it must not creep back onto the shell.
 	for _, forbidden := range []string{
 		"At kernel speed", "Host defense.", // the hero claim
 		`class="stack"`,      // the three-card matrix
 		"KERNEL", "RESPONSE", // the card contents
-		"--stroke",        // the outlined second headline
-		"backdrop-filter", // glassmorphism over the whole shell
-		"42px 42px",       // the decorative background grid
+		"--stroke",  // the outlined second headline
+		"42px 42px", // the decorative background grid
 	} {
 		if strings.Contains(rendered, forbidden) {
 			t.Errorf("the login page still carries the removed pattern %q", forbidden)
 		}
 	}
 
-	// Exactly one primary button: a second would split the focus budget on a surface
-	// whose whole job is one submission.
-	if count := strings.Count(rendered, "<button"); count != 1 {
-		t.Errorf("the page renders %d buttons, want exactly 1", count)
+	// Exactly one submit button: a second would split the focus budget on a surface
+	// whose whole job is one submission. The only other button is the password eye,
+	// which must stay type="button" so it can never submit the form.
+	if count := strings.Count(rendered, "<button"); count != 2 {
+		t.Errorf("the page renders %d buttons, want exactly 2 (1 submit + 1 password eye)", count)
+	}
+	if count := strings.Count(rendered, `<button type="submit"`); count != 1 {
+		t.Errorf("the page renders %d submit buttons, want exactly 1", count)
+	}
+	if count := strings.Count(rendered, `<button type="button" id="pwToggle"`); count != 1 {
+		t.Errorf("the page renders %d password-eye buttons, want exactly 1", count)
 	}
 }
 
@@ -105,6 +112,10 @@ func TestLoginCopyIsCompleteInEveryLanguage(t *testing.T) {
 		fields := map[string]string{
 			"ProductSub": copy.ProductSub, "Title": copy.Title, "Intro": copy.Intro,
 			"Failed": copy.Failed, "PasswordLabel": copy.PasswordLabel, "Submit": copy.Submit,
+			"LeadStatement": copy.LeadStatement, "LeadSub": copy.LeadSub,
+			"Badge": copy.Badge, "TrustAria": copy.TrustAria,
+			"ShowPassword": copy.ShowPassword, "HidePassword": copy.HidePassword,
+			"CapsLock":     copy.CapsLock,
 			"FactsHeading": copy.FactsHeading, "HostLabel": copy.HostLabel, "HostNote": copy.HostNote,
 			"ChannelLabel": copy.ChannelLabel, "ChannelTLS": copy.ChannelTLS,
 			"ChannelPlain": copy.ChannelPlain, "ChannelNote": copy.ChannelNote,

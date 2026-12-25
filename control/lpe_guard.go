@@ -402,7 +402,7 @@ func (e *LPEGuardEngine) applySocketPolicy(plan lpePlan) ([]lpeguard.SocketPolic
 		if entry.Flags == 0 {
 			continue
 		}
-		if err := e.core.lpeCellPolicySet(entry.CgroupID, entry.Flags); err != nil {
+		if err := lpeCellPolicySet(e.core, entry.CgroupID, entry.Flags); err != nil {
 			result = errors.Join(result, fmt.Errorf("cgroup %d: %w", entry.CgroupID, err))
 			appliedRows = append(appliedRows, entry)
 			continue
@@ -512,9 +512,10 @@ func appendUniqueString(values []string, value string) []string {
 }
 
 // lpeCellPolicySet sends the 6.1.0 socket-deny flag word through the existing
-// CELL_POLICY_SET command family. It is a distinct method because the historical
-// CellPolicySet client validation accepts only the pre-6.1.0 bit 0.
-func (c *CoreClient) lpeCellPolicySet(cgroupID uint64, flags uint8) error {
+// CELL_POLICY_SET command family. It is a distinct root function because the
+// historical CellPolicySet client validation accepts only the pre-6.1.0 bit 0
+// and the flag word is validated against the Layer-3 lpeguard policy.
+func lpeCellPolicySet(c *CoreClient, cgroupID uint64, flags uint8) error {
 	if c == nil {
 		return errors.New("privileged core client is nil")
 	}
@@ -527,7 +528,7 @@ func (c *CoreClient) lpeCellPolicySet(cgroupID uint64, flags uint8) error {
 	if err := lpeguard.ValidateFlags(flags); err != nil {
 		return err
 	}
-	response, err := c.command("CELL_POLICY_SET", strconv.FormatUint(cgroupID, 10), strconv.FormatUint(uint64(flags), 10))
+	response, err := c.Command("CELL_POLICY_SET", strconv.FormatUint(cgroupID, 10), strconv.FormatUint(uint64(flags), 10))
 	if err != nil {
 		return err
 	}

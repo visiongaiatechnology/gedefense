@@ -245,8 +245,10 @@ func ShadowParseSummary(document *TUFShadowFeedDocument) string {
 // SandboxShadowParseFeed runs the bounded Go shadow parser and, when an active
 // ParserCellManager with a provisioned "feed-bundle" profile is attached,
 // stages and executes the untrusted payload inside an ephemeral seccomp/namespace
-// helper cell first.
-func (m *ParserCellManager) SandboxShadowParseFeed(raw []byte, maxEntries int, maxBytes int64) (*TUFShadowFeedDocument, error) {
+// helper cell first. Welle 3D-4 (S4e): the manager moved into the Layer-3
+// package internal/parsercells, so the helper is a free root function taking the
+// manager as its first argument (it has no callers; the capability is kept).
+func SandboxShadowParseFeed(m *ParserCellManager, raw []byte, maxEntries int, maxBytes int64) (*TUFShadowFeedDocument, error) {
 	doc, err := ShadowParseFeedBytes(raw, DefaultTUFShadowLimits(maxEntries, maxBytes))
 	if err != nil {
 		return nil, err

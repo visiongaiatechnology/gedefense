@@ -91,10 +91,10 @@ func TestFabricIntegrityHotRevisionReachesEngines(t *testing.T) {
 	if err := applyIntegrityPolicies(live, fim, chronos, packages, ledger); err != nil {
 		t.Fatal(err)
 	}
-	if policy := fim.policySnapshot(); policy.maxFindings != 42 || policy.maxFileBytes != 2<<20 {
+	if policy := fim.PolicySnapshot(); policy.MaxFindings != 42 || policy.MaxFileBytes != 2<<20 {
 		t.Fatalf("FIM policy not projected: %+v", policy)
 	}
-	if policy := chronos.policySnapshot(); policy.maxFiles != 77 || policy.batchSize != 7 {
+	if policy := chronos.PolicySnapshot(); policy.MaxFiles != 77 || policy.BatchSize != 7 {
 		t.Fatalf("Chronos policy not projected: %+v", policy)
 	}
 	if policy := ledger.Policy(); policy.MaxBytes != 8<<20 || policy.APIRecentMax != 200 {
@@ -318,7 +318,7 @@ func TestIntegrityDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 	legacy.FabricVersion = 5
 	legacy.Integrity = nil
 	legacy.Kinetic.VelocityLimit = 654
-	mac, err := seeded.mac(legacy)
+	mac, err := seeded.MAC(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}

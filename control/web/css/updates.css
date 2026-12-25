@@ -47,15 +47,15 @@
   place-items: center;
   padding: 1.6rem 1.1rem;
   text-align: center;
-  border: 1px dashed rgba(102, 239, 255, 0.32);
+  border: 1px dashed color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 72%, #ffffff) 32%, transparent);
   border-radius: var(--radius-md);
-  background: rgba(8, 25, 44, 0.42);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 6%, var(--bg-deep, #06050b)) 42%, transparent);
   transition: border-color .15s ease, background-color .15s ease;
 }
 
 .updates-dropzone.is-dragging {
   border-color: var(--highlight-cyan);
-  background: rgba(24, 66, 100, 0.5);
+  background: color-mix(in srgb, var(--v7-accent) 50%, transparent);
 }
 
 .updates-dropzone-title { font-weight: 700; letter-spacing: .01em; }
@@ -86,7 +86,7 @@
   padding: .7rem .8rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  background: rgba(5, 17, 32, 0.7);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 70%, transparent);
 }
 
 .updates-progress[hidden] { display: none; }
@@ -94,7 +94,7 @@
 .updates-progress-track {
   height: .55rem;
   border-radius: 999px;
-  background: rgba(110, 139, 158, 0.24);
+  background: color-mix(in srgb, var(--v7-accent) 24%, transparent);
   overflow: hidden;
 }
 
@@ -222,7 +222,7 @@
   padding: .55rem .8rem;
   text-align: left;
   vertical-align: middle;
-  border-bottom: 1px solid rgba(76, 201, 255, 0.08);
+  border-bottom: 1px solid color-mix(in srgb, var(--v7-accent) 8%, transparent);
   white-space: nowrap;
 }
 

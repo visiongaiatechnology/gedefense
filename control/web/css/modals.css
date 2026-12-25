@@ -1,6 +1,6 @@
 /* DETAIL DRAWER */
 .drawer-backdrop {
-  position: fixed; inset: 0; background: rgba(2, 6, 14, 0.65);
+  position: fixed; inset: 0; background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 65%, transparent);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   z-index: 90; opacity: 0; transition: opacity 0.2s ease;
 }
@@ -46,7 +46,7 @@
 }
 .drawer-meta-item {
   padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: rgba(3, 8, 16, 0.4);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 40%, transparent);
 }
 .drawer-meta-item span {
   display: block; font-size: 0.62rem; color: var(--muted); text-transform: uppercase; margin-bottom: 4px;
@@ -57,7 +57,7 @@
 
 .correlation-node {
   padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: rgba(3, 8, 16, 0.5); display: grid; gap: 6px; margin-bottom: 8px;
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 50%, transparent); display: grid; gap: 6px; margin-bottom: 8px;
 }
 .node-header {
   display: flex; justify-content: space-between; align-items: center;
@@ -72,11 +72,11 @@ dialog {
   width: min(540px, calc(100% - 32px)); padding: 0;
   border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
   background: var(--bg-elevated); color: var(--text);
-  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7), 0 0 30px rgba(76, 201, 255, 0.1);
+  box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7), 0 0 30px color-mix(in srgb, var(--v7-accent) 10%, transparent);
   overflow: hidden;
 }
 dialog::backdrop {
-  background: rgba(2, 6, 14, 0.75);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 75%, transparent);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 dialog form { padding: 28px; }
@@ -95,7 +95,7 @@ dialog form { padding: 28px; }
 .preflight-item {
   display: flex; align-items: center; gap: 10px;
   padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm);
-  background: rgba(3, 8, 16, 0.4); font-size: 0.76rem;
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 40%, transparent); font-size: 0.76rem;
 }
 .preflight-mark { font-weight: 800; width: 16px; text-align: center; }
 
@@ -108,7 +108,7 @@ dialog form { padding: 28px; }
 .toast {
   pointer-events: auto;
   border: 1px solid var(--line); border-left: 4px solid var(--primary-ice);
-  border-radius: var(--radius-sm); background: rgba(7, 17, 31, 0.95);
+  border-radius: var(--radius-sm); background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 95%, transparent);
   backdrop-filter: blur(16px);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
   padding: 14px 16px; font-size: 0.76rem;
@@ -124,7 +124,7 @@ dialog form { padding: 28px; }
 
 /* L7 FINDING DETAIL DRAWER & BACKDROP */
 .drawer-backdrop {
-  position: fixed; inset: 0; background: rgba(2, 6, 14, 0.7);
+  position: fixed; inset: 0; background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 70%, transparent);
   backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
   z-index: 90; opacity: 0; transition: opacity 0.22s ease-out; pointer-events: none;
 }
@@ -134,7 +134,7 @@ dialog form { padding: 28px; }
 .l7-detail-drawer {
   position: fixed; top: 0; right: 0; width: min(540px, 92vw); height: 100vh;
   background: var(--bg-elevated); border-left: 1px solid var(--line-strong);
-  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.8), 0 0 30px rgba(76, 201, 255, 0.08);
+  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.8), 0 0 30px color-mix(in srgb, var(--v7-accent) 8%, transparent);
   z-index: 100; transform: translateX(100%);
   transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   display: flex; flex-direction: column; overflow: hidden;
@@ -144,7 +144,7 @@ dialog form { padding: 28px; }
 }
 .drawer-header {
   padding: 20px 24px; border-bottom: 1px solid var(--line);
-  background: rgba(4, 9, 20, 0.7);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 70%, transparent);
 }
 .drawer-body {
   padding: 24px; overflow-y: auto; flex: 1;
@@ -155,35 +155,35 @@ dialog.modal-dialog,
 dialog {
   width: min(590px, calc(100% - 32px));
   border-radius: 17px;
-  border-color: rgba(89, 207, 255, .28);
-  background: linear-gradient(150deg, rgba(7, 22, 40, .99), rgba(3, 13, 25, .99));
-  box-shadow: var(--shadow-float), inset 0 1px 0 rgba(111, 225, 255, .08);
+  border-color: color-mix(in srgb, var(--v7-accent) 28%, transparent);
+  background: linear-gradient(150deg, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)), color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)));
+  box-shadow: var(--shadow-float), inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 72%, #ffffff) 8%, transparent);
 }
-dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) saturate(90%); }
+dialog::backdrop { background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 77%, transparent); backdrop-filter: blur(12px) saturate(90%); }
 .modal-content { padding: 0; }
 .modal-header {
   padding: 22px 24px 17px;
-  border-bottom: 1px solid rgba(83, 190, 234, .12);
+  border-bottom: 1px solid color-mix(in srgb, var(--v7-accent) 12%, transparent);
 }
 .modal-header-brand { display: grid; grid-template-columns: 58px 1fr; gap: 15px; align-items: center; }
-.modal-brand-logo { width: 58px; height: 58px; object-fit: contain; filter: drop-shadow(0 0 12px rgba(68, 194, 244, .13)); }
-.modal-subtitle { margin: 7px 0 0; color: #8ea8bb; font-size: .72rem; line-height: 1.5; }
+.modal-brand-logo { width: 58px; height: 58px; object-fit: contain; filter: drop-shadow(0 0 12px color-mix(in srgb, var(--v7-accent) 13%, transparent)); }
+.modal-subtitle { margin: 7px 0 0; color: var(--v7-accent); font-size: .72rem; line-height: 1.5; }
 .modal-content > form,
 .modal-content > .flex-col { padding: 20px 24px 24px; }
 .modal-action-row { padding-top: 4px; margin-top: 10px; }
 .support-crypto-item {
   padding: 12px;
-  border: 1px solid rgba(81, 188, 232, .12);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 12%, transparent);
   border-radius: 10px;
-  background: rgba(3, 12, 23, .44);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 44%, transparent);
 }
 .preflight-list { gap: 6px; }
-.preflight-item { padding: 10px 12px; background: rgba(3, 12, 23, .48); }
+.preflight-item { padding: 10px 12px; background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 48%, transparent); }
 .preflight-loading { color: var(--primary-ice); }
 .preflight-spinner {
   width: 15px;
   height: 15px;
-  border: 2px solid rgba(91, 212, 255, .16);
+  border: 2px solid color-mix(in srgb, var(--v7-accent) 16%, transparent);
   border-top-color: var(--highlight-cyan);
   border-radius: 50%;
   animation: vgtSpin .75s linear infinite;
@@ -197,7 +197,7 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(1, 7, 14, .66);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 66%, transparent);
   backdrop-filter: blur(12px) saturate(80%);
   -webkit-backdrop-filter: blur(12px) saturate(80%);
   opacity: 0;
@@ -207,12 +207,12 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
 .operation-panel {
   width: min(460px, 100%);
   padding: 26px 26px 22px;
-  border: 1px solid rgba(88, 204, 250, .30);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 30%, transparent);
   border-radius: 18px;
   background:
-    radial-gradient(280px 180px at 50% 0, rgba(56, 185, 235, .11), transparent 72%),
-    linear-gradient(150deg, rgba(7, 23, 42, .99), rgba(3, 13, 25, .99));
-  box-shadow: 0 36px 100px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(109, 225, 255, .08);
+    radial-gradient(280px 180px at 50% 0, color-mix(in srgb, var(--v7-accent) 11%, transparent), transparent 72%),
+    linear-gradient(150deg, color-mix(in srgb, var(--v7-accent) 6%, var(--bg-deep, #06050b)), color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)));
+  box-shadow: 0 36px 100px rgba(0, 0, 0, .65), inset 0 1px 0 color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 72%, #ffffff) 8%, transparent);
   text-align: center;
 }
 .operation-state-icon {
@@ -227,10 +227,10 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
 .operation-orbit {
   position: absolute;
   inset: 3px;
-  border: 1px solid rgba(96, 221, 255, .17);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 17%, transparent);
   border-top-color: var(--highlight-cyan);
   border-radius: 50%;
-  box-shadow: 0 0 24px rgba(60, 195, 241, .10);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--v7-accent) 10%, transparent);
   animation: vgtSpin 1.1s linear infinite;
 }
 .operation-check, .operation-error-mark {
@@ -240,20 +240,20 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
   font-weight: 800;
 }
 .operation-copy h3 { margin: 3px 0 7px; color: #f3faff; font-size: 1.08rem; }
-.operation-copy p:last-child { margin: 0; color: #91aabc; font-size: .74rem; line-height: 1.55; }
+.operation-copy p:last-child { margin: 0; color: var(--v7-accent); font-size: .74rem; line-height: 1.55; }
 .operation-progress {
   height: 3px;
   margin-top: 20px;
   overflow: hidden;
   border-radius: 999px;
-  background: rgba(102, 214, 255, .09);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 72%, #ffffff) 9%, transparent);
 }
 .operation-progress span {
   display: block;
   width: 38%;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, transparent, #55d9ff, transparent);
+  background: linear-gradient(90deg, transparent, var(--v7-accent), transparent);
   animation: operationSweep 1.15s ease-in-out infinite;
 }
 .operation-close { margin-top: 14px; }
@@ -271,12 +271,12 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
 @keyframes vgtSpin { to { transform: rotate(360deg); } }
 
 /* Drawers and notifications */
-.drawer-backdrop { background: rgba(1, 7, 14, .72); }
-.l7-detail-drawer, .detail-drawer { background: linear-gradient(180deg, #071527, #04101e); }
+.drawer-backdrop { background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 72%, transparent); }
+.l7-detail-drawer, .detail-drawer { background: linear-gradient(180deg, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)), color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b))); }
 .toast-region { right: 20px; bottom: 20px; width: min(390px, calc(100% - 40px)); }
 .toast {
   border-radius: 11px;
-  background: rgba(6, 20, 35, .97);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)) 97%, transparent);
   box-shadow: 0 18px 48px rgba(0, 0, 0, .46);
 }
 .preflight-text { min-width: 0; line-height: 1.4; }
@@ -293,8 +293,8 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
   width: min(760px, calc(100% - 32px));
   padding: 0;
   border-radius: 16px;
-  border: 1px solid rgba(82, 199, 255, .16);
-  background: linear-gradient(158deg, rgba(6, 19, 34, .995), rgba(2, 10, 18, .995));
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 16%, transparent);
+  background: linear-gradient(158deg, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)), color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)));
   /* One shadow, consistent with a surface floating above the dashboard, rather than a
      per-element glow. */
   box-shadow: 0 34px 80px -30px rgba(0, 0, 0, .8);
@@ -311,36 +311,36 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
   flex-direction: column;
   gap: 22px;
   padding: 26px 26px 24px;
-  background: linear-gradient(180deg, rgba(9, 28, 48, .6), rgba(4, 14, 26, .3));
-  border-right: 1px solid rgba(82, 199, 255, .1);
+  background: linear-gradient(180deg, color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 7%, var(--bg-deep, #06050b)) 60%, transparent), color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 30%, transparent));
+  border-right: 1px solid color-mix(in srgb, var(--v7-accent) 10%, transparent);
   border-radius: 16px 0 0 16px;
 }
 .auth-mark { display: flex; flex-direction: column; gap: 3px; }
 .auth-sigil { width: 52px; height: 48px; object-fit: contain; margin-bottom: 10px; }
 .auth-wordmark { margin: 0; color: #f2f9ff; font-size: 1.16rem; font-weight: 700; letter-spacing: -.015em; }
-.auth-descriptor { margin: 0; color: #7d99ac; font-size: .64rem; letter-spacing: .14em; text-transform: uppercase; }
+.auth-descriptor { margin: 0; color: var(--v7-accent); font-size: .64rem; letter-spacing: .14em; text-transform: uppercase; }
 
 /* The facts use the same definition-list grammar as the dashboard telemetry rails, so
    the login reads as part of the product rather than as a separate page that happens to
    share a colour. */
 .auth-facts { display: flex; flex-direction: column; gap: 13px; margin: 0; }
 .auth-fact { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; align-items: baseline; }
-.auth-fact dt { color: #6d8ba0; font-size: .58rem; letter-spacing: .13em; text-transform: uppercase; }
+.auth-fact dt { color: var(--v7-accent); font-size: .58rem; letter-spacing: .13em; text-transform: uppercase; }
 .auth-fact dd { margin: 0; min-width: 0; color: #cfe3f0; font-size: .72rem; line-height: 1.45; overflow-wrap: anywhere; }
-.auth-custody { margin: auto 0 0; padding-top: 16px; border-top: 1px solid rgba(82, 199, 255, .09); color: #7d99ac; font-size: .66rem; line-height: 1.55; }
+.auth-custody { margin: auto 0 0; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--v7-accent) 9%, transparent); color: var(--v7-accent); font-size: .66rem; line-height: 1.55; }
 
 /* Right plane: the single action. */
 .auth-grant { display: flex; flex-direction: column; gap: 16px; padding: 26px 24px 24px; }
 .auth-title { margin: 0; color: #f2f9ff; font-size: .92rem; font-weight: 680; letter-spacing: -.005em; }
 .auth-form { display: flex; flex-direction: column; gap: 14px; }
 .auth-field { display: flex; flex-direction: column; gap: 7px; }
-.auth-label { color: #8aa6ba; font-size: .6rem; letter-spacing: .12em; text-transform: uppercase; }
+.auth-label { color: var(--v7-accent); font-size: .6rem; letter-spacing: .12em; text-transform: uppercase; }
 .auth-field input { width: 100%; }
 
 /* The state line reserves its own height so a rejection does not shift the button out
    from under the pointer that just clicked it. */
-.auth-state { margin: 0; min-height: 2.4em; color: #8aa6ba; font-size: .69rem; line-height: 1.5; }
-.auth-state[data-state="pending"] { color: #8aa6ba; }
+.auth-state { margin: 0; min-height: 2.4em; color: var(--v7-accent); font-size: .69rem; line-height: 1.5; }
+.auth-state[data-state="pending"] { color: var(--v7-accent); }
 .auth-state[data-state="rejected"] { color: var(--red); }
 .auth-state[data-state="unreachable"] { color: var(--amber); }
 .auth-state[data-state="accepted"] { color: var(--green); }
@@ -355,14 +355,14 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
   padding: 4px 6px;
   border: 0;
   background: none;
-  color: #6d8ba0;
+  color: var(--v7-accent);
   font: inherit;
   font-size: .66rem;
   text-decoration: underline;
   text-underline-offset: 3px;
   cursor: pointer;
 }
-.auth-dismiss:hover { color: #a8c4d6; }
+.auth-dismiss:hover { color: var(--v7-accent); }
 .auth-dismiss:focus-visible { outline: 2px solid var(--primary-ice); outline-offset: 2px; border-radius: 4px; }
 
 /* Narrow: the composition is re-decided, not compressed. The credential leads because
@@ -374,7 +374,7 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
     gap: 16px;
     padding: 20px 22px 22px;
     border-right: 0;
-    border-top: 1px solid rgba(82, 199, 255, .1);
+    border-top: 1px solid color-mix(in srgb, var(--v7-accent) 10%, transparent);
     border-radius: 0 0 16px 16px;
   }
   .auth-grant { order: 1; padding: 22px 22px 18px; }
@@ -414,9 +414,9 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
   display: block;
   margin-top: 5px;
   padding: 8px 10px;
-  border: 1px solid rgba(120, 190, 255, .2);
+  border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 72%, #ffffff) 20%, transparent);
   border-radius: 7px;
-  background: rgba(4, 15, 29, .55);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 55%, transparent);
   color: #e9f5ff;
   font-size: .72rem;
   overflow-wrap: anywhere;
@@ -424,7 +424,7 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
 .removal-expected-label {
   display: block;
   margin-top: 2px;
-  color: var(--muted, #8ba7bb);
+  color: var(--muted, var(--v7-accent));
   font: 700 .55rem/1.4 "Cascadia Mono", Consolas, monospace;
   letter-spacing: .07em;
   text-transform: uppercase;
@@ -432,8 +432,8 @@ dialog::backdrop { background: rgba(1, 6, 13, .77); backdrop-filter: blur(12px) 
 .removal-phrase {
   margin-top: 4px;
   border-style: dashed;
-  color: #a9cde3;
-  background: rgba(4, 15, 29, .32);
+  color: color-mix(in srgb, var(--v7-accent) 72%, #ffffff);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 32%, transparent);
   font-size: .68rem;
   user-select: all;
 }

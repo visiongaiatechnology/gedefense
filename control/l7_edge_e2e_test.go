@@ -151,7 +151,7 @@ func l7InlineProducerStatus(t *testing.T, service *L7EdgeService) map[string]any
 	t.Helper()
 	// Snapshot derives coverage from the counters, and serialization applies the
 	// attachment verdict, so this is exactly what an operator's status API serves.
-	return l7StatusWire(t, service.state.Snapshot().L7)
+	return l7StatusWire(t, l7EdgeState(service).Snapshot().L7)
 }
 
 // TestL7InlineEdgeEndToEndBenignTraffic proves the full chain: client -> Unix socket
@@ -203,7 +203,7 @@ func TestL7InlineEdgeEndToEndBenignTraffic(t *testing.T) {
 func TestL7InlineEdgeBlocksPayloadsBeforeUpstream(t *testing.T) {
 	t.Parallel()
 	service, engine, client, upstream, _ := newL7InlineProducerFixture(t, "block", nil, nil)
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 
 	cases := []struct {
 		name string
@@ -263,7 +263,7 @@ func TestL7InlineEdgeBlocksPayloadsBeforeUpstream(t *testing.T) {
 func TestL7InlineEdgeStillDetectsBelowBlockThreshold(t *testing.T) {
 	t.Parallel()
 	service, engine, client, _, _ := newL7InlineProducerFixture(t, "block", nil, nil)
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 
 	before := l7InlineProducerStatus(t, service)
 	_, _ = l7InlineProducerDo(t, client, l7InlineProducerRequest(t, http.MethodGet, "/?file=../../etc/passwd", nil, nil))
@@ -530,7 +530,7 @@ func TestL7InlineProducerStatusSurvivesLaterPublisher(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	service.state.UpdateL7Status(func(status *L7Status) {
+	l7EdgeState(service).UpdateL7Status(func(status *L7Status) {
 		// Exactly what recordSelfTestEvidence writes after the probe.
 		status.SelfTestOutcome = "PASS"
 		status.SelfTestAt = &now
@@ -556,7 +556,7 @@ func TestL7InlineStatusJSONIsValid(t *testing.T) {
 	if status, _ := l7InlineProducerDo(t, client, l7InlineProducerRequest(t, http.MethodGet, "/health", nil, nil)); status != http.StatusOK {
 		t.Fatalf("benign request failed: %d", status)
 	}
-	raw, err := json.Marshal(service.state.Snapshot().L7)
+	raw, err := json.Marshal(l7EdgeState(service).Snapshot().L7)
 	if err != nil {
 		t.Fatalf("status JSON marshal failed: %v", err)
 	}

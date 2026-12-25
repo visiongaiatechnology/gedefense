@@ -140,7 +140,13 @@ function renderStatus(data) {
     }
   }
   const cveCount = Number(summary.affected_cves ?? affected.length);
-  setTone('exposurePill', postureLabel(posture), postureTone(posture, cveCount > 0));
+  const isExposed = String(posture || '').toLowerCase() === 'exposed';
+  const pillLabel = isExposed
+    ? (cveCount > 0
+      ? `${postureLabel(posture)} · ${formatCount(cveCount)} CVE`
+      : 'PUBLIC · 0 CVE')
+    : postureLabel(posture);
+  setTone('exposurePill', pillLabel, postureTone(posture, cveCount > 0));
 
   setText('exposureServersKpi', formatCount(summary.servers ?? servers.length));
   setText('exposureExposedKpi', formatCount(summary.exposed ?? exposed));

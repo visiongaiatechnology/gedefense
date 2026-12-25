@@ -53,21 +53,6 @@ const (
 	sbcEntityTextBytes = 96
 )
 
-// SBCContext is the corroboration context attached to a GIEF envelope. It
-// describes evidence that existed for the same entity *before* the current
-// finding was observed; the current observation is added afterwards.
-type SBCContext struct {
-	// Families are the decayed family names observed for the entity before this
-	// finding, sorted; never more than the eight closed SBC families.
-	Families []string `json:"families,omitempty"`
-	// DecayedScore is the summed, exponentially decayed observation weight.
-	DecayedScore float64 `json:"decayed_score"`
-	// HalfLifeMinutes is the decay half-life used by the graph.
-	HalfLifeMinutes float64 `json:"half_life_minutes"`
-	// Corroborations is the number of distinct decayed families in Families.
-	Corroborations int `json:"corroborations"`
-}
-
 // SBCEntitySummary is one bounded entity projection inside SBCFusionReport.
 type SBCEntitySummary struct {
 	Entity       string    `json:"entity"`

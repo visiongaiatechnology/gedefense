@@ -126,7 +126,7 @@ func TestL7BlockRequiresReleaseGate(t *testing.T) {
 	if response.Decision != "observe" || response.Enforced {
 		t.Fatalf("missing release gate must fail safe to observe: %#v", response)
 	}
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 	response, err = engine.Inspect(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestL7MultipartUploadUsesAirlockWithoutDiskStaging(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot := buildL7RuntimeSnapshot(defaultL7FabricSettings(cfg), 0)
-	findings, err := (l7UploadDetector{live: newL7Runtime(defaultL7FabricSettings(cfg), 0), airlock: airlock}).Detect(context.Background(), normalized, snapshot)
+	findings, err := newL7UploadDetectorForTest(newL7Runtime(defaultL7FabricSettings(cfg), 0), airlock).Detect(context.Background(), normalized, snapshot)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,20 +342,20 @@ func TestL7GlobalAdmissionGateIsSharedAndBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := engine.acquireAdmission(context.Background()); err != nil {
+	if err := engine.AcquireAdmissionForTest(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	if err := engine.acquireAdmission(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		engine.releaseAdmission()
+	if err := engine.AcquireAdmissionForTest(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		engine.ReleaseAdmissionForTest()
 		t.Fatalf("second admission unexpectedly succeeded or returned wrong error: %v", err)
 	}
-	engine.releaseAdmission()
-	if err := engine.acquireAdmission(context.Background()); err != nil {
+	engine.ReleaseAdmissionForTest()
+	if err := engine.AcquireAdmissionForTest(context.Background()); err != nil {
 		t.Fatalf("admission slot was not released: %v", err)
 	}
-	engine.releaseAdmission()
+	engine.ReleaseAdmissionForTest()
 }
 
 func TestL7EscapedAndCompatibilityXSSCanonicalization(t *testing.T) {

@@ -394,7 +394,7 @@ func TestThreatIntelDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 	legacy.FeedsEnabled = true
 	legacy.AutoFeedSync = true
 	legacy.Kinetic.VelocityLimit = 777
-	mac, err := seeded.mac(legacy)
+	mac, err := seeded.MAC(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}

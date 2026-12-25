@@ -23,12 +23,12 @@ func TestSettingsAcceptEarlierAuthenticatedEmptyListNormalization(t *testing.T) 
 	cfg.Runtime.StorageKeyFile = ""
 	settings := defaultRuntimeSettings(cfg)
 	settings.Forensics.Quarantine.AllowedRoots = []string{}
-	signer := &SettingsStore{key: key}
-	wireMAC, err := signer.mac(settings)
+	signer := newSettingsStoreWithKey(key)
+	wireMAC, err := signer.MAC(settings)
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacyMAC, err := signer.mac(cloneRuntimeSettings(settings))
+	legacyMAC, err := signer.MAC(cloneRuntimeSettings(settings))
 	if err != nil {
 		t.Fatal(err)
 	}

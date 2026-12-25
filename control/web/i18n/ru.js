@@ -116,7 +116,6 @@ export const catalog = Object.freeze(
   "boot.platform": "Платформа",
   "boot.refresh": "Измерить снова",
   "brand.powered": "на базе VisionGaiaTechnology",
-  "brand.sub": "ЗАЩИТА LINUX // V6.4 VASILI",
   "case.status.dismissed": "Отклонён",
   "case.status.investigating": "Расследуется",
   "case.status.open": "Открыт",
@@ -2583,6 +2582,14 @@ export const catalog = Object.freeze(
   "overview.intel.type.kernel_spyware": "Шпионское ПО / eBPF и LKM руткиты",
   "overview.intel.type.credential_theft": "Кража учётных данных и секретов",
   "overview.intel.type.shell_c2": "Reverse Shell / Webshell / C2-маяк",
-  "overview.intel.type.host_execution": "Выполнение на хосте / закрепление / аномалия"
+  "overview.intel.type.host_execution": "Выполнение на хосте / закрепление / аномалия",
+  "testMode.title": "ВНИМАНИЕ: ТЕСТОВЫЙ РЕЖИМ АКТИВЕН (block_without_ban)",
+  "testMode.detail": "Подавленные блокировки: {scope} · CIDR: {cidrs} · до: {expires}",
+  "testMode.note": "Обнаружение, инциденты и доказательства остаются активными.",
+  "testMode.scope.kinetic": "Kinetic",
+  "testMode.scope.xdr": "XDR IP",
+  "testMode.scope.none": "—",
+  "testMode.cidrsUnknown": "CIDR не указаны",
+  "testMode.expiryUnknown": "неизвестно"
 }
 );

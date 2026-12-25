@@ -208,16 +208,12 @@ func TestVerifiedMaintenanceChainIsBoundedAndCycleSafe(t *testing.T) {
 
 func withMaintenanceProbe(t *testing.T, reason string, exempt bool) {
 	t.Helper()
-	previous := ransomMaintenanceProbe
-	ransomMaintenanceProbe = func(int) (string, bool) { return reason, exempt }
-	t.Cleanup(func() { ransomMaintenanceProbe = previous })
+	t.Cleanup(setRansomMaintenanceProbeForTest(func(int) (string, bool) { return reason, exempt }))
 }
 
 func TestRansomFreezeReleasesVerifiedMaintenanceInsteadOfKilling(t *testing.T) {
 	withMaintenanceProbe(t, "verified system maintenance process 100 (dpkg)", true)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "", errors.New("unavailable") }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "", errors.New("unavailable") }))
 	fake := &fakeRansomCore{killCount: 3}
 	engine := newRansomTestEngine(fake)
 	engine.handleRansomEvents([]CoreRansomEvent{syntheticRansomEvent(RansomReasonRenameStorm)}, time.Now().UTC(), true)
@@ -238,9 +234,7 @@ func TestRansomFreezeReleasesVerifiedMaintenanceInsteadOfKilling(t *testing.T) {
 
 func TestRansomMaintenanceProjectionIsThrottledButKeepsReleasing(t *testing.T) {
 	withMaintenanceProbe(t, "verified system maintenance process 100 (apt)", true)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "", errors.New("unavailable") }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "", errors.New("unavailable") }))
 	fake := &fakeRansomCore{}
 	engine := newRansomTestEngine(fake)
 	now := time.Now().UTC()
@@ -268,9 +262,7 @@ func TestRansomEntropyBurstKillsEvenInVerifiedMaintenanceChain(t *testing.T) {
 	// only. An entropy burst on a verified maintenance chain must stay armed
 	// and escalate to kill-tree + incident.
 	withMaintenanceProbe(t, "verified system maintenance process 100 (apt)", true)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "", errors.New("unavailable") }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "", errors.New("unavailable") }))
 	previousHook := ransomStartTicksHook
 	ransomStartTicksHook = func(int) (uint64, error) { return 9911, nil }
 	t.Cleanup(func() { ransomStartTicksHook = previousHook })
@@ -291,9 +283,7 @@ func TestRansomEntropyBurstKillsEvenInVerifiedMaintenanceChain(t *testing.T) {
 
 func TestRansomMaintenanceResumeFailureIsReported(t *testing.T) {
 	withMaintenanceProbe(t, "verified system maintenance process 100 (dpkg)", true)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "", errors.New("unavailable") }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "", errors.New("unavailable") }))
 	fake := &fakeRansomCore{resumeErr: errors.New("broker unavailable")}
 	engine := newRansomTestEngine(fake)
 	engine.handleRansomEvents([]CoreRansomEvent{syntheticRansomEvent(RansomReasonRenameStorm)}, time.Now().UTC(), true)
@@ -314,15 +304,13 @@ func TestRansomMaintenanceResumeFailureIsReported(t *testing.T) {
 
 func TestRansomOperatorAllowListPreventsTreeKill(t *testing.T) {
 	withMaintenanceProbe(t, "", false)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "/usr/sbin/php-fpm", nil }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "/usr/sbin/php-fpm", nil }))
 	fake := &fakeRansomCore{killCount: 3}
 	engine := newRansomTestEngine(fake)
 	cfg := defaultConfig()
 	settings := defaultRuntimeSettings(cfg)
 	settings.XDRFabric.AllowProcesses = []string{"/usr/sbin/php-fpm"}
-	engine.settings = &SettingsStore{defaults: settings, current: settings}
+	engine.settings = newSettingsStoreWithCurrent(settings, settings)
 	engine.handleRansomEvents([]CoreRansomEvent{syntheticRansomEvent(RansomReasonEntropyBurst)}, time.Now().UTC(), true)
 	if len(fake.killed) != 0 {
 		t.Fatalf("an allow-listed process was tree-killed: %v", fake.killed)
@@ -338,9 +326,7 @@ func TestRansomOperatorAllowListPreventsTreeKill(t *testing.T) {
 
 func TestRansomKillPathStillRunsWithoutMaintenanceExemption(t *testing.T) {
 	withMaintenanceProbe(t, "", false)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "/usr/bin/curl", nil }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "/usr/bin/curl", nil }))
 	previousHook := ransomStartTicksHook
 	ransomStartTicksHook = func(int) (uint64, error) { return 9911, nil }
 	t.Cleanup(func() { ransomStartTicksHook = previousHook })
@@ -411,17 +397,13 @@ func TestMaintenanceUnitFromNestedCgroupPath(t *testing.T) {
 
 func withCoreSystemdProbe(t *testing.T, reason string, exempt bool) {
 	t.Helper()
-	previous := coreSystemdServiceProbe
-	coreSystemdServiceProbe = func(int) (string, bool) { return reason, exempt }
-	t.Cleanup(func() { coreSystemdServiceProbe = previous })
+	t.Cleanup(setCoreSystemdServiceProbeForTest(func(int) (string, bool) { return reason, exempt }))
 }
 
 func TestRansomRenameStormReleasesSystemdInfrastructureWithoutExe(t *testing.T) {
 	withMaintenanceProbe(t, "", false)
 	withCoreSystemdProbe(t, "verified systemd infrastructure service systemd-networkd.service (pid=4242)", true)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "", errors.New("ptrace denied") }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "", errors.New("ptrace denied") }))
 	fake := &fakeRansomCore{killCount: 3}
 	engine := newRansomTestEngine(fake)
 	engine.handleRansomEvents([]CoreRansomEvent{syntheticRansomEvent(RansomReasonRenameStorm)}, time.Now().UTC(), true)
@@ -441,9 +423,7 @@ func TestRansomRenameStormReleasesSystemdInfrastructureWithoutExe(t *testing.T) 
 func TestRansomEntropyBurstDoesNotUseSystemdRenameExemption(t *testing.T) {
 	withMaintenanceProbe(t, "", false)
 	withCoreSystemdProbe(t, "verified systemd infrastructure service systemd-journald.service (pid=4242)", true)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "", errors.New("ptrace denied") }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "", errors.New("ptrace denied") }))
 	previousHook := ransomStartTicksHook
 	ransomStartTicksHook = func(int) (uint64, error) { return 9911, nil }
 	t.Cleanup(func() { ransomStartTicksHook = previousHook })
@@ -458,9 +438,7 @@ func TestRansomEntropyBurstDoesNotUseSystemdRenameExemption(t *testing.T) {
 func TestRansomUserSliceStillKillsDespiteCommsPooflikeName(t *testing.T) {
 	withMaintenanceProbe(t, "", false)
 	withCoreSystemdProbe(t, "", false)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "", errors.New("ptrace denied") }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "", errors.New("ptrace denied") }))
 	previousHook := ransomStartTicksHook
 	ransomStartTicksHook = func(int) (uint64, error) { return 9911, nil }
 	t.Cleanup(func() { ransomStartTicksHook = previousHook })

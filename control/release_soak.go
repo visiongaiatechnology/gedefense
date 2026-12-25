@@ -251,26 +251,6 @@ func (r *ReleaseController) Ready() (bool, []string) {
 	return r.status.Ready, append([]string(nil), r.status.Blockers...)
 }
 
-type ReleaseReadiness struct {
-	Target               string     `json:"target"`
-	Ready                bool       `json:"ready"`
-	Blockers             []string   `json:"blockers"`
-	CurrentPhase         string     `json:"current_phase"`
-	ReadyAt              *time.Time `json:"ready_at,omitempty"`
-	SoakRemainingSeconds int64      `json:"soak_remaining_seconds"`
-	MinimumSoakSeconds   int64      `json:"minimum_soak_seconds"`
-	ElapsedSoakSeconds   int64      `json:"elapsed_soak_seconds"`
-}
-
-// ReleaseReadinessSet is the readiness of the two promotion targets the dashboard shows together.
-// It travels inside the state snapshot so a client never has to poll the readiness endpoint beside
-// the status it already receives: a browser capture showed 46 readiness requests against 21 status
-// requests, and each of them was a second round trip for data that changes with a transition.
-type ReleaseReadinessSet struct {
-	Canary  ReleaseReadiness `json:"canary"`
-	Enforce ReleaseReadiness `json:"enforce"`
-}
-
 func (r *ReleaseController) Readiness(target string) (ReleaseReadiness, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

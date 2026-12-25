@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# VGT GeDefense 6.4.5 source-self-contained one-click bootstrap installer
+# VGT GeDefense 7.0.0 source-self-contained one-click bootstrap installer
 set -Eeuo pipefail
 umask 0077
 
-readonly PRODUCT_VERSION="6.4.5"
+readonly PRODUCT_VERSION="7.0.0"
 readonly PAYLOAD_SHA256="__SOURCE_PAYLOAD_SHA256__"
 readonly GO_VERSION="1.27.5"
 readonly GO_LINUX_AMD64_SHA256="7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
@@ -36,14 +36,14 @@ trap cleanup EXIT
 
 usage(){
   cat <<'USAGE'
-VGT GeDefense 6.4.5 One-Click Installer
+VGT GeDefense 7.0.0 One-Click Installer
 
 Usage:
-  ./GeDefense-6.4.5-OneClick.run              Install or upgrade GeDefense
-  ./GeDefense-6.4.5-OneClick.run --self-test  Verify this installer and inspect host readiness without modifying the host
-  ./GeDefense-6.4.5-OneClick.run --verify     Alias for --self-test
-  ./GeDefense-6.4.5-OneClick.run --allow-downgrade  Explicit recovery downgrade (still blocked below the release floor)
-  ./GeDefense-6.4.5-OneClick.run --help       Show this help
+  ./GeDefense-7.0.0-OneClick.run              Install or upgrade GeDefense
+  ./GeDefense-7.0.0-OneClick.run --self-test  Verify this installer and inspect host readiness without modifying the host
+  ./GeDefense-7.0.0-OneClick.run --verify     Alias for --self-test
+  ./GeDefense-7.0.0-OneClick.run --allow-downgrade  Explicit recovery downgrade (still blocked below the release floor)
+  ./GeDefense-7.0.0-OneClick.run --help       Show this help
 
 The installer verifies the embedded signed release index with the pinned
 Ed25519 release public key and enforces semantic version monotonicity before any
@@ -330,12 +330,16 @@ build_go_release(){
   (cd "$SOURCE_ROOT/control" && umask 0022 && TMPDIR="$gotmp" GOTMPDIR="$gotmp" GOTOOLCHAIN=local "$go_bin" test ./... && TMPDIR="$gotmp" GOTMPDIR="$gotmp" GOTOOLCHAIN=local "$go_bin" vet ./...)
   (cd "$SOURCE_ROOT/gateway" && umask 0022 && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" test ./... && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" vet ./...)
   log "Building release Go binaries."
-  (cd "$SOURCE_ROOT/control" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X github.com/visiongaiatechnology/gedefense/control/internal/updater.PinnedReleasePublicKeyHex=$RELEASE_PUBKEY_HEX" -o "$build/gedefense-control" .)
+  # GF-009 (Welle 7): same ELF hardening as the canonical Makefile targets
+  # (PIE + full RELRO + stripped): -buildmode=pie and -bindnow for the
+  # internally linked control daemon; the cgo gateway additionally receives
+  # -z relro -z now via the external linker.
+  (cd "$SOURCE_ROOT/control" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -buildmode=pie -ldflags="-s -w -buildid= -bindnow -X github.com/visiongaiatechnology/gedefense/control/internal/updater.PinnedReleasePublicKeyHex=$RELEASE_PUBKEY_HEX" -o "$build/gedefense-control" .)
   # FIND-020: the source-built privileged updater worker must carry the same
   # pinned release key as the control binary; without the -X pin it would fall
   # back to its source default and reject the signed release index.
   (cd "$SOURCE_ROOT/control" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=0 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X github.com/visiongaiatechnology/gedefense/control/internal/updater.PinnedReleasePublicKeyHex=$RELEASE_PUBKEY_HEX" -o "$build/gedefense-updater" ./cmd/gedefense-updater)
-  (cd "$SOURCE_ROOT/gateway" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -ldflags='-s -w -buildid= -extldflags=-Wl,--build-id=none' -o "$build/gedefense-access" .)
+  (cd "$SOURCE_ROOT/gateway" && TMPDIR="$gotmp" GOTMPDIR="$gotmp" CGO_ENABLED=1 GOTOOLCHAIN=local "$go_bin" build -trimpath -buildvcs=false -buildmode=pie -ldflags='-s -w -buildid= -bindnow -linkmode=external -extldflags=-Wl,-z,relro,-z,now,--build-id=none' -o "$build/gedefense-access" .)
   [[ $("$build/gedefense-control" --version) == "$PRODUCT_VERSION" ]] || fail "Built control version mismatch."
   [[ $("$build/gedefense-updater" --version) == "gedefense-updater $PRODUCT_VERSION" ]] || fail "Built updater worker version mismatch."
   [[ $("$build/gedefense-access" --version) == "${PRODUCT_VERSION}-access" ]] || fail "Built access version mismatch."
@@ -363,7 +367,7 @@ make_inner_payload(){
   install -m 0755 "$go_build/gedefense-updater" "$payload/bin/gedefense-updater"
   cp -a "$SOURCE_ROOT/rust/." "$payload/rust/"
   rm -rf "$payload/rust/target"
-  for f in README.md VALIDATION.md SECURITY.md THIRD-PARTY-LICENSES.md CRYPTOGRAPHY.md TOOLCHAINS.lock; do install -m 0644 "$SOURCE_ROOT/$f" "$payload/share/$f"; done
+  for f in README.md docs/audits/VALIDATION.md SECURITY.md docs/compliance/THIRD-PARTY-LICENSES.md docs/security/CRYPTOGRAPHY.md TOOLCHAINS.lock; do install -m 0644 "$SOURCE_ROOT/$f" "$payload/share/$(basename "$f")"; done
   install -m 0644 "$SOURCE_ROOT/docs/UPDATER.md" "$payload/share/UPDATER.md"
   install -m 0644 "$SOURCE_ROOT"/packaging/systemd/* "$payload/systemd/"
   install -m 0644 "$SOURCE_ROOT/packaging/tmpfiles/vgt-gedefense-l7.conf" "$payload/tmpfiles/vgt-gedefense-l7.conf"

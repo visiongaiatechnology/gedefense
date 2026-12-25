@@ -62,8 +62,8 @@ func pqcTestPolicyConfig(t *testing.T) PolicyConfig {
 
 func TestPQCLegacyVerifyFlag(t *testing.T) {
 	for value, want := range map[string]bool{
-		"": true, "1": true, "true": true, "on": true, "garbage": true,
-		"0": false, "false": false, "off": false, "no": false, "disabled": false, " OFF ": false,
+		"": false, "0": false, "false": false, "off": false, "no": false, "disabled": false, "garbage": false,
+		"1": true, "true": true, "on": true, "yes": true, "enabled": true, " ON ": true,
 	} {
 		t.Setenv(pqcLegacyVerifyEnv, value)
 		if got := pqcLegacyVerifyEnabled(); got != want {
@@ -261,6 +261,7 @@ func legacyPolicyDocument(t *testing.T, store *PolicyStore, envelope PolicyEnvel
 // accepted while legacy verification is enabled, rejected when it is closed, and
 // new writes never fall back to V1.
 func TestPolicyLegacyV1DualVerify(t *testing.T) {
+	t.Setenv(pqcLegacyVerifyEnv, "1")
 	cfg := pqcTestPolicyConfig(t)
 	store, err := NewPolicyStore(cfg)
 	if err != nil {

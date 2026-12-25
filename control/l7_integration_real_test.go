@@ -53,7 +53,7 @@ func integrationServiceFor(t *testing.T) *L7Service {
 // planFor builds an integration plan for a loopback upstream on a fixed port.
 func planFor(t *testing.T, serverName string, listenPort int) IntegrationPlan {
 	t.Helper()
-	plan := integrationServiceFor(t).BuildIntegrationPlan(IntegrationRequest{
+	plan := buildL7IntegrationPlan(integrationServiceFor(t), IntegrationRequest{
 		ServerName: serverName,
 		ListenPort: listenPort,
 		// The upstream is a URL with an explicit loopback port. That is what the

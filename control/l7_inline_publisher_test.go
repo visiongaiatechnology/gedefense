@@ -26,21 +26,21 @@ func newL7InlinePublisherFixture(t *testing.T) (*L7EdgeService, *State) {
 		status.FindingsTotal = 2
 		status.BlockedTotal = 1
 	})
-	service := &L7EdgeService{cfg: cfg, state: state, errors: make(chan error, 1)}
+	service := newL7EdgeServiceForTest(cfg, state)
 	return service, state
 }
 
 func TestL7InlinePublisherAggregatesInlineAndSocketTraffic(t *testing.T) {
 	t.Parallel()
 	service, state := newL7InlinePublisherFixture(t)
-	service.requests.Store(16)
-	service.blocked.Store(3)
-	service.findings.Store(5)
-	service.responseFindings.Store(4)
-	service.responsesInspected.Store(16)
-	service.lastRequestUnix.Store(time.Now().UTC().UnixNano())
+	service.SetRequestsForTest(16)
+	service.SetBlockedForTest(3)
+	service.SetFindingsForTest(5)
+	service.SetResponseFindingsForTest(4)
+	service.SetResponsesInspectedForTest(16)
+	service.SetLastRequestUnixForTest(time.Now().UTC().UnixNano())
 
-	service.publishStatus(true)
+	service.PublishStatusForTest(true)
 
 	status := state.L7Status()
 	if status.InlineRequestsTotal != 16 {
@@ -92,13 +92,13 @@ func TestL7InlinePublisherAggregatesInlineAndSocketTraffic(t *testing.T) {
 func TestL7InlinePublisherIdempotentAcrossRepeatedPublishes(t *testing.T) {
 	t.Parallel()
 	service, state := newL7InlinePublisherFixture(t)
-	service.requests.Store(16)
-	service.blocked.Store(3)
-	service.findings.Store(5)
-	service.responseFindings.Store(4)
+	service.SetRequestsForTest(16)
+	service.SetBlockedForTest(3)
+	service.SetFindingsForTest(5)
+	service.SetResponseFindingsForTest(4)
 
 	for i := 0; i < 3; i++ {
-		service.publishStatus(true)
+		service.PublishStatusForTest(true)
 	}
 	status := state.L7Status()
 	if status.RequestsTotal != 23 || status.BlockedTotal != 4 || status.FindingsTotal != 11 {
@@ -112,9 +112,9 @@ func TestL7InlinePublisherIdempotentAcrossRepeatedPublishes(t *testing.T) {
 func TestL7InlinePublisherUnhealthyClearsAttachment(t *testing.T) {
 	t.Parallel()
 	service, state := newL7InlinePublisherFixture(t)
-	service.requests.Store(16)
-	service.publishStatus(true)
-	service.publishStatus(false)
+	service.SetRequestsForTest(16)
+	service.PublishStatusForTest(true)
+	service.PublishStatusForTest(false)
 
 	status := state.L7Status()
 	if status.InlineHealthy {
@@ -142,9 +142,9 @@ func TestL7InlinePublisherAwaitingFirstRequest(t *testing.T) {
 	cfg.InlineEnabled = true
 	cfg.InlineSocket = "/run/vgt-gedefense-l7/edge.sock"
 	state := NewState("test", Config{L7: cfg, XDR: defaultConfig().XDR, Release: defaultConfig().Release})
-	service := &L7EdgeService{cfg: cfg, state: state, errors: make(chan error, 1)}
+	service := newL7EdgeServiceForTest(cfg, state)
 
-	service.publishStatus(true)
+	service.PublishStatusForTest(true)
 
 	status := state.L7Status()
 	if !status.InlineHealthy || status.InlineRequestsTotal != 0 {

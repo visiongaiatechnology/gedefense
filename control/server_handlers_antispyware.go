@@ -6,8 +6,9 @@ package main
 
 import (
 	"net/http"
-	"strings"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/httpapi"
 )
 
 // SelfGuardReport is the bounded read-only projection of AP-0 kernel sensor
@@ -128,32 +129,30 @@ func (e *XDREngine) selfGuardReport(coreMode string) SelfGuardReport {
 	return report
 }
 
-// antispywareStatus serves GET /api/v1/antispyware/status: read-only, bounded
-// aggregation across all V6.3.0 antispyware & anti-rootkit planes (AP-0..AP-9).
-func (s *APIServer) antispywareStatus(w http.ResponseWriter, _ *http.Request) {
-	snap := s.state.Snapshot()
-	selfGuard := s.xdr.SelfGuardReportWithCoreMode(snap.CoreMode)
-	execInode := s.xdr.ExecInodeGateReport()
-	bpfGuard := s.xdr.BpfGuardReport()
-	crossView := s.xdr.CrossViewReport()
-	kernelHooks := s.xdr.KernelHooksReport()
-	persistence := s.xdr.PersistenceGuardReport()
-	dns := s.xdr.DNSReport()
-	styxPhase2 := s.xdr.StyxPhase2Report()
-	sbcFusion := s.xdr.SBCFusionReport()
-	secCrit := s.xdr.SecCritReport()
-	credGuard := s.xdr.CredentialGuardReport()
-	ransom := s.xdr.RansomSensorReport()
-	titanExec := s.xdr.TitanExecStatusReport()
-	styxView := s.styxStatusView()
+type apiAntispywareHost struct{ s *APIServer }
 
-	lpeMode := "disabled"
-	lpeCap := "inactive"
-	lpeReason := ""
-	if s.v61 != nil && s.v61.lpeGuard != nil && s.settings != nil {
-		settings := effectiveLPEGuardSettings(s.settings.Get())
-		lpeCap = s.v61.lpeGuard.capabilityString()
-		lpeReason = s.v61.lpeGuard.reasonString()
+func (h apiAntispywareHost) Snapshot() httpapi.AntispywarePlaneSnapshot {
+	snap := h.s.state.Snapshot()
+	selfGuard := h.s.xdr.SelfGuardReportWithCoreMode(snap.CoreMode)
+	execInode := h.s.xdr.ExecInodeGateReport()
+	bpfGuard := h.s.xdr.BpfGuardReport()
+	crossView := h.s.xdr.CrossViewReport()
+	kernelHooks := h.s.xdr.KernelHooksReport()
+	persistence := h.s.xdr.PersistenceGuardReport()
+	dns := h.s.xdr.DNSReport()
+	styxPhase2 := h.s.xdr.StyxPhase2Report()
+	sbcFusion := h.s.xdr.SBCFusionReport()
+	secCrit := h.s.xdr.SecCritReport()
+	credGuard := h.s.xdr.CredentialGuardReport()
+	ransom := h.s.xdr.RansomSensorReport()
+	titanExec := h.s.xdr.TitanExecStatusReport()
+	styxView := h.s.styxStatusView()
+
+	lpeMode, lpeCap, lpeReason := "disabled", "inactive", ""
+	if h.s.v61 != nil && h.s.v61.lpeGuard != nil && h.s.settings != nil {
+		settings := effectiveLPEGuardSettings(h.s.settings.Get())
+		lpeCap = h.s.v61.lpeGuard.capabilityString()
+		lpeReason = h.s.v61.lpeGuard.reasonString()
 		if !settings.Enabled {
 			lpeMode = "disabled"
 		} else if lpeCap == "active" {
@@ -162,78 +161,29 @@ func (s *APIServer) antispywareStatus(w http.ResponseWriter, _ *http.Request) {
 			lpeMode = "observe"
 		}
 	}
-
-	chameleonMode := "standard"
-	chameleonActive := false
-	chameleonRoot := chameleonBpfPinRoot()
+	chameleonMode, chameleonActive := "standard", false
 	if profile := activeChameleonProfile(); profile.Active() {
-		chameleonActive = true
-		chameleonMode = "chameleon"
+		chameleonActive, chameleonMode = true, "chameleon"
 	}
+	return httpapi.AntispywarePlaneSnapshot{
+		Version: snap.Version, UIBuild: embeddedUIBuild(), ReleasePhase: snap.Release.Phase,
+		XDREnabled: snap.XDR.Enabled, XDRMode: snap.XDR.Mode, CoreConnected: snap.CoreConnected, Sensor: snap.XDR.Sensor,
+		PlaneStates: []string{
+			selfGuard.State, execInode.State, bpfGuard.State, crossView.State, kernelHooks.State,
+			persistence.State, dns.State, credGuard.State, ransom.State, secCrit.State,
+		},
+		TitanApplied: titanExec.State == TitanExecSyncStateApplied, StyxActive: styxView.SensorState == "active",
+		LPEMode: lpeMode, LPECapability: lpeCap, LPEReason: lpeReason,
+		ChameleonMode: chameleonMode, ChameleonOn: chameleonActive, ChameleonRoot: chameleonBpfPinRoot(),
+		SelfGuard: selfGuard, ExecInode: execInode, BPFGuard: bpfGuard, CrossView: crossView,
+		KernelHooks: kernelHooks, Persistence: persistence, DNS: dns, StyxPhase2: styxPhase2,
+		Styx: styxView, SBCFusion: sbcFusion, SecCrit: secCrit, Credential: credGuard,
+		Ransom: ransom, TitanExec: titanExec,
+	}
+}
 
-	fanotifyActive := snap.CoreConnected && strings.Contains(strings.ToLower(snap.XDR.Sensor), "fanotify-exec")
-	planes := []string{
-		selfGuard.State,
-		execInode.State,
-		bpfGuard.State,
-		crossView.State,
-		kernelHooks.State,
-		persistence.State,
-		dns.State,
-		credGuard.State,
-		ransom.State,
-		secCrit.State,
-	}
-	activePlanes := 0
-	for _, st := range planes {
-		if st == "active" || st == "enforcing" || st == "enforced" {
-			activePlanes++
-		}
-	}
-	if fanotifyActive {
-		activePlanes++
-	}
-	if titanExec.State == TitanExecSyncStateApplied || styxView.SensorState == "active" {
-		activePlanes++
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"generated_at": time.Now().UTC(),
-		"summary": map[string]any{
-			"version":         snap.Version,
-			"ui_build":        embeddedUIBuild(),
-			"release_phase":   snap.Release.Phase,
-			"xdr_enabled":     snap.XDR.Enabled,
-			"xdr_mode":        snap.XDR.Mode,
-			"core_connected":  snap.CoreConnected,
-			"fanotify_active": fanotifyActive,
-			"sensor":          snap.XDR.Sensor,
-			"active_planes":   activePlanes,
-			"total_planes":    len(planes) + 2,
-		},
-		"self_guard":       selfGuard,
-		"exec_inode":       execInode,
-		"bpf_guard":        bpfGuard,
-		"cross_view":       crossView,
-		"kernel_hooks":     kernelHooks,
-		"persistence":      persistence,
-		"dns":              dns,
-		"styx_phase2":      styxPhase2,
-		"styx":             styxView,
-		"sbc_fusion":       sbcFusion,
-		"sec_crit":         secCrit,
-		"credential_guard": credGuard,
-		"ransom":           ransom,
-		"titan_exec":       titanExec,
-		"chameleon": map[string]any{
-			"active":       chameleonActive,
-			"mode":         chameleonMode,
-			"bpf_pin_root": chameleonRoot,
-		},
-		"lpe_guard": map[string]any{
-			"mode":       lpeMode,
-			"capability": lpeCap,
-			"reason":     lpeReason,
-		},
-	})
+// antispywareStatus serves GET /api/v1/antispyware/status: read-only, bounded
+// aggregation across all V6.3.0 antispyware & anti-rootkit planes (AP-0..AP-9).
+func (s *APIServer) antispywareStatus(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleAntispywareStatus(apiAntispywareHost{s: s}, w, r)
 }

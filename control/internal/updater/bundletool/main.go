@@ -73,7 +73,7 @@ func usage(writer io.Writer) {
 }
 
 // runKeygen generates a throwaway raw Ed25519 key pair for local testing. Real
-// release keys remain offline per RELEASE-KEYS.md.
+// release keys remain offline per docs/security/RELEASE-KEYS.md.
 func runKeygen(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("keygen", flag.ContinueOnError)
 	flags.SetOutput(stderr)

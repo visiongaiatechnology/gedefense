@@ -103,6 +103,7 @@ make go gateway updater
 (cd "$ROOT/control" && CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "$WORK/vgt-release-sign" ./cmd/vgt-release-sign)
 if [[ -n ${GEDEFENSE_PQC_RELEASE_MLDSA87_SEED:-} && -n ${GEDEFENSE_PQC_RELEASE_SLH_KEY:-} ]]; then
   export GEDEFENSE_PQC_SIGN_TOOL=${GEDEFENSE_PQC_SIGN_TOOL:-"$WORK/vgt-release-sign"}
+  export GEDEFENSE_PQC_LEGACY_VERIFY=0
 fi
 if [[ -n ${RELEASE_SIGNING_PUBLIC_KEY:-} ]]; then
   normalized_pin=$("$ROOT/scripts/release-public-key-hex.sh" active) || {
@@ -261,7 +262,7 @@ install -m 0755 "$HEAD_TREE/packaging/scripts/gedefense-aide-canary-exclusion" "
 install -m 0755 "$HEAD_TREE/packaging/scripts/gedefense-access-secret-copy" "$PAYLOAD/scripts/gedefense-access-secret-copy"
 cp -a "$HEAD_TREE/rust/." "$PAYLOAD/rust/"
 rm -rf "$PAYLOAD/rust/target"
-for f in README.md VALIDATION.md SECURITY.md THIRD-PARTY-LICENSES.md CRYPTOGRAPHY.md TOOLCHAINS.lock; do install -m 0644 "$HEAD_TREE/$f" "$PAYLOAD/share/$f"; done
+for f in README.md docs/audits/VALIDATION.md SECURITY.md docs/compliance/THIRD-PARTY-LICENSES.md docs/security/CRYPTOGRAPHY.md TOOLCHAINS.lock; do install -m 0644 "$HEAD_TREE/$f" "$PAYLOAD/share/$(basename "$f")"; done
 # AP 6 B2: updater runbook is shipped for the local Documentation= reference.
 install -m 0644 "$HEAD_TREE/docs/UPDATER.md" "$PAYLOAD/share/UPDATER.md"
 install -m 0644 "$RELEASE_STAGE/release-manifest.signed.json" "$PAYLOAD/share/release-manifest.signed.json"

@@ -149,6 +149,16 @@ func TestVerifyBundleReadOnly(t *testing.T) {
 	material := buildBundleMaterial(t, signer, "6.4.0")
 	tarPath := material.writeTarGz(t)
 
+	// V7.0.0 default: closed legacy window rejects an Ed25519-only bundle
+	// without a pinned hybrid root-key registry (fail closed).
+	t.Setenv(HybridRootKeysEnv, "")
+	t.Setenv(LegacyVerifyEnv, "")
+	if _, err := VerifyBundleReadOnly(tarPath); !errors.Is(err, ErrHybridRegistryRequired) {
+		t.Fatalf("default closed legacy window: got %v, want ErrHybridRegistryRequired", err)
+	}
+
+	// Explicit migration opt-in verifies the legacy-only test fixture.
+	t.Setenv(LegacyVerifyEnv, "1")
 	report, err := VerifyBundleReadOnly(tarPath)
 	if err != nil {
 		t.Fatalf("VerifyBundleReadOnly(tar.gz): %v", err)

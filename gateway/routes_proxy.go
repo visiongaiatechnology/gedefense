@@ -156,6 +156,9 @@ func (g *gateway) managementAllowed(remoteAddr string) bool {
 type loginCopy struct {
 	// Identity and the single action.
 	ProductSub, Title, Intro, Failed, Stale, PasswordLabel, Submit string
+	// V7 lead statement, operator-gateway badge and password-field affordances.
+	LeadStatement, LeadSub, Badge, TrustAria string
+	ShowPassword, HidePassword, CapsLock     string
 	// Attested facts, in the order a trust decision needs them.
 	FactsHeading, HostLabel, HostNote                   string
 	ChannelLabel, ChannelTLS, ChannelPlain, ChannelNote string
@@ -207,7 +210,11 @@ func copyForLanguage(lang string) loginCopy {
 			ProductSub: "Security Fabric Gateway", Title: "Operator access",
 			Intro: "Prove your identity to reach the control plane on this node.", Failed: "Authentication failed. The attempt was recorded.",
 			Stale:         "This sign-in page had expired. A fresh one has been issued - please try again.",
-			PasswordLabel: "Operator password", Submit: "Open the control plane",
+			PasswordLabel: "Operator password", Submit: "Unlock session →",
+			LeadStatement: "Defense at the kernel level. Sovereign.",
+			LeadSub:       "A two-layer hardened management gateway with post-quantum cryptography, real-time protection status and an unbroken chain of evidence — entirely local.",
+			Badge:         "Operator gateway", TrustAria: "Security properties",
+			ShowPassword: "Show password", HidePassword: "Hide password", CapsLock: "▲ Caps Lock is active",
 			FactsHeading: "Attested at this boundary",
 			HostLabel:    "Node", HostNote: "The address this gateway answers on.",
 			ChannelLabel: "Channel", ChannelTLS: "TLS, certificate verified", ChannelPlain: "unencrypted transport",
@@ -223,7 +230,11 @@ func copyForLanguage(lang string) loginCopy {
 			ProductSub: "Шлюз безопасности", Title: "Доступ оператора",
 			Intro: "Подтвердите личность для доступа к центру управления на этом узле.", Failed: "Ошибка авторизации. Попытка зафиксирована.",
 			Stale:         "Страница входа устарела. Выдана новая - попробуйте ещё раз.",
-			PasswordLabel: "Пароль оператора", Submit: "Открыть центр управления",
+			PasswordLabel: "Пароль оператора", Submit: "Разблокировать сеанс →",
+			LeadStatement: "Защита на уровне ядра. Суверенно.",
+			LeadSub:       "Двухслойно защищённый шлюз управления с постквантовой криптографией, защитой в реальном времени и непрерывной цепочкой доказательств — полностью локально.",
+			Badge:         "Шлюз оператора", TrustAria: "Свойства безопасности",
+			ShowPassword: "Показать пароль", HidePassword: "Скрыть пароль", CapsLock: "▲ Включена фиксация заглавных (Caps Lock)",
 			FactsHeading: "Подтверждено на этой границе",
 			HostLabel:    "Узел", HostNote: "Адрес, на котором отвечает этот шлюз.",
 			ChannelLabel: "Канал", ChannelTLS: "TLS, сертификат проверен", ChannelPlain: "незашифрованный канал",
@@ -239,7 +250,11 @@ func copyForLanguage(lang string) loginCopy {
 			ProductSub: "安全网关", Title: "操作员访问",
 			Intro: "验证身份以访问本节点上的控制平面。", Failed: "身份验证失败。本次尝试已被记录。",
 			Stale:         "此登录页面已过期。已签发新页面——请重试。",
-			PasswordLabel: "操作员密码", Submit: "打开控制平面",
+			PasswordLabel: "操作员密码", Submit: "解锁会话 →",
+			LeadStatement: "内核级防御。主权自主。",
+			LeadSub:       "双层加固的管理网关，具备后量子密码学、实时防护状态与完整证据链——完全本地运行。",
+			Badge:         "操作员网关", TrustAria: "安全特性",
+			ShowPassword: "显示密码", HidePassword: "隐藏密码", CapsLock: "▲ 大写锁定（Caps Lock）已开启",
 			FactsHeading: "此边界已确认的事实",
 			HostLabel:    "节点", HostNote: "此网关应答的地址。",
 			ChannelLabel: "通道", ChannelTLS: "TLS，证书已验证", ChannelPlain: "未加密传输",
@@ -255,7 +270,11 @@ func copyForLanguage(lang string) loginCopy {
 			ProductSub: "Security Fabric Gateway", Title: "Operator-Zugang",
 			Intro: "Weise dich aus, um die Control Plane auf diesem Knoten zu erreichen.", Failed: "Anmeldung fehlgeschlagen. Der Versuch wurde aufgezeichnet.",
 			Stale:         "Diese Anmeldeseite war abgelaufen. Eine neue wurde ausgestellt - bitte erneut versuchen.",
-			PasswordLabel: "Operator-Passwort", Submit: "Control Plane öffnen",
+			PasswordLabel: "Operator-Passwort", Submit: "Sitzung entsperren →",
+			LeadStatement: "Verteidigung auf Kernel-Ebene. Souverän.",
+			LeadSub:       "Zweischichtig gesichertes Management-Gateway mit Post-Quantum-Kryptografie, Echtzeit-Schutzstatus und lückenloser Beweiskette — komplett lokal.",
+			Badge:         "Operator-Gateway", TrustAria: "Sicherheitsmerkmale",
+			ShowPassword: "Passwort anzeigen", HidePassword: "Passwort verbergen", CapsLock: "▲ Feststelltaste (Caps Lock) ist aktiv",
 			FactsHeading: "An dieser Grenze belegt",
 			HostLabel:    "Knoten", HostNote: "Die Adresse, auf der dieses Gateway antwortet.",
 			ChannelLabel: "Kanal", ChannelTLS: "TLS, Zertifikat geprüft", ChannelPlain: "unverschlüsselt",
@@ -337,7 +356,11 @@ func (g *gateway) loginPage(w http.ResponseWriter, r *http.Request) {
 	nonce, _ := randomToken(18)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Language", lang)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	// V7: the stylesheet is external (/assets/v7-themes.css) in addition to the
+	// nonce-bound inline login style, the scripts are external (/assets/v7-*.js),
+	// and the grain/watermark may carry data: URLs. Everything else stays denied and
+	// no inline script, inline handler or eval is permitted.
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self' 'nonce-"+nonce+"'; script-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	// The reason travels with the request that produced it and is consumed here, so it is
 	// shown once and a reload starts from a clean page.
 	notice := ""
@@ -535,6 +558,15 @@ func (g *gateway) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *gateway) protectedProxy(w http.ResponseWriter, r *http.Request) {
+	// The V7 sign-in document loads four same-origin assets before a session can
+	// exist. They are the only paths this catch-all handler serves without a
+	// session; loginAssetForRequest accepts the exact, query-free allowlist paths
+	// and everything else - including every other /assets/ path - falls through to
+	// the session gate below.
+	if spec, ok := loginAssetForRequest(r); ok {
+		g.serveLoginAsset(w, r, spec)
+		return
+	}
 	session, ok := g.validateSession(w, r)
 	if !ok {
 		http.Redirect(w, r, "/login", http.StatusSeeOther)
@@ -681,24 +713,650 @@ func (g *gateway) selfTestBackend() error {
 }
 
 var loginTemplate = template.Must(template.New("login").Parse(`<!doctype html>
-<html lang="{{.Lang}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><meta name="theme-color" content="#05090f">
-<title>GeDefense {{.ProductVersion}} · VisionGaiaTechnology</title><style nonce="{{.Nonce}}">
-:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--bg:#04080d;--plane:#070f17;--rail:rgba(126,196,232,.12);--ice:#6ee7ff;--text:#e9f5fb;--muted:#7d95a6;--dim:#5b7183;--red:#ff647c;--amber:#f4c76a;--green:#37d9ae;--radius-panel:16px;--radius-control:10px}*{box-sizing:border-box}html,body{height:100%}body{margin:0;background-color:var(--bg);color:var(--text);font-size:16px;background-image:radial-gradient(130% 100% at 6% 0%,rgba(22,70,99,.26),transparent 58%);-webkit-font-smoothing:antialiased}/* Full-bleed two-plane canvas rather than a centred rounded card floating on a gradient.   The composition is the page: one plane states what this gateway can attest before any   credential exists, the other holds the single action. There is no decorative grid, no   glow and no ambient motion, because none of those would answer a question an operator   has at an authentication boundary. */.shell{min-height:100vh;display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,468px)}.plane{display:flex;flex-direction:column;padding:clamp(26px,4vw,58px)}.attest{background:linear-gradient(180deg,rgba(9,20,30,.66),rgba(5,11,17,.16))}
-/* The brand sits at the top and the facts occupy the space below it as one block. The
-   plane previously pushed them to opposite ends of the viewport, which left a dead band
-   between them and read as two unrelated groups rather than one column. */
- .facts{margin:0}
-/* The product statement closes the identity column. It sat under the support accordion
-   on the action plane, where it belonged to nothing; it is a property of this gateway,
-   so it belongs with the facts about this gateway, and it gives the column a foot. */
-.attest-foot{margin:0;color:var(--dim);font-size:.68rem;letter-spacing:.02em}.act{border-left:1px solid var(--rail);background:var(--plane);gap:0}
-.act-body{margin:auto 0;padding:34px 0}
-.act-foot{margin-top:auto}/* Identity. The mark and the wordmark, and nothing competing with them. *//* The mark at signature size. Brand identity is one of the functions an element may
-   serve, and it is served here as a first-class element on the identity plane rather
-   than as a ghost behind the content: a faint oversized watermark would be wallpaper,
-   which is the one thing a background must not be. */
-.brand{display:flex;align-items:center;gap:18px}.mark{width:68px;height:62px;flex:0 0 68px;display:block;object-fit:contain}.brand strong{display:block;font-size:1.3rem;font-weight:690;letter-spacing:-.02em}.brand small{display:block;color:var(--dim);font-size:.74rem;margin-top:5px}/* Attested facts, in the same definition-list grammar as the control plane's telemetry   rails. Reusing that grammar is the point: the gateway and the dashboard read as one   product rather than two interfaces that happen to share a colour. *//* The measure uses the plane instead of floating inside it. The column was 620px wide in
-   a 1324px plane, which is what made the space read as unused rather than as air. */
-.facts{display:flex;flex-direction:column;gap:24px;max-width:820px}.facts h2{margin:0;color:var(--dim);font-size:.6rem;font-weight:700;letter-spacing:.16em;text-transform:uppercase}.facts dl{display:flex;flex-direction:column;gap:16px;margin:0}.fact{display:grid;grid-template-columns:124px minmax(0,1fr);gap:20px;align-items:baseline}.fact dt{color:var(--dim);font-size:.6rem;font-weight:700;letter-spacing:.13em;text-transform:uppercase}.fact dd{margin:0;min-width:0;font-size:.92rem;line-height:1.55}.fact dd small{display:block;color:var(--muted);font-size:.7rem;margin-top:4px;line-height:1.45}/* Monospace carries the one technical identifier, not the whole page. */.fact code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.82rem;color:var(--ice);overflow-wrap:anywhere}/* The channel states its verdict in words as well; colour alone would exclude anybody   who cannot separate the two hues. */.fact dd[data-channel="secure"]{color:var(--green)}.fact dd[data-channel="plain"]{color:var(--amber)}/* Brand mascot: a signature figure, not wallpaper. It occupies the unused identity-plane space at wide widths and reflows below the facts on narrow screens. Keep it off the credential column so the single action stays the focus. */.attest-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,280px);gap:clamp(18px,3vw,46px);align-items:center;flex:1;min-height:0}.facts{margin:0}.mascot{margin:0;display:flex;flex-direction:column;align-items:center;justify-self:end;gap:12px;max-width:min(26vw,300px)}.mascot img{display:block;width:100%;height:auto;max-height:min(38vh,360px);object-fit:contain;filter:drop-shadow(0 18px 28px rgba(0,0,0,.38))}.mascot figcaption{font-size:.58rem;font-weight:700;letter-spacing:.26em;text-transform:uppercase;color:var(--dim)}/* The action plane. One job, one control, one primary button. */.lang{display:flex;gap:6px;justify-content:flex-end;margin:0 0 28px}.lang a{color:var(--dim);text-decoration:none;border:1px solid transparent;border-radius:7px;padding:6px 9px;font-size:.64rem;font-weight:700;letter-spacing:.06em}.lang a:hover{color:var(--text);border-color:var(--rail)}.lang a.active{color:var(--ice);border-color:rgba(110,231,255,.4);background:rgba(110,231,255,.07)}.lang a:focus-visible{outline:2px solid var(--ice);outline-offset:2px}.act h1{margin:0;font-size:1.5rem;font-weight:660;letter-spacing:-.025em}.act .intro{margin:9px 0 0;color:var(--muted);font-size:.83rem;line-height:1.6}form{display:flex;flex-direction:column;gap:14px;margin:24px 0 0}.field{display:flex;flex-direction:column;gap:8px}label{color:var(--muted);font-size:.6rem;font-weight:700;letter-spacing:.13em;text-transform:uppercase}input{width:100%;height:50px;border-radius:var(--radius-control);border:1px solid #223441;background:#061019;color:var(--text);padding:0 14px;font-size:.95rem;font-family:inherit}input:focus{border-color:var(--ice);box-shadow:0 0 0 3px rgba(110,231,255,.12);outline:none}/* The ice accent carries the primary action. Green is reserved for state - using it   here would spend the strongest signal in a security product on "click me". */button{height:50px;border:1px solid rgba(110,231,255,.5);border-radius:var(--radius-control);background:linear-gradient(180deg,rgba(110,231,255,.17),rgba(110,231,255,.09));color:#dff7ff;font-family:inherit;font-size:.82rem;font-weight:700;letter-spacing:.02em;cursor:pointer}button:hover{background:linear-gradient(180deg,rgba(110,231,255,.24),rgba(110,231,255,.13))}button:focus-visible{outline:2px solid var(--ice);outline-offset:2px}button:active{transform:translateY(1px)}/* Failure states say what happened and stay where the action is. */.error{padding:11px 13px;border:1px solid rgba(255,100,124,.38);background:rgba(255,100,124,.08);border-radius:var(--radius-control);color:#ff9bad;font-size:.8rem;line-height:1.5}/* Support is reference material and is disclosed on demand, not competing with the   single action. */.support{margin:36px 0 0;border-top:1px solid var(--rail);padding-top:16px}.support summary{cursor:pointer;color:var(--muted);font-size:.74rem;font-weight:650;list-style:none}.support summary::-webkit-details-marker{display:none}.support summary:after{content:"+";float:right;color:var(--ice)}.support[open] summary:after{content:"\2212"}.support summary:focus-visible{outline:2px solid var(--ice);outline-offset:3px;border-radius:5px}.support-body{padding-top:13px}.support-body p{margin:0 0 12px;color:var(--muted);font-size:.72rem;line-height:1.55}.support-grid{display:grid;gap:8px}.support-grid a,.support-grid div{display:grid;grid-template-columns:62px 1fr;gap:9px;color:#b9ccd5;text-decoration:none;font-size:.66rem}.support-grid a:hover code{color:var(--text)}.support-grid b{color:var(--ice);font-weight:650}.support-grid code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere;color:#7fa3b5}/* Narrow: the composition is re-decided, not compressed. The credential comes first   because that is the task; the attested facts follow as the reference they are. */@media(max-width:1000px){.attest-main{grid-template-columns:1fr;align-items:start;gap:22px}.facts{order:1}.mascot{order:2;justify-self:start;max-width:150px}}@media(max-width:900px){.shell{grid-template-columns:1fr}.act{order:1;border-left:0;border-bottom:1px solid var(--rail);padding-bottom:34px}.attest{order:2;gap:34px;padding-top:34px}.fact{grid-template-columns:92px minmax(0,1fr);gap:13px}}@media(max-width:520px){.plane{padding:22px}.fact{grid-template-columns:1fr;gap:3px}.act h1{font-size:1.3rem}}@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-</style></head><body><main class="shell"><section class="plane attest"><div class="brand"><img class="mark" src="/gateway/logo.png" alt="" aria-hidden="true"><div><strong>GeDefense</strong><small>{{.Copy.ProductSub}} · {{.ProductVersion}}</small></div></div><div class="attest-main"><div class="facts"><h2>{{.Copy.FactsHeading}}</h2><dl><div class="fact"><dt>{{.Copy.HostLabel}}</dt><dd><code>{{.Host}}</code><small>{{.Copy.HostNote}}</small></dd></div><div class="fact"><dt>{{.Copy.ChannelLabel}}</dt><dd data-channel="{{if .Secure}}secure{{else}}plain{{end}}">{{if .Secure}}{{.Copy.ChannelTLS}}{{else}}{{.Copy.ChannelPlain}}{{end}}<small>{{.Copy.ChannelNote}}</small></dd></div><div class="fact"><dt>{{.Copy.GrantLabel}}</dt><dd>{{.Copy.GrantValue}}</dd></div><div class="fact"><dt>{{.Copy.CustodyLabel}}</dt><dd>{{.Copy.CustodyValue}}</dd></div></dl></div><figure class="mascot"><img src="/gateway/sirdu.png" alt="Sir Du, the GeDefense Entenprise mascot" width="600" height="657" decoding="async"><figcaption>ENTENPRISE</figcaption></figure></div><p class="attest-foot">{{.Copy.Footer}}</p></section><section class="plane act"><nav class="lang" aria-label="Language"><a href="/login?lang=de" class="{{if eq .Lang "de"}}active{{end}}">DE</a><a href="/login?lang=en" class="{{if eq .Lang "en"}}active{{end}}">EN</a><a href="/login?lang=ru" class="{{if eq .Lang "ru"}}active{{end}}">RU</a><a href="/login?lang=zh-CN" class="{{if or (eq .Lang "zh") (eq .Lang "zh-CN")}}active{{end}}">ZH</a></nav><div class="act-body"><h1>{{.Copy.Title}}</h1><p class="intro">{{.Copy.Intro}}</p>{{if .Stale}}<div class="error" role="alert">{{.Copy.Stale}}</div>{{end}}{{if .Failed}}<div class="error" role="alert">{{.Copy.Failed}}</div>{{end}}<form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><div class="field"><label for="password">{{.Copy.PasswordLabel}}</label><input id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="1024" required autofocus></div><button type="submit">{{.Copy.Submit}}</button></form></div><div class="act-foot"><details class="support"><summary>{{.Copy.Support}}</summary><div class="support-body"><p>{{.Copy.SupportIntro}}</p><div class="support-grid"><a href="https://paypal.me/dergoldenelotus" rel="noreferrer noopener"><b>PayPal</b><code>paypal.me/dergoldenelotus</code></a><div><b>Bitcoin</b><code>bc1q3ue5gq822tddmkdrek79adlkm36fatat3lz0dm</code></div><div><b>ETH</b><code>0xD37DEfb09e07bD775EaaE9ccDaFE3a5b2348Fe85</code></div><div><b>USDT</b><code>ERC-20 · 0xD37DEfb09e07bD775EaaE9ccDaFE3a5b2348Fe85</code></div></div></div></details></div></section></main></body></html>`))
+<html lang="{{.Lang}}" data-v7-theme="obsidian-champagne" data-v7-logo="/gateway/logo.png"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#06050B">
+<title>GeDefense {{.ProductVersion}} · VisionGaiaTechnology</title>
+<style nonce="{{.Nonce}}">
+/* VGT Glass Amethyst — V7 sign-in, ported from login-v7-v2-reference.html.
+   Sovereign-gold V7 beside the mark, strong lead typography, the Sir Du smoke-glass
+   stage with a counter-rotating vault seal, and a static trust strip. The V7 theme
+   tokens and micro-grain arrive from /assets/v7-themes.css; the Classic 6.4.5 blue
+   fallback below keeps the login coherent when the operator removes data-v7-theme. */
+:root {
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --lg-accent: var(--v7-accent, #A78BFA);
+  --lg-accent-2: var(--v7-accent-2, #DFC498);
+  --lg-text: #F2F0F9;
+  --lg-bright: #FAF9FF;
+  --lg-muted: #9A95B0;
+  --lg-dim: #6B6682;
+  --lg-green: #34D399;
+  --lg-gold: #F7DFA0;
+  --lg-amber: #F4C76A;
+  --lg-red: #FF647C;
+  --lg-hair: rgba(255, 255, 255, 0.08);
+  --lg-hair-soft: rgba(255, 255, 255, 0.055);
+  --lg-act-a: rgba(16, 13, 28, 0.72);
+  --lg-act-b: rgba(10, 8, 18, 0.82);
+  --lg-field: rgba(7, 6, 14, 0.78);
+}
+/* Classic 6.4.5 fallback. The switcher removes data-v7-theme for the original
+   design and writes the operator's chosen accent inline, so custom accents still
+   win while the untouched default is the familiar blue command-center palette. */
+html:not([data-v7-theme]) {
+  --v7-accent: #4CC9FF;
+  --v7-accent-2: #E7BD57;
+  --lg-accent: var(--v7-accent, #4CC9FF);
+  --lg-accent-2: var(--v7-accent-2, #E7BD57);
+  --lg-text: #E9F5FB;
+  --lg-bright: #E9F5FB;
+  --lg-muted: #7D95A6;
+  --lg-dim: #5B7183;
+  --lg-green: #37D9AE;
+  --lg-gold: #F7DFA0;
+  --lg-amber: #F4C76A;
+  --lg-red: #FF647C;
+  --lg-hair: rgba(126, 196, 232, 0.12);
+  --lg-hair-soft: rgba(126, 196, 232, 0.10);
+  --lg-act-a: rgba(7, 15, 23, 0.96);
+  --lg-act-b: rgba(4, 10, 17, 0.94);
+  --lg-field: #061019;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  min-height: 100vh;
+  color: var(--lg-text);
+  font-size: 16px;
+  background-color: #04080d;
+  background-image: radial-gradient(130% 100% at 6% 0%, rgba(22, 70, 99, 0.26), transparent 58%);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+.shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(410px, 490px);
+  position: relative;
+  z-index: 1;
+}
+.plane { display: flex; flex-direction: column; padding: clamp(32px, 4.6vw, 64px); }
+.attest { position: relative; justify-content: space-between; gap: 24px; background: transparent; }
+
+/* ---------- LEFT: ATTESTATION & SIR DU STAGE ---------- */
+/* 1. Brand with the brushed Sovereign-Gold V7 badge. */
+.brand { display: flex; align-items: center; gap: 16px; }
+.mark {
+  width: 54px;
+  height: 50px;
+  flex: 0 0 54px;
+  display: block;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.52));
+}
+.brand-title-row { display: flex; align-items: center; gap: 10px; }
+.brand strong {
+  display: block;
+  font-size: 1.56rem;
+  font-weight: 690;
+  letter-spacing: -0.032em;
+  color: var(--lg-bright);
+}
+.brand .v7-gold {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 0.7rem;
+  font-weight: 820;
+  letter-spacing: 0.11em;
+  line-height: 1.25;
+  color: var(--lg-gold);
+  background: linear-gradient(180deg, rgba(245, 208, 120, 0.25) 0%, rgba(196, 146, 52, 0.14) 100%);
+  border: 1px solid rgba(235, 192, 92, 0.58);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 196, 0.42), 0 0 16px rgba(230, 182, 76, 0.24);
+  text-shadow: 0 0 10px rgba(245, 202, 102, 0.35);
+}
+.brand .brand-edition-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 6px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.085em;
+  line-height: 1.28;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--lg-accent-2, #DFC498) 92%, #ffffff 8%);
+  background: color-mix(in srgb, var(--lg-accent-2, #DFC498) 11%, rgba(255, 255, 255, 0.03));
+  border: 1px solid color-mix(in srgb, var(--lg-accent-2, #DFC498) 32%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+}
+.brand small {
+  display: block;
+  color: var(--lg-dim);
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-top: 4px;
+}
+
+.attest-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
+  gap: clamp(28px, 3.8vw, 60px);
+  align-items: center;
+  flex: 1;
+  min-height: 0;
+  margin: 12px 0;
+}
+.lead-statement {
+  margin: 0 0 10px;
+  font-size: clamp(1.72rem, 2.7vw, 2.48rem);
+  font-weight: 660;
+  letter-spacing: -0.036em;
+  line-height: 1.1;
+  color: var(--lg-bright);
+  max-width: 18ch;
+}
+.lead-sub {
+  margin: 0 0 28px;
+  font-size: 0.9rem;
+  line-height: 1.58;
+  color: var(--lg-muted);
+  max-width: 48ch;
+}
+
+/* Attested live facts, in the order a trust decision needs them. */
+.facts { max-width: 600px; }
+.facts h2 {
+  margin: 0 0 14px;
+  color: var(--lg-accent-2);
+  color: color-mix(in srgb, var(--lg-accent-2) 82%, var(--lg-muted));
+  font-size: 0.6rem;
+  font-weight: 760;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+}
+.facts dl { margin: 0; }
+.fact {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 18px;
+  align-items: baseline;
+  padding: 13px 0;
+  border-top: 1px solid var(--lg-hair-soft);
+}
+.fact:last-child { border-bottom: 1px solid var(--lg-hair-soft); }
+.fact dt { color: var(--lg-dim); font-size: 0.58rem; font-weight: 740; letter-spacing: 0.14em; text-transform: uppercase; }
+.fact dd { margin: 0; min-width: 0; font-size: 0.89rem; line-height: 1.48; color: var(--lg-text); }
+.fact dd small { display: block; color: var(--lg-muted); font-size: 0.74rem; margin-top: 2px; line-height: 1.45; }
+.fact code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.82rem;
+  color: var(--lg-accent);
+  color: color-mix(in srgb, var(--lg-accent) 78%, #FFFFFF);
+  overflow-wrap: anywhere;
+}
+.fact dd[data-channel="secure"] { color: var(--lg-green); font-weight: 580; }
+.fact dd[data-channel="plain"] { color: var(--lg-amber); font-weight: 580; }
+
+/* 2. & 3. Architectural Sir Du smoke-glass stage with the subtle counter-rotating vault seal. */
+.mascot-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 24px 26px;
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.16);
+  background:
+    radial-gradient(240px 220px at 50% 42%, rgba(167, 139, 250, 0.22), transparent 72%),
+    radial-gradient(190px 100px at 50% 82%, rgba(223, 196, 152, 0.15), transparent 75%),
+    linear-gradient(180deg, rgba(22, 18, 36, 0.42), rgba(10, 8, 18, 0.62));
+  background:
+    radial-gradient(240px 220px at 50% 42%, color-mix(in srgb, var(--lg-accent) 22%, transparent), transparent 72%),
+    radial-gradient(190px 100px at 50% 82%, color-mix(in srgb, var(--lg-accent-2) 15%, transparent), transparent 75%),
+    linear-gradient(180deg, rgba(22, 18, 36, 0.42), rgba(10, 8, 18, 0.62));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 28px 70px -28px rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(18px) saturate(125%);
+  -webkit-backdrop-filter: blur(18px) saturate(125%);
+  overflow: hidden;
+}
+.mascot-stage::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 16%;
+  right: 16%;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(223, 196, 152, 0.55), transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lg-accent-2) 55%, rgba(255, 255, 255, 0.4)), transparent);
+}
+.vault-seal {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 280px;
+  height: 280px;
+  transform: translate(-50%, -54%);
+  pointer-events: none;
+  opacity: 0.45;
+}
+.vault-ring-outer {
+  fill: none;
+  stroke: rgba(167, 139, 250, 0.42);
+  stroke: color-mix(in srgb, var(--lg-accent) 40%, rgba(255, 255, 255, 0.12));
+  stroke-width: 1;
+  stroke-dasharray: 2 10;
+  transform-origin: center;
+  animation: lg-orbit 68s linear infinite;
+}
+.vault-ring-inner {
+  fill: none;
+  stroke: rgba(223, 196, 152, 0.3);
+  stroke: color-mix(in srgb, var(--lg-accent-2) 34%, transparent);
+  stroke-width: 0.9;
+  stroke-dasharray: 36 18;
+  transform-origin: center;
+  animation: lg-orbit-rev 52s linear infinite;
+}
+@keyframes lg-orbit { to { transform: rotate(360deg); } }
+@keyframes lg-orbit-rev { to { transform: rotate(-360deg); } }
+
+.mascot {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.mascot img {
+  display: block;
+  width: 224px;
+  max-width: 100%;
+  height: auto;
+  max-height: 270px;
+  object-fit: contain;
+  filter: drop-shadow(0 22px 30px rgba(0, 0, 0, 0.58));
+}
+.mascot-plinth {
+  width: 132px;
+  height: 12px;
+  border-radius: 50%;
+  margin-top: -12px;
+  background: radial-gradient(ellipse at center, rgba(167, 139, 250, 0.34) 0%, transparent 72%);
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--lg-accent) 34%, rgba(0, 0, 0, 0.8)) 0%, transparent 72%);
+  filter: blur(4px);
+}
+.mascot figcaption {
+  margin-top: 4px;
+  font-size: 0.58rem;
+  font-weight: 780;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--lg-dim);
+}
+
+/* 4. Static trust strip: cryptographic facts only, never live system data. */
+.trust-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--lg-hair-soft);
+}
+.trust-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 18px;
+  border-left: 1px solid var(--lg-hair-soft);
+  font-size: 0.68rem;
+  color: var(--lg-muted);
+  letter-spacing: 0.02em;
+}
+.trust-item:first-child { padding-left: 0; border-left: 0; }
+.trust-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--lg-green);
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
+  flex-shrink: 0;
+}
+.trust-dot.gold { background: var(--lg-gold); box-shadow: 0 0 8px rgba(247, 223, 160, 0.45); }
+.trust-dot.accent { background: var(--lg-accent); box-shadow: 0 0 8px var(--lg-accent); }
+.attest-foot { margin: 10px 0 0; color: var(--lg-dim); font-size: 0.68rem; letter-spacing: 0.02em; }
+
+/* ---------- RIGHT: OPERATOR TERMINAL ---------- */
+.act {
+  position: relative;
+  background: linear-gradient(180deg, var(--lg-act-a), var(--lg-act-b));
+  background:
+    radial-gradient(420px 260px at 50% -10%, color-mix(in srgb, var(--lg-accent) 16%, transparent), transparent 70%),
+    linear-gradient(180deg, rgba(16, 13, 28, 0.78), rgba(9, 7, 16, 0.88));
+  border-left: 1px solid var(--lg-hair);
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.05), -26px 0 68px rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(28px) saturate(135%);
+  -webkit-backdrop-filter: blur(28px) saturate(135%);
+  gap: 0;
+}
+.act::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.42), transparent);
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lg-accent) 52%, rgba(255, 255, 255, 0.34)), transparent);
+}
+
+.lang { display: flex; gap: 4px; justify-content: flex-end; margin: 0 0 24px; }
+.lang a {
+  color: var(--lg-dim);
+  text-decoration: none;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 5px 10px;
+  font-size: 0.66rem;
+  font-weight: 680;
+  letter-spacing: 0.05em;
+}
+.lang a:hover { color: var(--lg-text); border-color: var(--lg-hair); }
+.lang a.active {
+  color: var(--lg-bright);
+  border-color: rgba(167, 139, 250, 0.38);
+  border-color: color-mix(in srgb, var(--lg-accent) 38%, transparent);
+  background: rgba(167, 139, 250, 0.13);
+  background: color-mix(in srgb, var(--lg-accent) 13%, transparent);
+}
+.lang a:focus-visible { outline: 2px solid var(--lg-accent); outline-offset: 2px; }
+
+.act-body { margin: auto 0; padding: 20px 0; }
+.terminal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 14px;
+  font-size: 0.58rem;
+  font-weight: 760;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--lg-accent-2);
+  color: color-mix(in srgb, var(--lg-accent-2) 86%, #FFFFFF);
+  border: 1px solid rgba(223, 196, 152, 0.32);
+  border-color: color-mix(in srgb, var(--lg-accent-2) 32%, transparent);
+  background: rgba(223, 196, 152, 0.10);
+  background: color-mix(in srgb, var(--lg-accent-2) 10%, transparent);
+}
+.terminal-badge svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.act h1 {
+  margin: 0;
+  font-size: 1.88rem;
+  font-weight: 670;
+  letter-spacing: -0.034em;
+  color: var(--lg-bright);
+}
+.act .intro { margin: 10px 0 0; color: var(--lg-muted); font-size: 0.85rem; line-height: 1.6; }
+.act-body form { display: flex; flex-direction: column; gap: 16px; margin: 28px 0 0; }
+.field { display: flex; flex-direction: column; gap: 8px; }
+.field label {
+  color: var(--lg-muted);
+  font-size: 0.61rem;
+  font-weight: 740;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.pw-wrap { position: relative; display: flex; align-items: center; }
+.pw-wrap input {
+  width: 100%;
+  height: 50px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--lg-field);
+  color: var(--lg-bright);
+  padding: 0 46px 0 15px;
+  font-size: 0.95rem;
+  font-family: inherit;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.pw-wrap input:focus {
+  border-color: rgba(167, 139, 250, 0.68);
+  border-color: color-mix(in srgb, var(--lg-accent) 68%, transparent);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(167, 139, 250, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--lg-accent) 18%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.pw-eye {
+  position: absolute;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--lg-dim);
+  cursor: pointer;
+  padding: 0;
+  font-family: inherit;
+}
+.pw-eye:hover { color: var(--lg-bright); background: rgba(255, 255, 255, 0.06); }
+.pw-eye:focus-visible { outline: 2px solid var(--lg-accent); outline-offset: 2px; color: var(--lg-bright); }
+.pw-eye svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.caps-hint {
+  margin: 0;
+  font-size: 0.7rem;
+  color: #F3D08E;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.caps-hint[hidden] { display: none !important; }
+
+/* The single action: cut amethyst with a top specular and a soft accent shadow. */
+button.lg-submit {
+  height: 50px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(167, 139, 250, 0.56);
+  border-color: color-mix(in srgb, var(--lg-accent) 56%, transparent);
+  background: linear-gradient(180deg, rgba(167, 139, 250, 0.34) 0%, rgba(126, 108, 200, 0.20) 100%);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--lg-accent) 34%, rgba(255, 255, 255, 0.08)) 0%, color-mix(in srgb, var(--lg-accent) 20%, rgba(10, 8, 20, 0.68)) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 14px 30px -14px rgba(167, 139, 250, 0.62);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 14px 30px -14px color-mix(in srgb, var(--lg-accent) 62%, transparent);
+  color: var(--lg-bright);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+button.lg-submit svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+button.lg-submit:hover { filter: brightness(1.08); transform: translateY(-1px); }
+button.lg-submit:focus-visible { outline: 2px solid var(--lg-accent); outline-offset: 2px; }
+button.lg-submit:active { transform: translateY(1px); }
+button.lg-submit:disabled { opacity: 0.62; cursor: progress; }
+
+.error {
+  margin-top: 14px;
+  padding: 11px 13px;
+  border: 1px solid rgba(255, 100, 124, 0.38);
+  background: rgba(255, 100, 124, 0.08);
+  border-radius: 10px;
+  color: #FF9BAD;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+.error + .error { margin-top: 8px; }
+.error ~ form { margin-top: 16px; }
+
+.act-foot { margin-top: auto; }
+.support { margin-top: 28px; border-top: 1px solid var(--lg-hair); padding-top: 16px; }
+.support summary { cursor: pointer; color: var(--lg-muted); font-size: 0.78rem; font-weight: 560; list-style: none; }
+.support summary::-webkit-details-marker { display: none; }
+.support summary:after { content: "+"; float: right; color: var(--lg-gold); }
+.support[open] summary:after { content: "\2212"; }
+.support summary:focus-visible { outline: 2px solid var(--lg-accent); outline-offset: 3px; border-radius: 5px; }
+.support-body { padding-top: 12px; color: var(--lg-muted); font-size: 0.74rem; line-height: 1.55; }
+.support-body p { margin: 0 0 12px; }
+.support-grid { display: grid; gap: 8px; }
+.support-grid a, .support-grid div {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  gap: 9px;
+  align-items: baseline;
+  min-width: 0;
+  color: var(--lg-muted);
+  text-decoration: none;
+  font-size: 0.66rem;
+}
+.support-grid a:hover { color: var(--lg-text); }
+.support-grid a:hover code { color: var(--lg-text); }
+.support-grid a:focus-visible { outline: 2px solid var(--lg-accent); outline-offset: 2px; border-radius: 4px; }
+.support-grid b { color: var(--lg-accent-2); font-weight: 650; }
+.support-grid code {
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--lg-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Keep the /login corner watermark smaller and lower so it stays clear of the
+   attested facts; higher specificity than the theme rule that loads afterwards. */
+html body.v7-login-page img.v7-watermark.pos-corner {
+  left: 26px;
+  right: auto;
+  bottom: 6px;
+  width: min(7vw, 66px);
+  max-height: 54px;
+}
+
+@media (max-width: 1280px) {
+  .attest-main { grid-template-columns: 1fr; align-items: start; gap: 28px; }
+  .mascot-stage { max-width: 340px; width: 100%; }
+}
+@media (max-width: 920px) {
+  .shell { grid-template-columns: 1fr; }
+  .act { order: 1; border-left: 0; border-bottom: 1px solid var(--lg-hair); }
+  .attest { order: 2; }
+}
+@media (max-width: 520px) {
+  .plane { padding: 22px; }
+  .attest-main { margin: 4px 0; }
+  .lead-statement { font-size: 1.55rem; }
+  .fact { grid-template-columns: 1fr; gap: 3px; }
+  .act h1 { font-size: 1.3rem; }
+  .support-grid a, .support-grid div { grid-template-columns: 1fr; gap: 2px; }
+  .trust-item { padding: 2px 10px; font-size: 0.64rem; }
+  .mascot-stage { padding: 28px 18px 22px; }
+  .mascot img { width: 180px; max-height: 220px; }
+  .vault-seal { width: 230px; height: 230px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vault-ring-outer, .vault-ring-inner { animation: none; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+</style><link rel="stylesheet" href="/assets/v7-themes.css"></head>
+<body class="v7-login-page">
+<main class="shell">
+<section class="plane attest">
+  <div class="brand">
+    <img class="mark" src="/gateway/logo.png" alt="" aria-hidden="true">
+    <div>
+      <div class="brand-title-row"><strong>GeDefense</strong><span class="v7-gold">V7</span></div>
+      <span class="brand-edition-badge">Community Edition</span>
+      <small>{{.Copy.ProductSub}} · {{.ProductVersion}}</small>
+    </div>
+  </div>
+  <div class="attest-main">
+    <div class="lead">
+      <h2 class="lead-statement">{{.Copy.LeadStatement}}</h2>
+      <p class="lead-sub">{{.Copy.LeadSub}}</p>
+      <div class="facts">
+        <h2>{{.Copy.FactsHeading}}</h2>
+        <dl>
+          <div class="fact"><dt>{{.Copy.HostLabel}}</dt><dd><code>{{.Host}}</code><small>{{.Copy.HostNote}}</small></dd></div>
+          <div class="fact"><dt>{{.Copy.ChannelLabel}}</dt><dd data-channel="{{if .Secure}}secure{{else}}plain{{end}}">{{if .Secure}}{{.Copy.ChannelTLS}}{{else}}{{.Copy.ChannelPlain}}{{end}}<small>{{.Copy.ChannelNote}}</small></dd></div>
+          <div class="fact"><dt>{{.Copy.GrantLabel}}</dt><dd>{{.Copy.GrantValue}}</dd></div>
+          <div class="fact"><dt>{{.Copy.CustodyLabel}}</dt><dd>{{.Copy.CustodyValue}}</dd></div>
+        </dl>
+      </div>
+    </div>
+    <div class="mascot-stage">
+      <svg class="vault-seal" viewBox="0 0 280 280" aria-hidden="true">
+        <circle cx="140" cy="140" r="126" class="vault-ring-outer"></circle>
+        <circle cx="140" cy="140" r="98" class="vault-ring-inner"></circle>
+      </svg>
+      <figure class="mascot"><img src="/gateway/sirdu.png" alt="Sir Du, the GeDefense Entenprise mascot" width="600" height="657" decoding="async"><div class="mascot-plinth" aria-hidden="true"></div><figcaption>ENTENPRISE</figcaption></figure>
+    </div>
+  </div>
+  <div class="trust-strip" role="group" aria-label="{{.Copy.TrustAria}}">
+    <span class="trust-item"><i class="trust-dot" aria-hidden="true"></i>TLS 1.3 · ML-KEM-768</span>
+    <span class="trust-item"><i class="trust-dot gold" aria-hidden="true"></i>Argon2id · Step-Up RBAC</span>
+    <span class="trust-item"><i class="trust-dot accent" aria-hidden="true"></i>Local-First · Zero Cloud</span>
+  </div>
+  <p class="attest-foot">{{.Copy.Footer}}</p>
+</section>
+<section class="plane act">
+  <nav class="lang" aria-label="Language"><a href="/login?lang=de" class="{{if eq .Lang "de"}}active{{end}}">DE</a><a href="/login?lang=en" class="{{if eq .Lang "en"}}active{{end}}">EN</a><a href="/login?lang=ru" class="{{if eq .Lang "ru"}}active{{end}}">RU</a><a href="/login?lang=zh-CN" class="{{if or (eq .Lang "zh") (eq .Lang "zh-CN")}}active{{end}}">ZH</a></nav>
+  <div class="act-body">
+    <span class="terminal-badge"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>{{.Copy.Badge}}</span>
+    <h1>{{.Copy.Title}}</h1>
+    <p class="intro">{{.Copy.Intro}}</p>
+    {{if .Stale}}<div class="error" role="alert">{{.Copy.Stale}}</div>{{end}}{{if .Failed}}<div class="error" role="alert">{{.Copy.Failed}}</div>{{end}}
+    <form method="post" action="/login"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><div class="field"><label for="password">{{.Copy.PasswordLabel}}</label><div class="pw-wrap"><input id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="1024" required autofocus><button type="button" id="pwToggle" class="pw-eye" aria-label="{{.Copy.ShowPassword}}" aria-pressed="false" data-label-show="{{.Copy.ShowPassword}}" data-label-hide="{{.Copy.HidePassword}}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></div><p id="capsHint" class="caps-hint" role="status" hidden>{{.Copy.CapsLock}}</p></div><button type="submit" class="lg-submit"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>{{.Copy.Submit}}</button></form>
+  </div>
+  <div class="act-foot">
+    <details class="support"><summary>{{.Copy.Support}}</summary><div class="support-body"><p>{{.Copy.SupportIntro}}</p><div class="support-grid"><a href="https://paypal.me/dergoldenelotus" rel="noreferrer noopener"><b>PayPal</b><code>paypal.me/dergoldenelotus</code></a><div><b>Bitcoin</b><code>bc1q3ue5gq822tddmkdrek79adlkm36fatat3lz0dm</code></div><div><b>ETH</b><code>0xD37DEfb09e07bD775EaaE9ccDaFE3a5b2348Fe85</code></div><div><b>USDT</b><code>ERC-20 · 0xD37DEfb09e07bD775EaaE9ccDaFE3a5b2348Fe85</code></div></div></div></details>
+  </div>
+</section>
+</main>
+<script src="/assets/v7-i18n.js"></script>
+<script src="/assets/v7-login-ux.js" defer></script>
+<script src="/assets/v7-switcher.js"></script>
+</body></html>`))

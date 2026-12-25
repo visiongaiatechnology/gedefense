@@ -156,14 +156,14 @@ func startStyxFakeCore(t *testing.T, client *CoreClient, socketPath string, resp
 			done <- fmt.Errorf("malformed request")
 			return
 		}
-		if fields[len(fields)-1] != coreIPCMAC(client.key, fields[:len(fields)-1]...) {
+		if fields[len(fields)-1] != coreIPCMAC(client.Key(), fields[:len(fields)-1]...) {
 			done <- fmt.Errorf("bad client MAC")
 			return
 		}
 		status, payload := respond(fields)
 		tag := coreProtocol + "R"
 		encoded := base64.RawURLEncoding.EncodeToString([]byte(payload))
-		mac := coreIPCMAC(client.key, tag, fields[2], status, encoded)
+		mac := coreIPCMAC(client.Key(), tag, fields[2], status, encoded)
 		_, writeErr := connection.Write([]byte(strings.Join([]string{tag, fields[2], status, encoded, mac}, " ") + "\n"))
 		done <- writeErr
 	}()

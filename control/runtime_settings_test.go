@@ -123,7 +123,7 @@ func TestRuntimeSettingsLoadLegacyDocumentWithoutRuleFields(t *testing.T) {
 	mac.Write(canonical)
 	// The history MAC is mandatory: every writer of this format emits it, and the history is
 	// the rollback surface that must not be plantable by a writer without the key.
-	historyMAC, err := (&SettingsStore{key: key}).macHistory(nil)
+	historyMAC, err := (newSettingsStoreWithKey(key)).MACHistory(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

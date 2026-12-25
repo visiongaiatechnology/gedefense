@@ -76,11 +76,7 @@ func TestOwnArtifactMismatchIsNotDowngraded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	baseline := &XDRBaseline{compiled: map[string]compiledBaseline{
-		resolveBaselinePath(target): {
-			profile: BaselineProfile{Executable: target, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"},
-		},
-	}}
+	baseline := newXDRBaselineForTest(map[string]BaselineProfile{resolveBaselinePath(target): BaselineProfile{Executable: target, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"}})
 	matches := baseline.Evaluate(ProcessSample{Exe: target, PID: 1}, nil)
 	if len(matches) != 1 {
 		t.Fatalf("expected one finding, got %d", len(matches))
@@ -123,11 +119,7 @@ func TestForeignBinaryStillCarriesTheFullResponse(t *testing.T) {
 	if err := os.WriteFile(foreign, []byte("the deployed bytes"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	baseline := &XDRBaseline{compiled: map[string]compiledBaseline{
-		resolveBaselinePath(foreign): {
-			profile: BaselineProfile{Executable: foreign, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"},
-		},
-	}}
+	baseline := newXDRBaselineForTest(map[string]BaselineProfile{resolveBaselinePath(foreign): BaselineProfile{Executable: foreign, SHA256: "0000000000000000000000000000000000000000000000000000000000000000"}})
 	matches := baseline.Evaluate(ProcessSample{Exe: foreign, PID: 1}, nil)
 	if len(matches) != 1 {
 		t.Fatalf("expected one finding, got %d", len(matches))

@@ -91,7 +91,7 @@ func styxFakeSyncerWithResolver(t *testing.T, settings RuntimeSettings, resolver
 	core := newStyxPolicyFakeCore()
 	state := NewState("test", defaultConfig())
 	syncer := NewStyxPolicySyncer(core, state, settings)
-	syncer.resolver = resolver
+	syncer.SetResolverForTest(resolver)
 	return core, syncer, state
 }
 

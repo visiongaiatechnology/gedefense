@@ -11,9 +11,16 @@ MUSL_TARGET_X86_64 ?= x86_64-unknown-linux-musl
 MUSL_TARGET_AARCH64 ?= aarch64-unknown-linux-musl
 MUSL_TARGET ?= $(MUSL_TARGET_X86_64)
 
-.PHONY: all test test-fast test-control test-gateway test-js test-race fuzz-smoke security-audit go gateway updater update-bundle-tool rust-ebpf rust-core rust-core-musl rust-check rust-helper rust full clean
+.PHONY: all test test-fast test-control test-gateway test-js test-race fuzz-smoke security-audit doc-links go gateway updater update-bundle-tool rust-ebpf rust-core rust-core-musl rust-check rust-helper rust full clean
 # Release trust-pin package for -ldflags -X build-time Ed25519 pinning (task 28).
 RELEASE_TRUST_PKG := github.com/visiongaiatechnology/gedefense/control/internal/updater
+# GF-009 (Welle 7): harden the shipped userland daemons (gedefense-control and
+# gedefense-access) as PIE, full RELRO and stripped. -bindnow marks the dynamic
+# object for immediate binding so PT_GNU_RELRO covers the GOT; the cgo gateway
+# additionally requests -z relro -z now from the external linker. The resulting
+# ELF properties are enforced by scripts/checksec-gate.sh and the CI step
+# "ELF hardening gate" - keep the flags and that gate in sync.
+HARDENING_GOFLAGS := -trimpath -buildvcs=false -buildmode=pie
 all: test go gateway updater
 
 test-control:
@@ -32,11 +39,13 @@ test:
 	$(MAKE) --no-print-directory test-gateway >"$$tmpdir/gateway.log" 2>&1 & p2=$$!; \
 	$(MAKE) --no-print-directory test-js >"$$tmpdir/js.log" 2>&1 & p3=$$!; \
 	$(MAKE) --no-print-directory security-audit >"$$tmpdir/audit.log" 2>&1 & p4=$$!; \
+	$(MAKE) --no-print-directory doc-links >"$$tmpdir/doc-links.log" 2>&1 & p5=$$!; \
 	rc=0; \
 	wait $$p1 || rc=$$?; cat "$$tmpdir/control.log"; \
 	wait $$p2 || rc=$$?; cat "$$tmpdir/gateway.log"; \
 	wait $$p3 || rc=$$?; cat "$$tmpdir/js.log"; \
 	wait $$p4 || rc=$$?; cat "$$tmpdir/audit.log"; \
+	wait $$p5 || rc=$$?; cat "$$tmpdir/doc-links.log"; \
 	exit $$rc
 
 test-fast:
@@ -54,6 +63,10 @@ test-fast:
 
 security-audit:
 	bash ./scripts/security-audit.sh
+
+# Welle 6: relative documentation links and exactly eight standard root entry docs.
+doc-links:
+	python3 scripts/check-doc-links.py
 
 test-race:
 	@tmpdir=$$(mktemp -d); trap 'rm -rf "$$tmpdir"' EXIT; \
@@ -100,14 +113,14 @@ go:
 	@active=$$(./scripts/release-public-key-hex.sh active) || exit 1; \
 	overlap=$$(./scripts/release-public-key-hex.sh overlap) || exit 1; \
 	if [ -n "$$overlap" ] && [ -z "$$active" ]; then echo "overlap release pin requires an active release pin" >&2; exit 1; fi; \
-	ldflags="-s -w -buildid="; \
+	ldflags="-s -w -buildid= -bindnow"; \
 	if [ -n "$$active" ]; then ldflags="$$ldflags -X $(RELEASE_TRUST_PKG).PinnedReleasePublicKeyHex=$$active"; fi; \
 	if [ -n "$$overlap" ]; then ldflags="$$ldflags -X $(RELEASE_TRUST_PKG).PinnedReleaseOverlapPublicKeyHex=$$overlap"; fi; \
-	cd control && CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false -ldflags="$$ldflags" -o ../dist/gedefense-control .
+	cd control && CGO_ENABLED=0 $(GO) build $(HARDENING_GOFLAGS) -ldflags="$$ldflags" -o ../dist/gedefense-control .
 
 gateway:
 	mkdir -p dist
-	cd gateway && CGO_ENABLED=1 $(GO) build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -extldflags=-Wl,--build-id=none" -o ../dist/gedefense-access .
+	cd gateway && CGO_ENABLED=1 $(GO) build $(HARDENING_GOFLAGS) -ldflags="-s -w -buildid= -bindnow -linkmode=external -extldflags=-Wl,-z,relro,-z,now,--build-id=none" -o ../dist/gedefense-access .
 
 # AP 6 B2: privileged A/B offline updater worker (systemd oneshot via
 # gedefense-updater.path). Static build, no cgo, no network.

@@ -44,25 +44,25 @@ func TestBlockedSourcesIncludeFeedEnforcement(t *testing.T) {
 
 	// A feed-blocked address must be reported as blocked even though nothing was ever
 	// written to the management ledger.
-	if !engine.sourceBlockedWithFeeds(net.ParseIP("203.0.113.77"), map[string]bool{}, nil) {
+	if !engine.SourceBlockedWithFeeds(net.ParseIP("203.0.113.77"), map[string]bool{}, nil) {
 		t.Fatal("a feed-blocked address was not reported as blocked")
 	}
 	// A prefix membership counts the same way.
-	if !engine.sourceBlockedWithFeeds(net.ParseIP("198.51.100.42"), map[string]bool{}, nil) {
+	if !engine.SourceBlockedWithFeeds(net.ParseIP("198.51.100.42"), map[string]bool{}, nil) {
 		t.Fatal("an address inside a feed-blocked prefix was not reported as blocked")
 	}
 	// An address in neither path is not blocked, so the counter cannot simply always
 	// return true.
-	if engine.sourceBlockedWithFeeds(net.ParseIP("192.0.2.10"), map[string]bool{}, nil) {
+	if engine.SourceBlockedWithFeeds(net.ParseIP("192.0.2.10"), map[string]bool{}, nil) {
 		t.Fatal("an address in no block set was reported as blocked")
 	}
 	// The management ledger keeps working alongside the feed index.
-	if !engine.sourceBlockedWithFeeds(net.ParseIP("192.0.2.10"), map[string]bool{"192.0.2.10": true}, nil) {
+	if !engine.SourceBlockedWithFeeds(net.ParseIP("192.0.2.10"), map[string]bool{"192.0.2.10": true}, nil) {
 		t.Fatal("a management-blocked address was not reported as blocked")
 	}
 	// A nil index must not panic: feeds may not have synced yet.
 	empty := NewKineticEngine(defaultConfig().Kinetic, nil, NewKineticRuleRegistry(), nil)
-	if empty.sourceBlockedWithFeeds(net.ParseIP("203.0.113.1"), map[string]bool{}, nil) {
+	if empty.SourceBlockedWithFeeds(net.ParseIP("203.0.113.1"), map[string]bool{}, nil) {
 		t.Fatal("an engine without a threat index reported a block")
 	}
 }

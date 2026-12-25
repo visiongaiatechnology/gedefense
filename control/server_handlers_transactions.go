@@ -4,221 +4,87 @@
 
 package main
 
-// Reversible security transactions, quarantine and Gaia Cells preview surface
-// split out of server.go (refactoring wave 1a, structure-only). The mux
-// registration stays in server.go.
+// Reversible security transactions, quarantine and Gaia Cells handlers
+// delegating to internal/httpapi.
 
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/httpapi"
 )
 
-func (s *APIServer) transactionStatus(w http.ResponseWriter, r *http.Request) {
-	engine := s.state.Transactions()
-	if engine == nil {
-		apiError(w, http.StatusServiceUnavailable, "transaction engine unavailable", nil)
-		return
-	}
-	limit := 100
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > 500 {
-			apiError(w, http.StatusBadRequest, "transaction limit is invalid", nil)
-			return
-		}
-		limit = parsed
-	}
-	writeJSON(w, http.StatusOK, engine.Status(limit))
-}
+type apiTransactionHost struct{ s *APIServer }
 
-func (s *APIServer) quarantineStatus(w http.ResponseWriter, _ *http.Request) {
-	engine := s.state.Transactions()
-	if engine == nil {
-		apiError(w, http.StatusServiceUnavailable, "quarantine unavailable", nil)
-		return
-	}
-	writeJSON(w, http.StatusOK, engine.QuarantineStatus())
+func (h apiTransactionHost) HasTransactions() bool {
+	return h.s != nil && h.s.state != nil && h.s.state.Transactions() != nil
 }
-
-func (s *APIServer) quarantinePreview(w http.ResponseWriter, r *http.Request) {
-	engine := s.state.Transactions()
-	if engine == nil {
-		apiError(w, http.StatusServiceUnavailable, "quarantine unavailable", nil)
-		return
-	}
-	var request struct {
-		Path   string `json:"path"`
-		Reason string `json:"reason"`
-	}
-	if err := decodeStrictJSON(w, r, 8<<10, &request); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid quarantine preview request", err)
-		return
-	}
-	payload, err := json.Marshal(quarantineRequest{Path: request.Path})
+func (h apiTransactionHost) HasCells() bool {
+	return h.s != nil && h.s.state != nil && h.s.state.Cells() != nil
+}
+func (h apiTransactionHost) Status(limit int) any {
+	return h.s.state.Transactions().Status(limit)
+}
+func (h apiTransactionHost) QuarantineStatus() any {
+	return h.s.state.Transactions().QuarantineStatus()
+}
+func (h apiTransactionHost) CellsStatus(refresh bool) any {
+	return h.s.state.Cells().Status(refresh)
+}
+func (h apiTransactionHost) PreviewQuarantine(path, reason string) (httpapi.TransactionSummary, error) {
+	payload, err := json.Marshal(quarantineRequest{Path: path})
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "quarantine preview unavailable", err)
-		return
+		return httpapi.TransactionSummary{}, err
 	}
-	transaction, err := engine.Preview(
-		quarantineTransactionType,
-		"Quarantine file",
-		request.Reason,
-		payload,
-	)
-	if err != nil {
-		apiError(w, http.StatusConflict, "quarantine preview rejected", err)
-		return
-	}
-	s.state.AddEvent(Event{
-		Severity: "high", Kind: "quarantine.previewed", Source: "operator",
-		Message: "File quarantine preview committed with immutable identity",
-		Target:  transaction.ID,
-	})
-	writeJSON(w, http.StatusCreated, transaction)
+	tx, err := h.s.state.Transactions().Preview(quarantineTransactionType, "Quarantine file", reason, payload)
+	return httpapi.TransactionSummary{ID: tx.ID, Type: tx.Type, Body: tx}, err
 }
-
-func (s *APIServer) cellsStatus(w http.ResponseWriter, _ *http.Request) {
-	adapter := s.state.Cells()
-	if adapter == nil {
-		apiError(w, http.StatusServiceUnavailable, "Gaia Cells adapter unavailable", nil)
-		return
-	}
-	writeJSON(w, http.StatusOK, adapter.Status(true))
-}
-
-func (s *APIServer) cellsPreview(w http.ResponseWriter, r *http.Request) {
-	engine := s.state.Transactions()
-	if engine == nil {
-		apiError(w, http.StatusServiceUnavailable, "transaction engine unavailable", nil)
-		return
-	}
-	var request struct {
-		UUID       string `json:"uuid"`
-		Generation uint64 `json:"generation"`
-		CgroupID   uint64 `json:"cgroup_id"`
-		Action     string `json:"action"`
-		Reason     string `json:"reason"`
-	}
-	if err := decodeStrictJSON(w, r, 8<<10, &request); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid Gaia Cell preview request", err)
-		return
-	}
+func (h apiTransactionHost) PreviewCell(uuid string, generation, cgroupID uint64, action, reason string) (httpapi.TransactionSummary, error) {
 	payload, err := json.Marshal(cellIsolationRequest{
-		UUID: request.UUID, Generation: request.Generation,
-		CgroupID: request.CgroupID, Action: request.Action,
+		UUID: uuid, Generation: generation, CgroupID: cgroupID, Action: action,
 	})
 	if err != nil {
-		apiError(w, http.StatusInternalServerError, "Gaia Cell preview unavailable", err)
-		return
+		return httpapi.TransactionSummary{}, err
 	}
-	transaction, err := engine.Preview(
-		cellTransactionType,
-		"Gaia Cell "+request.Action,
-		request.Reason,
-		payload,
-	)
-	if err != nil {
-		apiError(w, http.StatusConflict, "Gaia Cell preview rejected", err)
-		return
-	}
-	s.state.AddEvent(Event{
-		Severity: "high", Kind: "cell.isolation_previewed", Source: "operator",
-		Message: "Gaia Cell isolation preview bound to immutable cgroup identity",
-		Target:  transaction.ID + " " + request.UUID,
-	})
-	writeJSON(w, http.StatusCreated, transaction)
+	tx, err := h.s.state.Transactions().Preview(cellTransactionType, "Gaia Cell "+action, reason, payload)
+	return httpapi.TransactionSummary{ID: tx.ID, Type: tx.Type, Body: tx}, err
 }
+func (h apiTransactionHost) Preview(txType, summary, reason string, payload json.RawMessage) (httpapi.TransactionSummary, error) {
+	tx, err := h.s.state.Transactions().Preview(txType, summary, reason, payload)
+	return httpapi.TransactionSummary{ID: tx.ID, Type: tx.Type, Body: tx}, err
+}
+func (h apiTransactionHost) ValidTransactionID(id string) bool { return validTransactionID(id) }
+func (h apiTransactionHost) Apply(id, confirmation string) (httpapi.TransactionSummary, error) {
+	tx, err := h.s.state.Transactions().Apply(id, confirmation)
+	return httpapi.TransactionSummary{ID: tx.ID, Type: tx.Type, Body: tx}, err
+}
+func (h apiTransactionHost) Reverse(id, confirmation string) (httpapi.TransactionSummary, error) {
+	tx, err := h.s.state.Transactions().Reverse(id, confirmation)
+	return httpapi.TransactionSummary{ID: tx.ID, Type: tx.Type, Body: tx}, err
+}
+func (h apiTransactionHost) AddEvent(ev Event) { h.s.state.AddEvent(ev) }
 
+func (s *APIServer) transactionStatus(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleTransactionStatus(apiTransactionHost{s: s}, w, r)
+}
+func (s *APIServer) quarantineStatus(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleQuarantineStatus(apiTransactionHost{s: s}, w, r)
+}
+func (s *APIServer) quarantinePreview(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleQuarantinePreview(apiTransactionHost{s: s}, w, r)
+}
+func (s *APIServer) cellsStatus(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleCellsStatus(apiTransactionHost{s: s}, w, r)
+}
+func (s *APIServer) cellsPreview(w http.ResponseWriter, r *http.Request) {
+	httpapi.HandleCellsPreview(apiTransactionHost{s: s}, w, r)
+}
 func (s *APIServer) transactionPreview(w http.ResponseWriter, r *http.Request) {
-	engine := s.state.Transactions()
-	if engine == nil {
-		apiError(w, http.StatusServiceUnavailable, "transaction engine unavailable", nil)
-		return
-	}
-	var request struct {
-		Type    string          `json:"type"`
-		Summary string          `json:"summary"`
-		Reason  string          `json:"reason"`
-		Payload json.RawMessage `json:"payload"`
-	}
-	if err := decodeStrictJSON(w, r, 32<<10, &request); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid transaction preview request", err)
-		return
-	}
-	transaction, err := engine.Preview(
-		request.Type, request.Summary, request.Reason, request.Payload,
-	)
-	if err != nil {
-		apiError(w, http.StatusConflict, "transaction preview rejected", err)
-		return
-	}
-	s.state.AddEvent(Event{
-		Severity: "info", Kind: "transaction.previewed", Source: "operator",
-		Message: "Reversible security transaction preview committed",
-		Target:  transaction.ID + " " + transaction.Type,
-	})
-	writeJSON(w, http.StatusCreated, transaction)
+	httpapi.HandleTransactionPreview(apiTransactionHost{s: s}, w, r)
 }
-
 func (s *APIServer) transactionApply(w http.ResponseWriter, r *http.Request) {
-	engine := s.state.Transactions()
-	if engine == nil {
-		apiError(w, http.StatusServiceUnavailable, "transaction engine unavailable", nil)
-		return
-	}
-	id := r.PathValue("id")
-	if !validTransactionID(id) {
-		apiError(w, http.StatusBadRequest, "transaction identifier is invalid", nil)
-		return
-	}
-	var request struct {
-		Confirmation string `json:"confirmation"`
-	}
-	if err := decodeStrictJSON(w, r, 4<<10, &request); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid transaction apply request", err)
-		return
-	}
-	transaction, err := engine.Apply(id, request.Confirmation)
-	if err != nil {
-		apiError(w, http.StatusConflict, "transaction apply rejected", err)
-		return
-	}
-	s.state.AddEvent(Event{
-		Severity: "high", Kind: "transaction.applied", Source: "operator",
-		Message: "Security transaction applied and verified",
-		Target:  transaction.ID + " " + transaction.Type,
-	})
-	writeJSON(w, http.StatusOK, transaction)
+	httpapi.HandleTransactionApply(apiTransactionHost{s: s}, w, r)
 }
-
 func (s *APIServer) transactionReverse(w http.ResponseWriter, r *http.Request) {
-	engine := s.state.Transactions()
-	if engine == nil {
-		apiError(w, http.StatusServiceUnavailable, "transaction engine unavailable", nil)
-		return
-	}
-	id := r.PathValue("id")
-	if !validTransactionID(id) {
-		apiError(w, http.StatusBadRequest, "transaction identifier is invalid", nil)
-		return
-	}
-	var request struct {
-		Confirmation string `json:"confirmation"`
-	}
-	if err := decodeStrictJSON(w, r, 4<<10, &request); err != nil {
-		apiError(w, http.StatusBadRequest, "invalid transaction reverse request", err)
-		return
-	}
-	transaction, err := engine.Reverse(id, request.Confirmation)
-	if err != nil {
-		apiError(w, http.StatusConflict, "transaction reverse rejected", err)
-		return
-	}
-	s.state.AddEvent(Event{
-		Severity: "critical", Kind: "transaction.reversed", Source: "operator",
-		Message: "Security transaction reversed and verified",
-		Target:  transaction.ID + " " + transaction.Type,
-	})
-	writeJSON(w, http.StatusOK, transaction)
+	httpapi.HandleTransactionReverse(apiTransactionHost{s: s}, w, r)
 }

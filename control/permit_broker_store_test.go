@@ -150,7 +150,7 @@ func permitContainsKind(kinds []string, want string) bool {
 // ------------------------------------------------------------------ TTL tests
 
 func TestPermitTTLExpiryAndMaintenance(t *testing.T) {
-	t.Parallel()
+	t.Setenv(pqcLegacyVerifyEnv, "1")
 	dir := t.TempDir()
 	publicKey, privateKey := permitTestKeypair(t)
 	broker := newBoundPermitTestBroker(t, dir, publicKey, privateKey)
@@ -218,7 +218,7 @@ func TestPermitTTLBoundsAreEnforced(t *testing.T) {
 // -------------------------------------------------------------- signer policy
 
 func TestPermitInvalidSignatureIsNeverAuthorized(t *testing.T) {
-	t.Parallel()
+	t.Setenv(pqcLegacyVerifyEnv, "1")
 	dir := t.TempDir()
 	firstPublic, firstPrivate := permitTestKeypair(t)
 	secondPublic, _ := permitTestKeypair(t)
@@ -382,7 +382,7 @@ func TestPermitDuplicateIDsAreDroppedWithCountedReason(t *testing.T) {
 }
 
 func TestPermitStoreAtomicWriteAndRoundTrip(t *testing.T) {
-	t.Parallel()
+	t.Setenv(pqcLegacyVerifyEnv, "1")
 	dir := t.TempDir()
 	publicKey, privateKey := permitTestKeypair(t)
 	broker := newBoundPermitTestBroker(t, dir, publicKey, privateKey)

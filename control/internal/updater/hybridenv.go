@@ -81,13 +81,14 @@ type hybridRegistryKey struct {
 }
 
 // LegacyVerifyEnabled reports whether legacy Ed25519 artifacts are still
-// accepted. The default is "open"; only the documented off-values close it.
+// accepted. In V7.0.0 the default is closed (fail-closed); only explicit
+// opt-in values ("1", "true", "on", "yes", "enabled") re-open it.
 func LegacyVerifyEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(LegacyVerifyEnv))) {
-	case "0", "false", "off", "no", "disabled":
-		return false
-	default:
+	case "1", "true", "on", "yes", "enabled":
 		return true
+	default:
+		return false
 	}
 }
 

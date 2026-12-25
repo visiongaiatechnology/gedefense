@@ -285,9 +285,16 @@ for directive in ('require ', 'replace ', 'exclude ', 'retract ', 'tool '):
     if re.search(rf'(?m)^\s*{re.escape(directive)}', control_mod):
         raise SystemExit('control-plane dependency directive introduced: '+directive.strip())
 
+# Welle 3 S3d: the native L7 status/attachment logic moved into
+# control/internal/state/l7*.go. Scan both the root L7 files and those state
+# files as one native L7 source set; the module's own import prefix below is
+# not a third-party dependency.
 l7_sources=[p for p in (root/'control').glob('l7*.go') if not p.name.endswith('_test.go')]
+l7_sources += [p for p in (root/'control'/'internal'/'l7').glob('*.go') if not p.name.endswith('_test.go')]
+l7_sources += [p for p in (root/'control'/'internal'/'state').glob('l7*.go') if not p.name.endswith('_test.go')]
 if not l7_sources:
     raise SystemExit('native L7 source set missing')
+internal_prefix='github.com/visiongaiatechnology/gedefense/'
 third_party=[]
 for path in l7_sources:
     text=path.read_text(encoding='utf-8')
@@ -300,7 +307,7 @@ for path in l7_sources:
     imports += re.findall(r'(?m)^import\s+"([^"]+)"', text)
     for imp in imports:
         first=imp.split('/',1)[0]
-        if '.' in first:
+        if '.' in first and not imp.startswith(internal_prefix):
             third_party.append(f'{path.relative_to(root)}: {imp}')
 if third_party:
     raise SystemExit('third-party import in native L7 plane:\n'+'\n'.join(third_party))
@@ -317,13 +324,13 @@ for directive in ('js_', 'lua_', 'perl_'):
         raise SystemExit('non-native nginx scripting directive present: '+directive)
 
 required={
-    root/'control'/'l7_engine.go': ['admissionSlots', 'inspectionSlots', 'context.Context', 'validateL7EngineConfig'],
-    root/'control'/'l7_normalize.go': ['ErrL7ResourceLimit', 'gzip.NewReader', 'zlib.NewReader'],
-    root/'control'/'l7_candidates.go': ['CandidateBudgetExceeded', 'isL7JSONMediaType', 'isL7XMLMediaType', 'l7FormEntryCount'],
-    root/'control'/'l7_edge.go': ['Proxy: nil', 'X-Gedefense-Client-Ip', 'l7PeerCredentialsFromConn'],
-    root/'control'/'config.go': ['ip == nil || !ip.IsLoopback()', 'u.Scheme != "http"', 'u.Scheme == "unix"'],
+    root/'control'/'internal'/'l7'/'engine.go': ['admissionSlots', 'inspectionSlots', 'context.Context', 'validateL7EngineConfig'],
+    root/'control'/'internal'/'l7'/'normalize.go': ['ErrL7ResourceLimit', 'gzip.NewReader', 'zlib.NewReader'],
+    root/'control'/'internal'/'l7'/'candidates.go': ['CandidateBudgetExceeded', 'isL7JSONMediaType', 'isL7XMLMediaType', 'l7FormEntryCount'],
+    root/'control'/'internal'/'l7'/'edge.go': ['Proxy: nil', 'X-Gedefense-Client-Ip', 'PeerCredentialsFromConn'],
+    root/'control'/'internal'/'config'/'config.go': ['ip == nil || !ip.IsLoopback()', 'u.Scheme != "http"', 'u.Scheme == "unix"'],
     root/'control'/'xdr_l7.go': ['AlertOnly: true', 'ResponseScore: 0'],
-    root/'control'/'xdr_rules.go': ['!m.OperatorDefined && !m.AlertOnly'],
+    root/'control'/'internal'/'xdr'/'core'/'rules.go': ['!m.OperatorDefined && !m.AlertOnly'],
 }
 for path, anchors in required.items():
     text=path.read_text(encoding='utf-8')
@@ -381,10 +388,13 @@ import re
 import sys
 root=Path(sys.argv[1])
 release=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('release*.go')) if not p.name.endswith('_test.go'))
-core_client=(root/'control'/'coreipc.go').read_text(encoding='utf-8')
+# Welle 2A: the VGT4 client/wire sources live in internal/coreipc; include the
+# transitional root facade so the shared transport anchors stay enforced.
+core_client=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'coreipc').glob('*.go')) if not p.name.endswith('_test.go'))
+core_client+=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('coreipc_compat*.go')))
 core=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'rust'/'gedefense-core'/'src').rglob('*.rs')) if p.is_file() and (not p.name.endswith('_tests.rs') or p.name == 'main_tests.rs' or 'main_tests' in p.parts))
-settings=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control').glob('runtime_settings*.go')) if not p.name.endswith('_test.go'))
-rules=(root/'control'/'xdr_rules.go').read_text(encoding='utf-8')
+settings=''.join(p.read_text(encoding='utf-8') for p in sorted((root/'control'/'internal'/'settings').glob('*.go')) if not p.name.endswith('_test.go'))
+rules=(root/'control'/'internal'/'xdr'/'core'/'rules.go').read_text(encoding='utf-8')
 required={
     'release controller': [
         'FailSafeVerified', 'KernelPolicyState', 'ClearBlocklist() error',
@@ -449,7 +459,14 @@ for line in text.splitlines():
     if stripped.startswith('source') or stripped.startswith('url'):
         if 'http://' in stripped.lower():
             raise SystemExit('non-HTTPS threat-feed source in gedefense.toml: '+stripped)
-feeds=(root/'control'/'feeds.go').read_text(encoding='utf-8')
+# Welle 3C: the pure feed parser/validator core (including the cloud-metadata
+# SSRF checks) lives in internal/feeds; read the root adapter plus that package
+# as one source set so the SSRF anchors stay enforced after the split.
+feeds=''.join(
+    p.read_text(encoding='utf-8')
+    for p in ([root/'control'/'feeds.go'] + sorted((root/'control'/'internal'/'feeds').glob('*.go')))
+    if p.is_file() and not p.name.endswith('_test.go')
+)
 required=[
     'Proxy: nil', 'validateFeedSourceURL', 'DialContext', 'IsLoopback()', 'IsPrivate()',
     'IsLinkLocalUnicast()', 'IsLinkLocalMulticast()', 'IsUnspecified()', 'IsMulticast()',
@@ -483,4 +500,3 @@ if leaks:
     raise SystemExit('compiled ELF binaries found inside source packages (move to dist/): '+', '.join(leaks))
 PY
 pass 'no compiled ELF build artifacts inside control/ or gateway/ source trees'
-

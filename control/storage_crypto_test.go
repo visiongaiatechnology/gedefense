@@ -70,7 +70,7 @@ func TestStorageCipherAADBindingAndTamperDetection(t *testing.T) {
 // the field is empty.
 func authenticatedHistoryMAC(t *testing.T, store *SettingsStore) string {
 	t.Helper()
-	mac, err := store.macHistory(nil)
+	mac, err := store.MACHistory(nil)
 	if err != nil {
 		t.Fatal(err)
 	}

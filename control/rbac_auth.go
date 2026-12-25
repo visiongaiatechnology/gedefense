@@ -18,10 +18,7 @@ package main
 // same bound instead of each inventing one.
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -29,57 +26,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
-)
 
-var (
-	errObserverUnavailable     = errors.New("observer credential is not provisioned")
-	errCriticalUnavailable     = errors.New("critical step-up key is not provisioned")
-	errGatewayClaimUnavailable = errors.New("gateway critical claim key is not provisioned")
+	"github.com/visiongaiatechnology/gedefense/control/internal/httpapi"
 )
-
-// readRBACCredentialFile reads one adjacent credential file under the same
-// strict policy the dashboard token uses: a regular, non-symlink file owned by
-// the control-plane account (or root) with exactly owner-only permissions. The
-// mode is what makes a credential path a trust decision, so it is enforced on
-// every use - a file that becomes group-readable stops being a credential
-// immediately, without a restart.
-func readRBACCredentialFile(path string, minBytes, maxBytes int) ([]byte, error) {
-	if path == "" {
-		return nil, errors.New("credential path is empty")
-	}
-	if !filepath.IsAbs(path) {
-		return nil, errors.New("credential path must be absolute")
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, errors.New("credential must be a regular non-symlink file")
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		return nil, fmt.Errorf("credential permissions are %#o, must be 0600", perm)
-	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-		owner := int(stat.Uid)
-		if euid := os.Geteuid(); euid != 0 && owner != euid && owner != 0 {
-			return nil, errors.New("credential must be owned by the control-plane account or root")
-		}
-	}
-	if info.Size() < int64(minBytes) || info.Size() > int64(maxBytes) {
-		return nil, errors.New("credential size is outside its bound")
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) < minBytes || len(raw) > maxBytes {
-		return nil, errors.New("credential size is outside its bound")
-	}
-	return raw, nil
-}
 
 // adjacentCredentialPath derives a convention-based credential location from the
 // existing dashboard token path. There is no configuration schema addition: if
@@ -258,137 +208,12 @@ func (s *APIServer) reportRBACEventOnce(key, severity, kind, message string) boo
 	return true
 }
 
-func rbacBoundedText(value string, max int) string {
-	value = strings.TrimSpace(value)
-	if len(value) <= max {
-		return value
-	}
-	if max <= 1 {
-		return value[:max]
-	}
-	return value[:max-1] + "..."
-}
-
-// --------------------------------------------------------- direct step-up proof
-
-// issueCriticalStepUpProof mints one short-lived, single-purpose direct proof.
-func issueCriticalStepUpProof(key []byte, now time.Time) (criticalStepUpProof, string, error) {
-	if len(key) < criticalKeyMinBytes {
-		return criticalStepUpProof{}, "", errCriticalUnavailable
-	}
-	nonce, err := randomBytesHex(criticalStepUpNonceBytes)
-	if err != nil {
-		return criticalStepUpProof{}, "", errors.New("step-up nonce could not be generated")
-	}
-	expires := now.UTC().Add(criticalStepUpTTL)
-	payload := directStepUpTokenHead + "|" + formatUnix(expires.Unix()) + "|" + nonce
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(criticalStepUpDomain))
-	mac.Write([]byte(payload))
-	token := payload + "|" + hex.EncodeToString(mac.Sum(nil))
-	return criticalStepUpProof{Nonce: nonce, ExpiresAt: expires}, token, nil
-}
-
-// verifyCriticalStepUpProof checks authenticity, the bounded expiry and the
-// single use of one direct proof. Errors are deliberately undifferentiated at the
-// API boundary; the reason is only for the internal verdict.
-func verifyCriticalStepUpProof(token string, key []byte, now time.Time, nonces *nonceReplayCache) (criticalStepUpProof, error) {
-	if len(key) < criticalKeyMinBytes {
-		return criticalStepUpProof{}, errCriticalUnavailable
-	}
-	token = strings.TrimSpace(token)
-	if token == "" || len(token) > 256 {
-		return criticalStepUpProof{}, errors.New("step-up proof is empty or oversized")
-	}
-	parts := strings.Split(token, "|")
-	if len(parts) != 4 || parts[0] != directStepUpTokenHead {
-		return criticalStepUpProof{}, errors.New("step-up proof has an unknown shape")
-	}
-	expires, err := parseBoundedUnix(parts[1])
-	if err != nil {
-		return criticalStepUpProof{}, errors.New("step-up proof expiry is not a timestamp")
-	}
-	nonce := parts[2]
-	if !isLowerHex(nonce, 2*criticalStepUpNonceBytes, 2*criticalStepUpNonceBytes) {
-		return criticalStepUpProof{}, errors.New("step-up proof nonce is malformed")
-	}
-	if !isLowerHex(parts[3], sha256.Size*2, sha256.Size*2) {
-		return criticalStepUpProof{}, errors.New("step-up proof MAC is malformed")
-	}
-	expiry := time.Unix(expires, 0).UTC()
-	if !now.UTC().Before(expiry) {
-		return criticalStepUpProof{}, errors.New("step-up proof has expired")
-	}
-	if expiry.After(now.UTC().Add(criticalStepUpMaxTTL)) {
-		return criticalStepUpProof{}, errors.New("step-up proof expiry is outside its bound")
-	}
-	payload := directStepUpTokenHead + "|" + parts[1] + "|" + nonce
-	mac := hmac.New(sha256.New, key)
-	mac.Write([]byte(criticalStepUpDomain))
-	mac.Write([]byte(payload))
-	want := mac.Sum(nil)
-	got, decodeErr := hex.DecodeString(parts[3])
-	if decodeErr != nil || !hmac.Equal(got, want) {
-		return criticalStepUpProof{}, errors.New("step-up proof MAC does not verify")
-	}
-	if nonces == nil || !nonces.claim(nonce, expiry, now.UTC()) {
-		return criticalStepUpProof{}, errors.New("step-up proof was already used")
-	}
-	return criticalStepUpProof{Nonce: nonce, ExpiresAt: expiry}, nil
-}
-
 // ------------------------------------------------------- gateway role claim
-
-// gatewayClaimMAC is the exact MAC the gateway produces and the control plane
-// verifies: HMAC-SHA256 over the domain-separated bytes
-// role|step-up|timestamp|nonce using the dedicated gateway claim key.
-func gatewayClaimMAC(claimKey []byte, role, stepUp string, timestamp int64, nonce string) []byte {
-	mac := hmac.New(sha256.New, claimKey)
-	mac.Write([]byte(gatewayClaimDomain))
-	mac.Write([]byte(role + "|" + stepUp + "|" + formatUnix(timestamp) + "|" + nonce))
-	return mac.Sum(nil)
-}
 
 // verifyGatewayCriticalClaim verifies the four gateway headers as one claimed
 // fact. A missing, malformed, stale, forged or replayed claim is refused; there
 // is no fallback to the direct proof path, so the two trust boundaries cannot be
 // mixed.
 func (s *APIServer) verifyGatewayCriticalClaim(r *http.Request, claimKey []byte, now time.Time) (gatewayCriticalClaim, criticalAuthFailure) {
-	if r == nil {
-		return gatewayCriticalClaim{}, criticalAuthFailure{reason: "claim requires a request"}
-	}
-	if len(claimKey) < criticalKeyMinBytes {
-		return gatewayCriticalClaim{}, criticalAuthFailure{reason: "gateway claim key is unavailable", unavailable: true}
-	}
-	role := strings.TrimSpace(r.Header.Get(gatewayRoleHeader))
-	stepUpValue := strings.TrimSpace(r.Header.Get(gatewayStepUpHeader))
-	tsValue := strings.TrimSpace(r.Header.Get(gatewayClaimTsHeader))
-	macValue := strings.TrimSpace(r.Header.Get(gatewayClaimMACHeader))
-	if role != criticalStepUpPurpose || stepUpValue == "" || tsValue == "" || macValue == "" {
-		return gatewayCriticalClaim{}, criticalAuthFailure{reason: "claim is incomplete"}
-	}
-	method, nonce, ok := strings.Cut(stepUpValue, ":")
-	if !ok || method != "password" || !isLowerHex(nonce, gatewayClaimMinNonceBytes, gatewayClaimMaxNonceBytes) {
-		return gatewayCriticalClaim{}, criticalAuthFailure{reason: "claim purpose is not accepted"}
-	}
-	timestamp, err := parseBoundedUnix(tsValue)
-	if err != nil {
-		return gatewayCriticalClaim{}, criticalAuthFailure{reason: "claim timestamp is not a timestamp"}
-	}
-	skew := now.UTC().Unix() - timestamp
-	if skew > int64(gatewayClaimWindow/time.Second) || -skew > int64(gatewayClaimWindow/time.Second) {
-		return gatewayCriticalClaim{}, criticalAuthFailure{reason: "claim timestamp is outside the accepted window"}
-	}
-	if !isLowerHex(macValue, sha256.Size*2, sha256.Size*2) {
-		return gatewayCriticalClaim{}, criticalAuthFailure{reason: "claim MAC is malformed"}
-	}
-	got, decodeErr := hex.DecodeString(macValue)
-	want := gatewayClaimMAC(claimKey, role, method, timestamp, nonce)
-	if decodeErr != nil || !hmac.Equal(got, want) {
-		return gatewayCriticalClaim{}, criticalAuthFailure{reason: "claim MAC does not verify"}
-	}
-	if !s.gatewayClaimReplays().claim(nonce, now.UTC().Add(gatewayClaimWindow+time.Minute), now.UTC()) {
-		return gatewayCriticalClaim{}, criticalAuthFailure{reason: "claim nonce was already used"}
-	}
-	return gatewayCriticalClaim{Role: role, StepUp: method, Timestamp: timestamp, Nonce: nonce}, criticalAuthFailure{}
+	return httpapi.VerifyGatewayCriticalClaim(r, claimKey, now, s.gatewayClaimReplays())
 }

@@ -56,6 +56,7 @@ func writeTestCredential(t *testing.T, path string, content []byte) {
 // tree; the production /opt path is never touched.
 func newUpdateTestFixture(t *testing.T) *updateTestFixture {
 	t.Helper()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	fixedNow := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

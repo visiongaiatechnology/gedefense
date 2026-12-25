@@ -29,10 +29,8 @@ func newL7UpstreamWatchdogFixture(t *testing.T) (*L7EdgeService, *State) {
 	cfg.InlineSocket = "/run/vgt-gedefense-l7/edge.sock"
 	cfg.InlineUpstream = "http://127.0.0.1:8080"
 	state := NewState("test", Config{L7: cfg, XDR: defaultConfig().XDR, Release: defaultConfig().Release})
-	service := &L7EdgeService{
-		cfg: cfg, state: state, errors: make(chan error, 1),
-		upstreamNetwork: "tcp", upstreamAddress: "127.0.0.1:8080",
-	}
+	service := newL7EdgeServiceForTest(cfg, state)
+	service.SetUpstreamTargetForTest("tcp", "127.0.0.1:8080")
 	return service, state
 }
 
@@ -57,7 +55,7 @@ func TestL7InlineUpstreamWatchdogHysteresisAndDedupe(t *testing.T) {
 	secondFailure := base.Add(20 * time.Second)
 
 	// A successful probe establishes the verdict and emits nothing.
-	service.observeInlineUpstreamProbe(nil, base)
+	service.ObserveInlineUpstreamProbeForTest(nil, base)
 	status := state.L7Status()
 	if !status.InlineUpstreamHealthy {
 		t.Fatalf("a successful probe did not report the upstream healthy: %#v", status)
@@ -72,7 +70,7 @@ func TestL7InlineUpstreamWatchdogHysteresisAndDedupe(t *testing.T) {
 	// One failure is not an outage: the healthy verdict survives and no event fires.
 	// The sanitized last error is published immediately, so a flapping origin is
 	// visible before the hysteresis confirms it.
-	service.observeInlineUpstreamProbe(refused, firstFailure)
+	service.ObserveInlineUpstreamProbeForTest(refused, firstFailure)
 	status = state.L7Status()
 	if !status.InlineUpstreamHealthy {
 		t.Fatalf("one failed probe declared an outage without the hysteresis: %#v", status)
@@ -89,7 +87,7 @@ func TestL7InlineUpstreamWatchdogHysteresisAndDedupe(t *testing.T) {
 
 	// The second consecutive failure flips the verdict, records down_since at the
 	// first failure of the streak and emits exactly one critical event.
-	service.observeInlineUpstreamProbe(refused, secondFailure)
+	service.ObserveInlineUpstreamProbeForTest(refused, secondFailure)
 	status = state.L7Status()
 	if status.InlineUpstreamHealthy {
 		t.Fatalf("two consecutive failures did not report the upstream unhealthy: %#v", status)
@@ -116,7 +114,7 @@ func TestL7InlineUpstreamWatchdogHysteresisAndDedupe(t *testing.T) {
 
 	// Further failures while down keep the same verdict, the same down_since and do
 	// not repeat the critical event.
-	service.observeInlineUpstreamProbe(refused, secondFailure.Add(10*time.Second))
+	service.ObserveInlineUpstreamProbeForTest(refused, secondFailure.Add(10*time.Second))
 	status = state.L7Status()
 	if status.InlineUpstreamHealthy || status.InlineUpstreamDownSince == nil || !status.InlineUpstreamDownSince.Equal(firstFailure) {
 		t.Fatalf("repeated failure changed the down verdict: %#v", status)
@@ -126,7 +124,7 @@ func TestL7InlineUpstreamWatchdogHysteresisAndDedupe(t *testing.T) {
 	}
 
 	// Recovery clears the verdict and the diagnostics and emits exactly one info event.
-	service.observeInlineUpstreamProbe(nil, secondFailure.Add(20*time.Second))
+	service.ObserveInlineUpstreamProbeForTest(nil, secondFailure.Add(20*time.Second))
 	status = state.L7Status()
 	if !status.InlineUpstreamHealthy || status.InlineUpstreamDownSince != nil || status.InlineUpstreamLastError != "" {
 		t.Fatalf("recovery did not reset the upstream verdict: %#v", status)
@@ -143,7 +141,7 @@ func TestL7InlineUpstreamWatchdogHysteresisAndDedupe(t *testing.T) {
 	}
 
 	// A second success is not a second recovery.
-	service.observeInlineUpstreamProbe(nil, secondFailure.Add(30*time.Second))
+	service.ObserveInlineUpstreamProbeForTest(nil, secondFailure.Add(30*time.Second))
 	if got := len(l7UpstreamWatchdogEvents(state, l7InlineUpstreamRecoveredEvent)); got != 1 {
 		t.Fatalf("a repeated success repeated the recovery event: %d", got)
 	}
@@ -151,8 +149,8 @@ func TestL7InlineUpstreamWatchdogHysteresisAndDedupe(t *testing.T) {
 	// A new outage is a new transition and must emit its own event after the
 	// hysteresis again.
 	outageStart := secondFailure.Add(40 * time.Second)
-	service.observeInlineUpstreamProbe(refused, outageStart)
-	service.observeInlineUpstreamProbe(refused, outageStart.Add(10*time.Second))
+	service.ObserveInlineUpstreamProbeForTest(refused, outageStart)
+	service.ObserveInlineUpstreamProbeForTest(refused, outageStart.Add(10*time.Second))
 	if got := len(l7UpstreamWatchdogEvents(state, l7InlineUpstreamDownEvent)); got != 2 {
 		t.Fatalf("a second outage did not emit its own down event: %d", got)
 	}
@@ -241,17 +239,15 @@ func TestL7InlineUpstreamWatchdogRunsBoundedProbesAndStops(t *testing.T) {
 	t.Parallel()
 	service, state := newL7UpstreamWatchdogFixture(t)
 	var probes atomic.Int64
-	service.probeUpstream = func(context.Context) error {
+	service.SetProbeConfigForTest(func(context.Context) error {
 		probes.Add(1)
 		return nil
-	}
-	service.probeInterval = 20 * time.Millisecond
-	service.probeTimeout = 50 * time.Millisecond
-	service.startInlineUpstreamWatchdog()
+	}, 20*time.Millisecond, 50*time.Millisecond)
+	service.StartInlineUpstreamWatchdogForTest()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
-		service.stopInlineUpstreamWatchdog(ctx)
+		service.StopInlineUpstreamWatchdogForTest(ctx)
 	})
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -268,7 +264,7 @@ func TestL7InlineUpstreamWatchdogRunsBoundedProbesAndStops(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	started := time.Now()
-	service.stopInlineUpstreamWatchdog(ctx)
+	service.StopInlineUpstreamWatchdogForTest(ctx)
 	if elapsed := time.Since(started); elapsed > 500*time.Millisecond {
 		t.Fatalf("stopping the watchdog took %v", elapsed)
 	}
@@ -313,8 +309,9 @@ func TestL7InlineUpstreamProductionProbeDialsWithoutSendingData(t *testing.T) {
 		receivedData <- nil
 	}()
 
-	service := &L7EdgeService{upstreamNetwork: "tcp", upstreamAddress: address}
-	if err := service.probeInlineUpstream(ctx); err != nil {
+	service := newL7EdgeServiceForTest(l7TestConfig(), nil)
+	service.SetUpstreamTargetForTest("tcp", address)
+	if err := service.ProbeInlineUpstreamForTest(ctx); err != nil {
 		t.Fatalf("a listening upstream was reported unreachable: %v", err)
 	}
 	if dataErr := <-receivedData; dataErr != nil {
@@ -324,7 +321,7 @@ func TestL7InlineUpstreamProductionProbeDialsWithoutSendingData(t *testing.T) {
 
 	// A closed port is a failure and its class is sanitized without the address.
 	started := time.Now()
-	err = service.probeInlineUpstream(ctx)
+	err = service.ProbeInlineUpstreamForTest(ctx)
 	if err == nil {
 		t.Fatal("a closed upstream was reported reachable")
 	}
@@ -348,12 +345,13 @@ func TestL7InlineUpstreamProductionProbeDialsUnixSocket(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), l7InlineUpstreamProbeTimeout)
 	defer cancel()
-	service := &L7EdgeService{upstreamNetwork: "unix", upstreamAddress: socket}
-	if err := service.probeInlineUpstream(ctx); err != nil {
+	service := newL7EdgeServiceForTest(l7TestConfig(), nil)
+	service.SetUpstreamTargetForTest("unix", socket)
+	if err := service.ProbeInlineUpstreamForTest(ctx); err != nil {
 		t.Fatalf("a listening Unix-socket upstream was reported unreachable: %v", err)
 	}
 	_ = listener.Close()
-	err = service.probeInlineUpstream(ctx)
+	err = service.ProbeInlineUpstreamForTest(ctx)
 	if err == nil {
 		t.Fatal("a missing Unix-socket upstream was reported reachable")
 	}
@@ -417,7 +415,7 @@ func TestL7InlineUpstreamWatchdogStartsWithInlineEdge(t *testing.T) {
 
 	deadline := time.Now().Add(2 * time.Second)
 	for {
-		status := service.state.L7Status()
+		status := l7EdgeState(service).L7Status()
 		if status.InlineUpstreamHealthy {
 			break
 		}
@@ -426,7 +424,7 @@ func TestL7InlineUpstreamWatchdogStartsWithInlineEdge(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if events := l7UpstreamWatchdogEvents(service.state, l7InlineUpstreamDownEvent); len(events) != 0 {
+	if events := l7UpstreamWatchdogEvents(l7EdgeState(service), l7InlineUpstreamDownEvent); len(events) != 0 {
 		t.Fatalf("a reachable upstream raised %d down event(s)", len(events))
 	}
 }

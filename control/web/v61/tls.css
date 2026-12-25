@@ -16,9 +16,9 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
   gap: 1px;
-  border: 1px solid rgba(82, 199, 255, 0.12);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 12%, transparent);
   border-radius: var(--radius-sm);
-  background: rgba(82, 199, 255, 0.12);
+  background: color-mix(in srgb, var(--v7-accent) 12%, transparent);
   overflow: hidden;
 }
 
@@ -27,7 +27,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 9px 11px;
-  background: rgba(3, 12, 23, 0.86);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 86%, transparent);
 }
 
 .v61-tls-predicate dt {

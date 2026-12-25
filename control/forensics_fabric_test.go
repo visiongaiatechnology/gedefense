@@ -51,40 +51,40 @@ func forensicsFabricPayload(t *testing.T, settings *SettingsStore, mutate func(f
 // boundary that protects the host and the control plane itself.
 func TestForensicsQuarantinePolicyOnlyRestricts(t *testing.T) {
 	t.Parallel()
-	builtin := quarantinePolicy{}
+	builtin := QuarantinePolicy{}
 	for _, path := range []string{
 		"/proc/self/mem", "/sys/kernel/security/lockdown", "/dev/sda",
 		"/etc/vgt/gedefense/policy.key", "/var/lib/vgt/gedefense/evidence.jsonl",
 		"/opt/vgt/gedefense/core", "/etc/shadow",
 	} {
-		if !builtin.pathForbidden(path) {
+		if !builtin.PathForbidden(path) {
 			t.Fatalf("the compiled-in denylist does not cover %s", path)
 		}
 	}
-	if builtin.pathForbidden("/home/operator/suspicious.bin") {
+	if builtin.PathForbidden("/home/operator/suspicious.bin") {
 		t.Fatal("an ordinary path is denied by the compiled-in rules")
 	}
 
 	// An operator allowlist narrows what may be quarantined.
-	narrow := quarantinePolicy{allowed: []string{"/var/tmp"}}
-	if !narrow.pathOutsideAllowedRoots("/home/operator/suspicious.bin") {
+	narrow := QuarantinePolicy{Allowed: []string{"/var/tmp"}}
+	if !narrow.PathOutsideAllowedRoots("/home/operator/suspicious.bin") {
 		t.Fatal("a path outside the allowlist was permitted")
 	}
-	if narrow.pathOutsideAllowedRoots("/var/tmp/payload.bin") {
+	if narrow.PathOutsideAllowedRoots("/var/tmp/payload.bin") {
 		t.Fatal("a path inside the allowlist was refused")
 	}
 	// Prefix safety: a sibling directory sharing a textual prefix is not inside.
-	if !narrow.pathOutsideAllowedRoots("/var/tmp-evil/payload.bin") {
+	if !narrow.PathOutsideAllowedRoots("/var/tmp-evil/payload.bin") {
 		t.Fatal("a sibling of the allowlist root was treated as inside it")
 	}
 	// An added denial restricts further.
-	extra := quarantinePolicy{extra: []string{"/home/operator"}}
-	if !extra.pathForbidden("/home/operator/.ssh/id_ed25519") {
+	extra := QuarantinePolicy{Extra: []string{"/home/operator"}}
+	if !extra.PathForbidden("/home/operator/.ssh/id_ed25519") {
 		t.Fatal("an administered extra denial was not applied")
 	}
 	// Even with a permissive-looking allowlist, the built-in rules still hold.
-	mixed := quarantinePolicy{allowed: []string{"/proc"}}
-	if !mixed.pathForbidden("/proc/self/mem") {
+	mixed := QuarantinePolicy{Allowed: []string{"/proc"}}
+	if !mixed.PathForbidden("/proc/self/mem") {
 		t.Fatal("an allowlist removed the compiled-in denial")
 	}
 }
@@ -140,17 +140,17 @@ func TestForensicsCasePolicyGatesCreation(t *testing.T) {
 	engine := &CaseEngine{}
 	engine.ApplyPolicy(defaultForensicsFabricSettings().Cases)
 	policy := engine.policySnapshot()
-	if !policy.autoCreate || policy.minimumScore != 150 {
+	if !policy.AutoCreate || policy.MinimumScore != 150 {
 		t.Fatalf("defaults were not published: %+v", policy)
 	}
 
 	// A zero-valued revision must not be able to remove a bound.
 	engine.ApplyPolicy(ForensicsCasesSettings{})
 	guarded := engine.policySnapshot()
-	if guarded.maxCases != 4096 || guarded.maxEvidence != 256 || guarded.maxObservations != 256 {
+	if guarded.MaxCases != 4096 || guarded.MaxEvidence != 256 || guarded.MaxObservations != 256 {
 		t.Fatalf("a partial revision removed a budget: %+v", guarded)
 	}
-	if guarded.listMaxLimit != 500 || guarded.correlationMins != 60 {
+	if guarded.ListMaxLimit != 500 || guarded.CorrelationMins != 60 {
 		t.Fatalf("a partial revision removed a limit: %+v", guarded)
 	}
 }
@@ -160,7 +160,7 @@ func TestForensicsCasePolicyGatesCreation(t *testing.T) {
 func TestForensicsCorrelationWindowSplitsRecurrences(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1700000000, 0).UTC()
-	policy := defaultForensicsFabricSettings().Cases.policy()
+	policy := defaultForensicsFabricSettings().Cases.Policy()
 	record := SecurityCase{Status: "open", UpdatedAt: now.Add(-30 * time.Minute)}
 
 	recent := XDRIncident{Time: now}
@@ -173,7 +173,7 @@ func TestForensicsCorrelationWindowSplitsRecurrences(t *testing.T) {
 	}
 	// A wide window admits both.
 	wide := policy
-	wide.correlationMins = 1440
+	wide.CorrelationMins = 1440
 	if correlationExpired(record, late, now, wide) {
 		t.Fatal("a widened window did not admit the later incident")
 	}
@@ -182,18 +182,18 @@ func TestForensicsCorrelationWindowSplitsRecurrences(t *testing.T) {
 func TestForensicsAutoCloseIsOptIn(t *testing.T) {
 	t.Parallel()
 	now := time.Unix(1700000000, 0).UTC()
-	policy := defaultForensicsFabricSettings().Cases.policy()
+	policy := defaultForensicsFabricSettings().Cases.Policy()
 	record := SecurityCase{Status: "open", UpdatedAt: now.Add(-100 * time.Hour)}
 
 	if autoCloseCandidate(record, now, policy) {
 		t.Fatal("the default closed a case without being asked to")
 	}
-	policy.autoCloseHours = 72
+	policy.AutoCloseHours = 72
 	if !autoCloseCandidate(record, now, policy) {
 		t.Fatal("a configured age did not select the idle case")
 	}
 	// A case an operator moved out of open is never touched.
-	policy.autoCloseHours = 1
+	policy.AutoCloseHours = 1
 	record.Status = "resolved"
 	if autoCloseCandidate(record, now, policy) {
 		t.Fatal("the sweep touched a case that is not open")
@@ -366,7 +366,7 @@ func TestForensicsDocumentWithoutNamespaceStillAuthenticates(t *testing.T) {
 	legacy.FabricVersion = 7
 	legacy.Forensics = nil
 	legacy.Kinetic.VelocityLimit = 111
-	mac, err := seeded.mac(legacy)
+	mac, err := seeded.MAC(legacy)
 	if err != nil {
 		t.Fatal(err)
 	}

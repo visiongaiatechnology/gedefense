@@ -3,19 +3,21 @@
 
 :root {
   color-scheme: dark;
+  --v7-accent: #52C7FF;
+  --v7-accent-2: #E7BD57;
   --bg-deep: #040914;
   --bg-elevated: #07111F;
-  --surface: rgba(10, 24, 43, 0.75);
-  --surface-strong: rgba(8, 21, 38, 0.92);
-  --surface-hover: rgba(16, 38, 68, 0.85);
+  --surface: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 6%, var(--bg-deep, #06050b)) 75%, transparent);
+  --surface-strong: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)) 92%, transparent);
+  --surface-hover: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 9%, var(--bg-deep, #06050b)) 85%, transparent);
   
-  --line: rgba(76, 201, 255, 0.16);
-  --line-strong: rgba(76, 201, 255, 0.38);
-  --line-glow: rgba(76, 201, 255, 0.28);
+  --line: color-mix(in srgb, var(--v7-accent) 16%, transparent);
+  --line-strong: color-mix(in srgb, var(--v7-accent) 38%, transparent);
+  --line-glow: color-mix(in srgb, var(--v7-accent) 28%, transparent);
   
-  --primary-ice: #4CC9FF;
-  --primary-strong: #168BFF;
-  --highlight-cyan: #64EFFF;
+  --primary-ice: var(--v7-accent);
+  --primary-strong: var(--v7-accent);
+  --highlight-cyan: var(--v7-accent);
   
   --green: #31D0AA;
   --green-glow: rgba(49, 208, 170, 0.4);
@@ -25,8 +27,8 @@
   --red-glow: rgba(255, 92, 124, 0.45);
   
   --text: #F0F8FF;
-  --muted: #9EB8CB;
-  --muted-dark: #6E8B9E;
+  --muted: var(--v7-accent);
+  --muted-dark: var(--v7-accent);
   
   --radius-sm: 8px;
   --radius-md: 14px;
@@ -44,8 +46,8 @@ body {
   min-height: 100vh;
   color: var(--text);
   background:
-    radial-gradient(circle at 80% -10%, rgba(22, 139, 255, 0.18), transparent 40%),
-    radial-gradient(circle at 10% 75%, rgba(76, 201, 255, 0.09), transparent 35%),
+    radial-gradient(circle at 80% -10%, color-mix(in srgb, var(--v7-accent) 18%, transparent), transparent 40%),
+    radial-gradient(circle at 10% 75%, color-mix(in srgb, var(--v7-accent) 9%, transparent), transparent 35%),
     var(--bg-deep);
   background-attachment: fixed;
   overflow-x: hidden;
@@ -67,16 +69,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 :root {
   --bg-deep: #030915;
   --bg-elevated: #071425;
-  --surface: rgba(7, 20, 37, 0.82);
-  --surface-strong: rgba(4, 15, 29, 0.96);
-  --surface-soft: rgba(10, 29, 51, 0.64);
-  --surface-hover: rgba(15, 44, 73, 0.72);
-  --line: rgba(82, 199, 255, 0.15);
-  --line-strong: rgba(82, 199, 255, 0.34);
-  --line-glow: rgba(82, 199, 255, 0.22);
-  --primary-ice: #5bd4ff;
-  --primary-strong: #1e9fff;
-  --highlight-cyan: #66efff;
+  --surface: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)) 82%, transparent);
+  --surface-strong: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 96%, transparent);
+  --surface-soft: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 7%, var(--bg-deep, #06050b)) 64%, transparent);
+  --surface-hover: color-mix(in srgb, var(--v7-accent) 72%, transparent);
+  --line: color-mix(in srgb, var(--v7-accent) 15%, transparent);
+  --line-strong: color-mix(in srgb, var(--v7-accent) 34%, transparent);
+  --line-glow: color-mix(in srgb, var(--v7-accent) 22%, transparent);
+  --primary-ice: var(--v7-accent);
+  --primary-strong: var(--v7-accent);
+  --highlight-cyan: color-mix(in srgb, var(--v7-accent) 72%, #ffffff);
   --gold: #e7bd57;
   --gold-soft: rgba(231, 189, 87, 0.14);
   --green: #37d9ae;
@@ -84,8 +86,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   --red: #ff6482;
   --text: #f0f8ff;
   --text-bright: #f7fbff;
-  --muted: #9eb5c9;
-  --muted-dark: #688298;
+  --muted: var(--v7-accent);
+  --muted-dark: var(--v7-accent);
   --sidebar-w: 296px;
   --radius-sm: 10px;
   --radius-md: 15px;
@@ -96,8 +98,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 
 body {
   background:
-    radial-gradient(1000px 660px at 76% -15%, rgba(30, 159, 255, 0.15), transparent 63%),
-    radial-gradient(760px 620px at 0% 85%, rgba(91, 212, 255, 0.07), transparent 66%),
-    linear-gradient(180deg, #030915 0%, #04101e 52%, #030914 100%);
+    radial-gradient(1000px 660px at 76% -15%, color-mix(in srgb, var(--v7-accent) 15%, transparent), transparent 63%),
+    radial-gradient(760px 620px at 0% 85%, color-mix(in srgb, var(--v7-accent) 7%, transparent), transparent 66%),
+    linear-gradient(180deg, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 0%, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)) 52%, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 100%);
   letter-spacing: -0.005em;
 }

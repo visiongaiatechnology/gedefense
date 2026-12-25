@@ -60,7 +60,6 @@ const (
 	secCritSummaryBytes       = 512
 	secCritQuotaReasonBytes   = 200
 	secCritQuotaReasonsShown  = 4
-	secCritQuarantineReserve  = 256 << 20 // 256 MiB minimum free reserve
 	secCritFloodRuleID        = "XDR.TELEMETRY_FLOOD_SUPPRESSION"
 	secCritDifferentialRuleID = "XDR.SEC_CRIT_DIFFERENTIAL_GAP"
 	secCritPressureCause      = "sec_crit_backpressure"

@@ -185,6 +185,7 @@ func TestUnauthorizedOwnComponentReplacementIsSelfTamper(t *testing.T) {
 // components without being recorded as tampering.
 func newUpdateWindowEnginePinned(t *testing.T, publicPath string) (*XDREngine, *State) {
 	t.Helper()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	engine, state := newUpdateWindowEngine(t)
 	if publicPath != "" {
 		raw, err := os.ReadFile(publicPath)
@@ -512,6 +513,7 @@ func TestSignedUpdateWindowAllowsABSymlinkSwapAndOverlapPin(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	t.Setenv("VGT_RELEASE_ROOT", currentLink)
 	engine, state := newUpdateWindowEngine(t)
 	engine.captureProtected(productArtifactPaths())
@@ -640,6 +642,7 @@ func TestBeginSignedUpdateWindowABAcceptsNewerGoToolchain(t *testing.T) {
 	if err := os.WriteFile(manifestPath, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	t.Setenv("VGT_RELEASE_ROOT", currentLink)
 	engine, _ := newUpdateWindowEngine(t)
 	engine.captureProtected(productArtifactPaths())

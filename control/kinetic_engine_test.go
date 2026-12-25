@@ -592,7 +592,7 @@ func TestKineticWideV4IsCampaignOnlyAndNeverDirectBlock(t *testing.T) {
 	if wide.Subnet != "203.0.0.0/16" || wide.Action != "warn" {
 		t.Fatalf("wide /16 correlation must remain non-destructive: %+v", *wide)
 	}
-	def, ok := eng.rules.Get("NET.INGRESS.WIDE_V4")
+	def, ok := NewKineticRuleRegistry().Get("NET.INGRESS.WIDE_V4")
 	if !ok || def.ContainEligible || def.BlockEligible {
 		t.Fatalf("wide /16 rule unexpectedly permits containment/blocking: %+v", def)
 	}

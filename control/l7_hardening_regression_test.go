@@ -24,7 +24,7 @@ import (
 func TestL7PeerAuthorizationIsFailClosed(t *testing.T) {
 	t.Parallel()
 	makeContext := func(credentials l7PeerCredentials) context.Context {
-		return context.WithValue(context.Background(), l7PeerContextKey{}, credentials)
+		return withL7PeerCredentials(context.Background(), credentials)
 	}
 	cfg := L7Config{RequirePeerCredentials: true, AllowedPeerUIDs: []uint32{1000}}
 
@@ -188,11 +188,7 @@ func attachTestAirlock(t *testing.T, engine *L7Engine) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for index, detector := range engine.detectors {
-		if _, ok := detector.(l7UploadDetector); ok {
-			engine.detectors[index] = l7UploadDetector{live: engine.live, airlock: inspector}
-		}
-	}
+	engine.SetAirlockForTest(newL7AirlockAdapterForTest(inspector))
 }
 
 func l7UploadInspection(t *testing.T, filename string, content []byte) L7InspectionRequest {

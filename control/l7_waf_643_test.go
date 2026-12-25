@@ -29,7 +29,7 @@ func l7WAF643Engine(t *testing.T) *L7Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	engine.canBlock = func() bool { return true }
+	engine.SetCanBlockForTest(func() bool { return true })
 	return engine
 }
 
@@ -255,7 +255,7 @@ func TestL7WAF643ScoreCalibrationPreventsSilentBypass(t *testing.T) {
 	t.Parallel()
 	definitions := make(map[string]l7PatternDefinition, len(l7PatternDefinitions))
 	for _, definition := range l7PatternDefinitions {
-		definitions[definition.id] = definition
+		definitions[definition.ID()] = definition
 	}
 	for _, id := range []string{
 		"L7.SQLI.TIME_DELAY", "L7.SQLI.STACKED_QUERY", "L7.SQLI.SUBQUERY_PROBE",
@@ -268,8 +268,8 @@ func TestL7WAF643ScoreCalibrationPreventsSilentBypass(t *testing.T) {
 		if !ok {
 			t.Fatalf("high-confidence rule %s is missing", id)
 		}
-		if definition.score < 90 {
-			t.Fatalf("high-confidence rule %s scores %d, below BlockScore 90", id, definition.score)
+		if definition.Score() < 90 {
+			t.Fatalf("high-confidence rule %s scores %d, below BlockScore 90", id, definition.Score())
 		}
 	}
 	for _, id := range []string{"L7.SQLI.BOOLEAN_TAUTOLOGY", "L7.SQLI.COMMENT_OBFUSCATION", "L7.NOSQL.WHILE", "L7.SCANNER.USER_AGENT"} {
@@ -277,8 +277,8 @@ func TestL7WAF643ScoreCalibrationPreventsSilentBypass(t *testing.T) {
 		if !ok {
 			t.Fatalf("weak heuristic %s is missing", id)
 		}
-		if definition.score >= 90 {
-			t.Fatalf("weak heuristic %s was raised to a standalone block score %d", id, definition.score)
+		if definition.Score() >= 90 {
+			t.Fatalf("weak heuristic %s was raised to a standalone block score %d", id, definition.Score())
 		}
 	}
 }

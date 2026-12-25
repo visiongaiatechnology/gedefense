@@ -46,6 +46,7 @@ pub(crate) const PANEL_TRUSTED_ROOTS: &[&str] = &[
 /// `comm` is only one part of the proof; the cgroup, root euid and immutable
 /// root-owned script path are hard requirements.
 pub(crate) const PANEL_INTERPRETER_COMMS: &[&str] = &[
+    "BT-Task",
     "python3",
     "python3.10",
     "python3.11",
@@ -96,16 +97,81 @@ pub(crate) fn panel_path_allowed(path: &str) -> bool {
 }
 
 /// Verifies the real path is a regular root-owned file whose whole chain below
-/// `/` is symlink-free and not group/world-writable. `require_root` is exposed
-/// for unit tests; production always passes `true`.
+/// `/` is symlink-free and not group/world-writable. When an unprivileged or
+/// capability-reduced verifier hits `PermissionDenied` inside a closed panel
+/// root (e.g. aaPanel's `drw------- root:root /www/server/panel/pyenv`), the
+/// chain is accepted only if every reachable ancestor up to and including the
+/// locked directory is a non-symlink, root-owned, non-group/world-writable
+/// directory with no group/other access (`mode & 0o077 == 0`). `require_root` is
+/// exposed for unit tests; production always passes `true`.
 pub(super) fn panel_path_metadata_verified(path: &Path, require_root: bool) -> bool {
-    let Ok(meta) = fs::symlink_metadata(path) else {
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if !meta.is_file() || (meta.mode() & 0o022) != 0 || (require_root && meta.uid() != 0) {
+                return false;
+            }
+            super::tree::path_chain_immutable_under(Path::new("/"), path, require_root)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            let text = path.to_string_lossy();
+            if !panel_path_allowed(&text) {
+                return false;
+            }
+            panel_root_only_locked_prefix_verified(Path::new("/"), path, require_root)
+        }
+        Err(_) => false,
+    }
+}
+
+/// Checks that `path` sits strictly behind a root-owned, symlink-free,
+/// non-group/other-accessible (`0o077 == 0`) directory within `root_prefix`.
+pub(super) fn panel_root_only_locked_prefix_verified(
+    root_prefix: &Path,
+    path: &Path,
+    require_root: bool,
+) -> bool {
+    let Ok(rel) = path.strip_prefix(root_prefix) else {
         return false;
     };
-    if !meta.is_file() || (meta.mode() & 0o022) != 0 || (require_root && meta.uid() != 0) {
+    let mut cur = root_prefix.to_path_buf();
+    let total = rel.components().count();
+    if total == 0 {
         return false;
     }
-    super::tree::path_chain_immutable_under(Path::new("/"), path, require_root)
+    for (idx, comp) in rel.components().enumerate() {
+        if idx + 1 >= total {
+            return false;
+        }
+        cur.push(comp);
+        match fs::symlink_metadata(&cur) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink()
+                    || !meta.is_dir()
+                    || (meta.mode() & 0o022) != 0
+                    || (require_root && meta.uid() != 0)
+                {
+                    return false;
+                }
+                // If this directory denies group/other traversal (e.g. 0600 or
+                // 0700 root-owned panel pyenv) and the next segment cannot be
+                // inspected, accept the locked panel boundary as immutable.
+                if (meta.mode() & 0o077) == 0 {
+                    let mut next = cur.clone();
+                    if let Some(next_comp) = rel.components().nth(idx + 1) {
+                        next.push(next_comp);
+                        if matches!(
+                            fs::symlink_metadata(&next),
+                            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied
+                        ) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            Err(_) => return false,
+        }
+    }
+    false
 }
 
 pub(super) fn panel_interpreter_comm(comm: &str) -> bool {

@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/witness"
 )
 
 const (
@@ -163,7 +165,7 @@ func detachCriticalWitnessSinkForTest(e *XDREngine) {
 type criticalWitnessPusher struct {
 	engine           *XDREngine
 	now              func() time.Time
-	transportFactory func(settings WitnessFabricSettings, now func() time.Time) (witnessTransport, error)
+	transportFactory func(settings WitnessFabricSettings, now func() time.Time) (witness.Transport, error)
 	queue            chan criticalWitnessRecord
 	stop             chan struct{}
 
@@ -248,7 +250,7 @@ func (p *criticalWitnessPusher) deliver(record criticalWitnessRecord) {
 		}
 	}()
 	if err := p.push(record); err != nil {
-		if errors.Is(err, errWitnessDisabled) {
+		if errors.Is(err, witness.ErrWitnessDisabled) {
 			// The capability is unavailable; push() already reported that fact once.
 			// It is not a delivery failure of this finding.
 			return
@@ -258,9 +260,9 @@ func (p *criticalWitnessPusher) deliver(record criticalWitnessRecord) {
 		p.mu.Unlock()
 		severity := "warning"
 		reason := "the out-of-band witness did not acknowledge the priority checkpoint"
-		if witnessAuthFailure(err) {
+		if witness.AuthFailure(err) {
 			reason = "the out-of-band witness rejected the priority checkpoint's authorization or pin"
-		} else if witnessPermanent(err) {
+		} else if witness.Permanent(err) {
 			reason = "the out-of-band witness permanently rejected the priority checkpoint"
 		}
 		p.reportOnce(&p.lastFailure, "xdr.witness_priority_failed", severity,
@@ -286,11 +288,11 @@ func (p *criticalWitnessPusher) push(_ criticalWitnessRecord) error {
 	settings := p.witnessSettings()
 	if !witnessModeActive(settings) || settings.Mode != witnessModeHTTP {
 		p.reportUnavailableOnce("the out-of-band witness namespace is disabled or not in http mode")
-		return errWitnessDisabled
+		return witness.ErrWitnessDisabled
 	}
 	engine := p.engine
 	if engine == nil {
-		return errWitnessDisabled
+		return witness.ErrWitnessDisabled
 	}
 	var ledger *EvidenceLedger
 	if engine.state != nil {
@@ -298,38 +300,38 @@ func (p *criticalWitnessPusher) push(_ criticalWitnessRecord) error {
 	}
 	if ledger == nil {
 		p.reportUnavailableOnce("no authenticated evidence ledger is attached")
-		return errWitnessDisabled
+		return witness.ErrWitnessDisabled
 	}
 	view, err := ledger.Checkpoint()
 	if err != nil {
-		return &witnessClientError{reason: "the evidence ledger refused a checkpoint", permanent: true}
+		return &witness.ClientError{Reason: "the evidence ledger refused a checkpoint", Permanent: true}
 	}
 	policy := defaultRuntimeSettings(engine.cfg)
 	if engine.settings != nil {
 		policy = engine.settings.Get()
 	}
-	policyDigest, err := PolicyDigest(policy)
+	policyDigest, err := witness.PolicyDigest(policy)
 	if err != nil {
-		return &witnessClientError{reason: "the policy digest could not be computed", permanent: true}
+		return &witness.ClientError{Reason: "the policy digest could not be computed", Permanent: true}
 	}
-	checkpointID, err := NewWitnessCheckpointID()
+	checkpointID, err := witness.NewWitnessCheckpointID()
 	if err != nil {
-		return &witnessClientError{reason: "the checkpoint id could not be generated", permanent: true}
+		return &witness.ClientError{Reason: "the checkpoint id could not be generated", Permanent: true}
 	}
-	postureDigest := BootPostureDigest(BootTrustReport{})
-	checkpoint := WitnessCheckpoint{
-		Schema: WitnessCheckpointSchema, Version: witnessCheckpointVersion,
-		NodeID: witnessNodeID(engine.cfg.Node.Name), CheckpointID: checkpointID,
+	postureDigest := witness.BootPostureDigest(witness.BootTrustReport{})
+	checkpoint := witness.WitnessCheckpoint{
+		Schema: witness.WitnessCheckpointSchema, Version: witness.CheckpointVersion,
+		NodeID: witness.NodeID(engine.cfg.Node.Name), CheckpointID: checkpointID,
 		CreatedAt:   p.now().UTC().Format(time.RFC3339),
 		LedgerEpoch: view.LedgerEpoch, Sequence: view.Sequence, HeadHash: view.HeadHash,
 		Records: view.Records, SigningKeyFP: view.PublicKeyFingerprint,
 		BootPosture: "NOT_SUPPORTED", BootPostureDigest: postureDigest,
-		QuoteKind: witnessQuoteKindNone, PolicyRevision: policy.Revision,
+		QuoteKind: witness.QuoteKindNone, PolicyRevision: policy.Revision,
 		PolicyDigest: policyDigest, SensorState: criticalWitnessSensorState(engine), Challenge: "",
 	}
 	transport, err := p.transportFactory(settings, p.now)
 	if err != nil {
-		return &witnessClientError{reason: "the witness transport could not be configured", permanent: true}
+		return &witness.ClientError{Reason: "the witness transport could not be configured", Permanent: true}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), witnessPriorityRequestTimeout)
 	defer cancel()
@@ -340,9 +342,9 @@ func (p *criticalWitnessPusher) push(_ criticalWitnessRecord) error {
 	// The challenge is part of the signed payload, so the checkpoint is signed
 	// once, after the fresh single-use nonce is known.
 	checkpoint.Challenge = challenge
-	signed, err := SignWitnessCheckpoint(checkpoint, ledger.WitnessCheckpointSigner())
+	signed, err := witness.SignWitnessCheckpoint(checkpoint, ledger.WitnessCheckpointSigner())
 	if err != nil {
-		return &witnessClientError{reason: "the checkpoint could not be signed", permanent: true}
+		return &witness.ClientError{Reason: "the checkpoint could not be signed", Permanent: true}
 	}
 	if _, err := transport.Push(ctx, signed); err != nil {
 		return err
@@ -378,13 +380,13 @@ func criticalWitnessSensorState(engine *XDREngine) string {
 }
 
 // newCriticalWitnessTransport builds the hardened client with a retry-free priority profile.
-func newCriticalWitnessTransport(settings WitnessFabricSettings, now func() time.Time) (witnessTransport, error) {
+func newCriticalWitnessTransport(settings WitnessFabricSettings, now func() time.Time) (witness.Transport, error) {
 	priority := settings
 	if priority.RequestTimeoutSeconds > int(witnessPriorityRequestTimeout/time.Second) {
 		priority.RequestTimeoutSeconds = int(witnessPriorityRequestTimeout / time.Second)
 	}
 	priority.RetryAttempts = 0
-	return newWitnessHTTPClient(witnessClientConfig{Settings: priority, Now: now})
+	return witness.NewHTTPClient(witness.ClientConfig{Settings: priority, Now: now})
 }
 
 // reportUnavailableOnce states the honest residual once per cooldown.

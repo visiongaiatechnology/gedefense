@@ -50,7 +50,7 @@ cp -a "$HEAD_TREE/desktop/tray" "$PAYLOAD_ROOT/desktop/tray"
 rm -rf "$PAYLOAD_ROOT/desktop/tray/build" "$PAYLOAD_ROOT/desktop/tray/target"
 cp "$HEAD_TREE/README.md" "$PAYLOAD_ROOT/README.md"
 cp "$HEAD_TREE/LICENSE" "$PAYLOAD_ROOT/LICENSE"
-cp "$HEAD_TREE/THIRD-PARTY-LICENSES.md" "$PAYLOAD_ROOT/THIRD-PARTY-LICENSES.md"
+cp "$HEAD_TREE/docs/compliance/THIRD-PARTY-LICENSES.md" "$PAYLOAD_ROOT/THIRD-PARTY-LICENSES.md"
 python3 - "$ROOT" "$PAYLOAD_ROOT" <<'PY'
 import pathlib, sys
 sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "scripts"))

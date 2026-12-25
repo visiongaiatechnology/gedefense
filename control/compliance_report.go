@@ -84,7 +84,7 @@ func (s *APIServer) buildComplianceDossier() (complianceDossierEnvelope, error) 
 		GeneratedAt: time.Now().UTC(),
 		Version:     facts.Version,
 		Host:        complianceHostIdentity{NodeName: snap.NodeName, Version: snap.Version},
-		Matrix:      status.Frameworks,
+		Matrix:      complianceResultsToInternal(status.Frameworks),
 		Totals:      status.Totals,
 		Evidence:    evidence,
 		Posture: compliancePostureProjection{

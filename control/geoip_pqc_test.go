@@ -90,6 +90,8 @@ func TestGeoIPLegacySignatureClosesWithWindow(t *testing.T) {
 	if err := os.WriteFile(path+".sig", []byte(base64.StdEncoding.EncodeToString(signature)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Explicit migration opt-in verifies the legacy-only signature.
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	if resolver := NewGeoResolverWithTrust(path, pinned); !resolver.Status().Loaded {
 		t.Fatalf("legacy GeoIP signature rejected inside the window: %+v", resolver.Status())
 	}

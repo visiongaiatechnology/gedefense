@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,138 +11,13 @@ import (
 	"reflect"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 )
 
 // HTTP surface for the Fabric control plane: search, export, two-stage import and
 // drift. Plan reference sections 36 to 39.
 
-const (
-	importPreviewTTL      = 10 * time.Minute
-	importPreviewCapacity = 8
-	driftWatchFloor       = 60
-)
-
-// pendingImport is a reviewed but not yet applied import. Holding the decoded
-// revision server-side means apply can never install a revision other than the
-// one that was previewed, even if the client resends different bytes.
-type pendingImport struct {
-	token      string
-	revision   uint64
-	candidate  RuntimeSettings
-	diff       []FabricSettingDiff
-	expires    time.Time
-	moduleList []string
-}
-
-type importPreviewStore struct {
-	mu      sync.Mutex
-	secret  []byte
-	pending map[string]pendingImport
-}
-
-func newImportPreviewStore() (*importPreviewStore, error) {
-	secret := make([]byte, 32)
-	if _, err := rand.Read(secret); err != nil {
-		return nil, fmt.Errorf("import preview secret: %w", err)
-	}
-	return &importPreviewStore{secret: secret, pending: make(map[string]pendingImport)}, nil
-}
-
-// remember stores a reviewed import and returns its token. Expired entries are
-// dropped on every call, and the store is bounded, so a client cannot grow it by
-// previewing repeatedly.
-//
-// The token is derived from the reviewed revision's exact content. Binding it to
-// a descriptor instead would let two previews that happen to share a revision and
-// a change count collide on one token, and the apply would then install the other
-// review's configuration.
-func (s *importPreviewStore) remember(candidate RuntimeSettings, diff []FabricSettingDiff, revision uint64, now time.Time) (pendingImport, error) {
-	entry := pendingImport{
-		revision: revision, candidate: candidate, diff: diff,
-		expires: now.Add(importPreviewTTL),
-	}
-	content, err := json.Marshal(candidate)
-	if err != nil {
-		return pendingImport{}, err
-	}
-	entry.token = importNonce(s.secret, content, revision, entry.expires)
-	entry.moduleList = changedModuleList(diff)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for token, existing := range s.pending {
-		if now.After(existing.expires) {
-			delete(s.pending, token)
-		}
-	}
-	for len(s.pending) >= importPreviewCapacity {
-		oldest := ""
-		var oldestExpiry time.Time
-		for token, existing := range s.pending {
-			if oldest == "" || existing.expires.Before(oldestExpiry) {
-				oldest, oldestExpiry = token, existing.expires
-			}
-		}
-		delete(s.pending, oldest)
-	}
-	s.pending[entry.token] = entry
-	return entry, nil
-}
-
-// claim consumes a reviewed import. A token is single-use: the entry is removed
-// whether or not the apply succeeds, so a failed apply must be previewed again.
-func (s *importPreviewStore) claim(token string, revision uint64, now time.Time) (pendingImport, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry, exists := s.pending[token]
-	if !exists {
-		return pendingImport{}, errors.New("import preview is unknown or already used")
-	}
-	delete(s.pending, token)
-	if now.After(entry.expires) {
-		return pendingImport{}, errors.New("import preview expired; preview the bundle again")
-	}
-	if entry.revision != revision {
-		return pendingImport{}, fmt.Errorf("runtime settings changed since the preview (reviewed revision %d, current %d)", entry.revision, revision)
-	}
-	return entry, nil
-}
-
-// changedModuleList names the modules a diff touches. The keys are prefixed with
-// the module name by the diff builder, so they are recovered from the key.
-func changedModuleList(diff []FabricSettingDiff) []string {
-	seen := map[string]bool{}
-	out := make([]string, 0, 8)
-	for _, change := range diff {
-		module, _, found := cutFabricKey(change.Key)
-		if !found || seen[module] {
-			continue
-		}
-		seen[module] = true
-		out = append(out, module)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func cutFabricKey(key string) (string, string, bool) {
-	for index := 0; index < len(key); index++ {
-		if key[index] == '.' {
-			return key[:index], key[index+1:], true
-		}
-	}
-	return "", "", false
-}
-
 // -------------------------------------------------------------- handlers
-
-type fabricSearchResponse struct {
-	Query     string            `json:"query"`
-	Hits      []FabricSearchHit `json:"hits"`
-	Truncated bool              `json:"truncated"`
-}
 
 func (s *APIServer) fabricSettingsSearch(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query().Get("q")
@@ -200,19 +74,6 @@ func (s *APIServer) fabricSettingsExport(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, bundle)
 }
 
-type fabricImportPreviewResponse struct {
-	Valid        bool                `json:"valid"`
-	Token        string              `json:"token"`
-	ExpiresAt    time.Time           `json:"expires_at"`
-	SourceNode   string              `json:"source_node"`
-	SourceRev    uint64              `json:"source_revision"`
-	CurrentRev   uint64              `json:"current_revision"`
-	Signer       string              `json:"signer"`
-	Modules      []string            `json:"modules"`
-	Diff         []FabricSettingDiff `json:"diff"`
-	DiffComplete bool                `json:"diff_complete"`
-}
-
 func (s *APIServer) fabricSettingsImportPreview(w http.ResponseWriter, r *http.Request) {
 	if s.imports == nil {
 		apiFault(w, http.StatusServiceUnavailable, errors.New("import preview store unavailable"))
@@ -234,7 +95,7 @@ func (s *APIServer) fabricSettingsImportPreview(w http.ResponseWriter, r *http.R
 		apiError(w, http.StatusBadRequest, "bundle rejected", err)
 		return
 	}
-	pending, err := s.imports.remember(candidate, diff, current.Revision, time.Now().UTC())
+	pending, err := s.imports.Remember(candidate, diff, current.Revision, time.Now().UTC())
 	if err != nil {
 		apiError(w, http.StatusServiceUnavailable, "import preview could not be registered", err)
 		return
@@ -245,17 +106,10 @@ func (s *APIServer) fabricSettingsImportPreview(w http.ResponseWriter, r *http.R
 	}
 	sort.Strings(modules)
 	writeJSON(w, http.StatusOK, fabricImportPreviewResponse{
-		Valid: true, Token: pending.token, ExpiresAt: pending.expires,
+		Valid: true, Token: pending.Token, ExpiresAt: pending.Expires,
 		SourceNode: bundle.Node, SourceRev: bundle.Revision, CurrentRev: current.Revision,
 		Signer: bundle.Signer, Modules: modules, Diff: diff, DiffComplete: true,
 	})
-}
-
-const settingsImportTokenMaxBytes = 256
-
-type fabricImportApplyRequest struct {
-	Token            string `json:"token"`
-	ExpectedRevision uint64 `json:"expected_revision"`
 }
 
 func (s *APIServer) fabricSettingsImportApply(w http.ResponseWriter, r *http.Request) {
@@ -281,7 +135,7 @@ func (s *APIServer) fabricSettingsImportApply(w http.ResponseWriter, r *http.Req
 		apiError(w, http.StatusConflict, "runtime settings revision changed", nil)
 		return
 	}
-	pending, err := s.imports.claim(request.Token, request.ExpectedRevision, time.Now().UTC())
+	pending, err := s.imports.Claim(request.Token, request.ExpectedRevision, time.Now().UTC())
 	if err != nil {
 		apiError(w, http.StatusConflict, "import cannot be applied", err)
 		return
@@ -289,13 +143,13 @@ func (s *APIServer) fabricSettingsImportApply(w http.ResponseWriter, r *http.Req
 	// An import is a configuration change and passes the same guards a dashboard
 	// edit passes. Reusing the guard functions rather than restating the rules is
 	// what keeps the two paths from diverging.
-	if err := s.importGuards(current, pending.candidate); err != nil {
+	if err := s.importGuards(current, pending.Candidate); err != nil {
 		apiError(w, http.StatusConflict, "import rejected by a release-phase guard", err)
 		return
 	}
 	var allowlistTxn *managementAllowlistKernelTxn
-	if !reflect.DeepEqual(current.ManagementAllowlist, pending.candidate.ManagementAllowlist) {
-		allowlistTxn, err = s.stageManagementAllowlistChange(current.ManagementAllowlist, pending.candidate.ManagementAllowlist)
+	if !reflect.DeepEqual(current.ManagementAllowlist, pending.Candidate.ManagementAllowlist) {
+		allowlistTxn, err = s.stageManagementAllowlistChange(current.ManagementAllowlist, pending.Candidate.ManagementAllowlist)
 		if err != nil {
 			apiError(w, http.StatusConflict, "management allowlist pre-apply failed", err)
 			return
@@ -304,15 +158,15 @@ func (s *APIServer) fabricSettingsImportApply(w http.ResponseWriter, r *http.Req
 	// The store commit comes first, exactly as it does for a dashboard edit: a
 	// revision that reaches the engines but never reaches disk is drift by
 	// construction.
-	updated, err := s.settings.Update(pending.candidate)
+	updated, err := s.settings.Update(pending.Candidate)
 	if err != nil {
 		_ = s.rollbackManagementAllowlistChange(allowlistTxn)
 		apiError(w, http.StatusBadRequest, "import rejected by settings validation", err)
 		return
 	}
 	label := "bundle"
-	if len(pending.moduleList) > 0 {
-		label = strings.Join(pending.moduleList, "+")
+	if len(pending.ModuleList) > 0 {
+		label = strings.Join(pending.ModuleList, "+")
 	}
 	if err := s.applyRuntimeSettings(current, updated, label); err != nil {
 		rolledBack, rbErr := s.settings.Rollback(current.Revision)
@@ -328,18 +182,11 @@ func (s *APIServer) fabricSettingsImportApply(w http.ResponseWriter, r *http.Req
 	}
 	if s.state != nil {
 		s.state.AddEvent(Event{Severity: "warning", Kind: "settings.imported", Source: "settings",
-			Message: fmt.Sprintf("Fabric settings bundle applied as revision %d across %d module(s)", updated.Revision, len(pending.moduleList))})
+			Message: fmt.Sprintf("Fabric settings bundle applied as revision %d across %d module(s)", updated.Revision, len(pending.ModuleList))})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"revision": updated.Revision, "modules": pending.moduleList, "diff": pending.diff,
+		"revision": updated.Revision, "modules": pending.ModuleList, "diff": pending.Diff,
 	})
-}
-
-type fabricDriftResponse struct {
-	Status   string               `json:"status"`
-	Revision uint64               `json:"revision"`
-	Findings []FabricDriftFinding `json:"findings"`
-	Checked  time.Time            `json:"checked_at"`
 }
 
 func (s *APIServer) fabricSettingsDrift(w http.ResponseWriter, _ *http.Request) {

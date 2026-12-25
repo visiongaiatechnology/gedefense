@@ -407,7 +407,7 @@ func (s *APIServer) removeAllowlist(w http.ResponseWriter, r *http.Request) {
 	if s.kineticResponse != nil {
 		s.kineticResponse.UpdateAllowlist(updated.ManagementAllowlist)
 	}
-	token, undoErr := s.newUndoToken(undoEntry{kind: "allowlist", target: normalized})
+	token, undoErr := s.newUndoToken(undoEntry{Kind: "allowlist", Target: normalized})
 	if undoErr != nil {
 		log.Printf("allowlist removal undo unavailable: %v", undoErr)
 	}
@@ -439,7 +439,7 @@ func (s *APIServer) undoAllowlist(w http.ResponseWriter, r *http.Request) {
 		writePublicError(w, http.StatusNotFound, "undo token is unknown or expired")
 		return
 	}
-	normalized, err := normalizeTarget(entry.target)
+	normalized, err := normalizeTarget(entry.Target)
 	if err != nil {
 		apiError(w, http.StatusBadRequest, "invalid allowlist target", err)
 		return
@@ -485,6 +485,7 @@ func (s *APIServer) applyRuntimeSettings(previous, updated RuntimeSettings, modu
 	s.reconcileTemporaryAllowlistAgainstSettings(updated.ManagementAllowlist)
 	if s.state != nil {
 		s.state.SetSettings(updated)
+		s.auditTestModeTransition(previous.TestMode, updated.TestMode)
 		s.state.SetXDREnabled(updated.XDREnabled, updated.NetworkSensorEnabled)
 	}
 	if s.kinetic != nil {

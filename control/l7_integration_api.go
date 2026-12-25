@@ -91,6 +91,6 @@ func (s *APIServer) l7Integration(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	plan := s.l7Service.BuildIntegrationPlan(request)
+	plan := buildL7IntegrationPlan(s.l7Service, request)
 	writeJSON(w, http.StatusOK, plan)
 }

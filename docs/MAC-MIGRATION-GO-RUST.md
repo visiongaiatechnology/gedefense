@@ -3,7 +3,7 @@
 **Stand:** 2026-12-03
 **Bezug:** `GEDEFENSE_6.3.2_PLAN.md` AP 5 (B2c), AP5f3; ergänzt `docs/MAC-AND-KDF-MIGRATION.md`.
 **Scope:** Cross-Language-MAC des privilegierten Parser-Cell-Protokolls
-(`control/parser_cells_client.go` ↔ `rust/gedefense-cell-helper/src/protocol.rs`).
+(`control/internal/parsercells/` ↔ `rust/gedefense-cell-helper/src/protocol.rs`).
 
 ---
 

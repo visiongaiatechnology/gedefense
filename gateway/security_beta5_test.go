@@ -463,7 +463,9 @@ func TestBrandedLoginHasVersionLanguagesSupportAndNonceCSP(t *testing.T) {
 			}
 		}
 		csp := rr.Header().Get("Content-Security-Policy")
-		if !strings.Contains(csp, "style-src 'nonce-") || !strings.Contains(csp, "default-src 'none'") {
+		if !strings.Contains(csp, "style-src 'self' 'nonce-") ||
+			!strings.Contains(csp, "script-src 'self'") ||
+			!strings.Contains(csp, "default-src 'none'") {
 			t.Fatalf("lang=%s CSP=%q", tc.lang, csp)
 		}
 	}

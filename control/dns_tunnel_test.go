@@ -128,26 +128,14 @@ func dnsEventsOfKind(engine *XDREngine, kind string) []Event {
 }
 
 func dnsAggregate(subdomains []string, queries int, txtNull int, longFQDN bool) *dnsDomainAggregate {
-	aggregate := &dnsDomainAggregate{subdomains: make(map[string]struct{}, len(subdomains)), queries: queries, txtNull: txtNull, longFQDN: longFQDN}
-	for _, subdomain := range subdomains {
-		aggregate.subdomains[subdomain] = struct{}{}
-	}
-	return aggregate
+	return newDnsDomainAggregateForTest(subdomains, queries, txtNull, longFQDN)
 }
 
 // dnsEvaluateSignals runs the per-domain evaluation with the engine lock held,
 // exactly like the production analysis path.
 func dnsEvaluateSignals(t *testing.T, engine *XDREngine, domain string, aggregate *dnsDomainAggregate, now time.Time) dnsTunnelSignals {
 	t.Helper()
-	engine.dnsTunnel.mu.Lock()
-	defer engine.dnsTunnel.mu.Unlock()
-	if engine.dnsTunnel.domains == nil {
-		engine.dnsTunnel.domains = map[string]*dnsDomainState{}
-	}
-	if _, ok := engine.dnsTunnel.domains[domain]; !ok {
-		engine.dnsTunnel.domains[domain] = &dnsDomainState{lastSeen: now, hourDistinct: map[uint64]time.Time{}}
-	}
-	return engine.dnsTunnel.evaluateDomainLocked(domain, aggregate, now)
+	return engine.dnsTunnel.EvaluateDomainForTest(domain, aggregate, now)
 }
 
 // ------------------------------------------------------------------ math tests
@@ -262,20 +250,20 @@ func TestDnsTunnelTXTNULLShareBoundary(t *testing.T) {
 	// 2/20 = 10 % exactly: the documented signal is "> 10 %", so it must not fire.
 	aggregate := dnsAggregate(subs, 20, 2, false)
 	signals := dnsEvaluateSignals(t, engine, domain, aggregate, now)
-	if signals.txtShareHit || signals.txtShare != 0.10 {
+	if signals.TXTShareHit() || signals.TXTShare() != 0.10 {
 		t.Fatalf("10 %% TXT/NULL share fired: %+v", signals)
 	}
 	// 3/20 = 15 % > 10 %: fires.
 	aggregate = dnsAggregate(subs, 20, 3, false)
 	signals = dnsEvaluateSignals(t, engine, domain, aggregate, now)
-	if !signals.txtShareHit {
+	if !signals.TXTShareHit() {
 		t.Fatalf("15 %% TXT/NULL share did not fire: %+v", signals)
 	}
 	// Below the minimum sample the share is not evaluated at all (1/1 == 100 % is
 	// not evidence).
 	aggregate = dnsAggregate(subs, 1, 1, false)
 	signals = dnsEvaluateSignals(t, engine, domain, aggregate, now)
-	if signals.txtShareHit {
+	if signals.TXTShareHit() {
 		t.Fatalf("single-query TXT share fired: %+v", signals)
 	}
 	// NULL (10) and TXT (16) both count, other types do not.
@@ -289,35 +277,29 @@ func TestDnsTunnelHourlyDistinctBoundary(t *testing.T) {
 	engine := newDnsTestEngine(t)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	domain := "example.com"
-	engine.dnsTunnel.mu.Lock()
-	state := &dnsDomainState{lastSeen: now, hourDistinct: make(map[uint64]time.Time, dnsMaxHourDistinct)}
-	engine.dnsTunnel.domains = map[string]*dnsDomainState{domain: state}
+	entries := make(map[uint64]time.Time, dnsMaxHourDistinct)
 	for index := 0; index < dnsHourlyDistinctLimit; index++ {
-		state.hourDistinct[dnsHash64(fmt.Sprintf("sub-%d", index))] = now.Add(dnsHourWindow)
+		entries[dnsHash64(fmt.Sprintf("sub-%d", index))] = now.Add(dnsHourWindow)
 	}
-	engine.dnsTunnel.mu.Unlock()
+	engine.dnsTunnel.SetHourDistinctForTest(domain, now, entries)
 
 	aggregate := dnsAggregate([]string{"a", "b"}, 5, 0, false)
 	signals := dnsEvaluateSignals(t, engine, domain, aggregate, now)
-	if signals.hourlyHit || signals.hourlyDistinct != dnsHourlyDistinctLimit {
+	if signals.HourlyHit() || signals.HourlyDistinct() != dnsHourlyDistinctLimit {
 		t.Fatalf("exactly %d distinct subdomains fired: %+v", dnsHourlyDistinctLimit, signals)
 	}
 
 	// One more distinct subdomain crosses the documented "> 100" boundary.
-	engine.dnsTunnel.mu.Lock()
-	state.hourDistinct[dnsHash64("sub-over-limit")] = now.Add(dnsHourWindow)
-	engine.dnsTunnel.mu.Unlock()
+	engine.dnsTunnel.AddHourDistinctForTest(domain, dnsHash64("sub-over-limit"), now.Add(dnsHourWindow))
 	signals = dnsEvaluateSignals(t, engine, domain, aggregate, now)
-	if !signals.hourlyHit || signals.hourlyDistinct != dnsHourlyDistinctLimit+1 {
+	if !signals.HourlyHit() || signals.HourlyDistinct() != dnsHourlyDistinctLimit+1 {
 		t.Fatalf("%d distinct subdomains did not fire: %+v", dnsHourlyDistinctLimit+1, signals)
 	}
 
 	// Expired entries are pruned before counting.
-	engine.dnsTunnel.mu.Lock()
-	state.hourDistinct = map[uint64]time.Time{dnsHash64("expired"): now.Add(-time.Minute)}
-	engine.dnsTunnel.mu.Unlock()
+	engine.dnsTunnel.SetHourDistinctForTest(domain, now, map[uint64]time.Time{dnsHash64("expired"): now.Add(-time.Minute)})
 	signals = dnsEvaluateSignals(t, engine, domain, aggregate, now)
-	if signals.hourlyHit || signals.hourlyDistinct != 0 {
+	if signals.HourlyHit() || signals.HourlyDistinct() != 0 {
 		t.Fatalf("expired hour entries were counted: %+v", signals)
 	}
 }
@@ -334,13 +316,13 @@ func TestDnsTunnelRequiresThreeSimultaneousSignals(t *testing.T) {
 	// High-entropy distinct subdomains: entropy + Zipf fire (2 signals).
 	aggregate := dnsAggregate(subdomains, 40, 0, false)
 	signals := dnsEvaluateSignals(t, engine, domain, aggregate, now)
-	if signals.count != 2 || !signals.entropyHit || !signals.zipfHit || signals.fqdnLong || signals.txtShareHit || signals.hourlyHit {
+	if signals.Count() != 2 || !signals.EntropyHit() || !signals.ZipfHit() || signals.FQDNLong() || signals.TXTShareHit() || signals.HourlyHit() {
 		t.Fatalf("expected exactly entropy+zipf, got %+v", signals)
 	}
 	// Add the FQDN-length condition: now 3 signals fire.
-	aggregate.longFQDN = true
+	aggregate.SetLongFQDN(true)
 	signals = dnsEvaluateSignals(t, engine, domain, aggregate, now)
-	if signals.count != 3 || !signals.fqdnLong {
+	if signals.Count() != 3 || !signals.FQDNLong() {
 		t.Fatalf("expected three signals, got %+v", signals)
 	}
 
@@ -424,7 +406,7 @@ func TestDnsTunnelDetectsMultiSignalTunnel(t *testing.T) {
 	if got := len(dnsIncidents(engine)); got != 1 {
 		t.Fatalf("dedupe failed, %d incidents", got)
 	}
-	if engine.dnsTunnel.suppressed == 0 {
+	if engine.dnsTunnel.SuppressedForTest() == 0 {
 		t.Fatal("suppressed counter was not incremented for a deduped domain")
 	}
 }
@@ -507,8 +489,8 @@ func TestDnsTunnelOverflowRateLimited(t *testing.T) {
 	if events := dnsEventsOfKind(engine, "xdr.dns_capture_overflow"); len(events) != 2 {
 		t.Fatalf("after the rate-limit gap expected 2 telemetry events, got %d", len(events))
 	}
-	if engine.dnsTunnel.droppedTotal != 17 {
-		t.Fatalf("dropped total = %d, want 17", engine.dnsTunnel.droppedTotal)
+	if engine.dnsTunnel.DroppedTotalForTest() != 17 {
+		t.Fatalf("dropped total = %d, want 17", engine.dnsTunnel.DroppedTotalForTest())
 	}
 }
 
@@ -528,12 +510,7 @@ func TestDnsTunnelObservationBounds(t *testing.T) {
 		}
 		engine.consumeDnsEvents(events[start:end], 0, now)
 	}
-	engine.dnsTunnel.mu.Lock()
-	observationCount := engine.dnsTunnel.observationCount
-	trackedDomains := len(engine.dnsTunnel.domains)
-	evictions := engine.dnsTunnel.windowEvictions
-	queries := engine.dnsTunnel.queries
-	engine.dnsTunnel.mu.Unlock()
+	observationCount, trackedDomains, evictions, queries := engine.dnsTunnel.BoundsForTest()
 	if observationCount > dnsMaxObservations {
 		t.Fatalf("observation ring grew to %d", observationCount)
 	}
@@ -564,7 +541,7 @@ func TestDnsTunnelCapabilityAbsentIsHonest(t *testing.T) {
 	t.Parallel()
 	engine := newDnsTestEngine(t)
 	fake := &fakeDnsCaptureCore{statusErr: ErrDnsUnavailable, eventsErr: ErrDnsUnavailable}
-	engine.dnsTunnel.bindCore(fake)
+	engine.dnsTunnel.BindCore(fake)
 	now := time.Unix(1_700_000_000, 0).UTC()
 
 	if next := engine.pollDnsTunnel(RuntimeSettings{XDREnabled: true}, now, time.Time{}); next.IsZero() {
@@ -622,7 +599,7 @@ func TestDnsTunnelArmsOnceAndReportsPartialLadder(t *testing.T) {
 	t.Parallel()
 	engine := newDnsTestEngine(t)
 	fake := &fakeDnsCaptureCore{status: CoreDnsStatus{Enabled: false, Attached: true, AttachMask: 1}}
-	engine.dnsTunnel.bindCore(fake)
+	engine.dnsTunnel.BindCore(fake)
 	now := time.Unix(1_700_000_000, 0).UTC()
 
 	engine.pollDnsTunnel(RuntimeSettings{XDREnabled: true}, now, time.Time{})
@@ -643,7 +620,7 @@ func TestDnsTunnelPollIgnoresDisabledXDR(t *testing.T) {
 	t.Parallel()
 	engine := newDnsTestEngine(t)
 	fake := &fakeDnsCaptureCore{status: CoreDnsStatus{Enabled: true, Attached: true, AttachMask: 3}}
-	engine.dnsTunnel.bindCore(fake)
+	engine.dnsTunnel.BindCore(fake)
 	now := time.Unix(1_700_000_000, 0).UTC()
 	retry := now.Add(time.Minute)
 	if next := engine.pollDnsTunnel(RuntimeSettings{XDREnabled: false}, now, retry); !next.Equal(retry) {

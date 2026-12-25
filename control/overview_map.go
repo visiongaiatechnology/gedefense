@@ -100,14 +100,14 @@ type OverviewThreatMapResponse struct {
 	// Countries24h is the same roll-up restricted to sources last seen within 24 hours - the window
 	// the dashboard's "top countries" bar states. It is computed here so the window and the bucket
 	// rules live in one place instead of being repeated in the browser on every refresh.
-	Countries24h []OverviewThreatMapCountry `json:"countries_24h"`
+	Countries24h    []OverviewThreatMapCountry `json:"countries_24h"`
 	Recent          []OverviewThreatMapEvent   `json:"recent"`
 	AttackTelemetry *OverviewAttackTelemetry   `json:"attack_telemetry,omitempty"`
 	Origin          KineticOrigin              `json:"origin"`
-	OriginNote   string                     `json:"origin_note"`
-	Geo          any                        `json:"geo,omitempty"`
-	Totals       map[string]int             `json:"totals"`
-	Generated    time.Time                  `json:"generated"`
+	OriginNote      string                     `json:"origin_note"`
+	Geo             any                        `json:"geo,omitempty"`
+	Totals          map[string]int             `json:"totals"`
+	Generated       time.Time                  `json:"generated"`
 }
 
 // severityRank orders severities so that a merged source keeps the worst one it was reported with.
@@ -650,7 +650,14 @@ func nonEmptyRule(rule string) []string {
 func incidentBlocked(decision, action string) bool {
 	for _, value := range []string{decision, action} {
 		lowered := strings.ToLower(strings.TrimSpace(value))
-		if strings.HasPrefix(lowered, "deny") || strings.Contains(lowered, "block") || strings.Contains(lowered, "kill") {
+		if strings.HasPrefix(lowered, "deny") ||
+			strings.Contains(lowered, "block") ||
+			strings.Contains(lowered, "kill") ||
+			strings.Contains(lowered, "drop") ||
+			strings.Contains(lowered, "contain") ||
+			strings.Contains(lowered, "quarantine") ||
+			strings.Contains(lowered, "taint") ||
+			strings.Contains(lowered, "freeze") {
 			return true
 		}
 	}

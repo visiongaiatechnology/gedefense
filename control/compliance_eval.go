@@ -4,7 +4,9 @@
 
 package main
 
-// Live fact collection for the compliance mapping. Every fact is read from a
+// Root adapter for the compliance mapping (Welle 3A). The static catalogues and
+// the pure evaluator live in internal/compliance; this file stays in the
+// composition root because it reads live state. Every fact is read from a
 // status the rest of the control plane already publishes (snapshot, collectors,
 // release controller, updater slots); the compliance layer never probes the
 // kernel or the filesystem on its own beyond bounded file-presence checks.
@@ -14,60 +16,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-)
 
-// complianceFacts is the bounded live input of the evaluator.
-type complianceFacts struct {
-	Version             string
-	Phase               string
-	ReleaseReady        bool
-	ReleaseBlockers     []string
-	Enforcement         string
-	ProtectionEffective bool
-	ProtectionLevel     string
-	ProtectionGaps      []string
-	AP0State            string
-	AP0Enabled          bool
-	AP0Active           bool
-	AP0BPFFSOK          bool
-	AP0PinsOK           bool
-	AP0CanaryOK         bool
-	AP0Events           uint64
-	XDREnabled          bool
-	XDRDegraded         bool
-	XDRReason           string
-	XDRMode             string
-	XDRSensor           string
-	CredentialGuard     bool
-	RansomSensor        bool
-	FIMEnabled          bool
-	FIMHealth           string
-	EvidenceEnabled     bool
-	EvidenceHealthy     bool
-	EvidenceRecords     uint64
-	EvidenceScope       string
-	CasesHealthy        bool
-	CasesOpen           int
-	IncidentsCritical   int
-	LockdownActive      bool
-	BootStatus          string
-	BootHardware        bool
-	PackageAvailable    bool
-	PackageSupported    bool
-	PackageModified     int
-	PackageMissing      int
-	SBOMSHA256          string
-	ProvenanceSHA256    string
-	ReleaseManifest     bool
-	TUFLastFullSync     time.Time
-	UpdaterCurrent      string
-	UpdaterPrevious     string
-	LastUpdateResult    string
-	UpdateWindowRecent  bool
-	TitanExecActive     bool
-	RBACEnabled         bool
-	AuditKeyFingerprint string
-}
+	"github.com/visiongaiatechnology/gedefense/control/internal/compliance"
+)
 
 // collectComplianceFacts reads the live state once per request. It is safe on a
 // partially wired server (tests construct it with only a state).
@@ -187,75 +138,10 @@ func (s *APIServer) collectComplianceFacts() complianceFacts {
 	return f
 }
 
-// complianceTechnicalLevel converts a live technical condition into the honest
-// status vocabulary. condition=false always degrades or marks unavailability;
-// partial=true records a truthful middle ground.
-func complianceTechnicalLevel(condition, partial bool) ComplianceLevel {
-	switch {
-	case condition && !partial:
-		return complianceVerified
-	case condition && partial:
-		return compliancePartial
-	case partial:
-		return compliancePartial
-	default:
-		return complianceDegraded
-	}
-}
-
-// boundedComplianceText strips control characters and caps a live reason so a
-// status field can never carry an unbounded or multi-line payload.
-func boundedComplianceText(value string, max int) string {
-	value = strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return ' '
-		}
-		return r
-	}, value)
-	value = strings.Join(strings.Fields(value), " ")
-	if max > 0 && len(value) > max {
-		value = value[:max]
-	}
-	return value
-}
-
-// evaluateComplianceFramework evaluates one static framework against live facts.
-func evaluateComplianceFramework(spec complianceFrameworkSpec, facts complianceFacts) complianceFrameworkResult {
-	result := complianceFrameworkResult{ID: spec.ID, Name: spec.Name, Scope: spec.Scope}
-	result.Controls = make([]complianceControl, 0, len(spec.Controls))
-	for _, control := range spec.Controls {
-		level, reason := control.evaluate(facts)
-		if !level.valid() {
-			level = complianceUnavailable
-		}
-		mapped := complianceControl{
-			ID: control.ID, Framework: spec.ID, Reference: control.Reference,
-			Requirement: control.Requirement, Controls: control.Refs,
-			Status: level, Reason: boundedComplianceText(reason, 400),
-		}
-		result.Controls = append(result.Controls, mapped)
-		switch level {
-		case complianceVerified:
-			result.Verified++
-		case complianceDegraded:
-			result.Degraded++
-		case compliancePartial:
-			result.Partial++
-		case complianceOrgRequired:
-			result.OrgRequired++
-		default:
-			result.Unavailable++
-		}
-	}
-	result.Technical = result.Verified + result.Degraded + result.Partial + result.Unavailable
-	if result.Technical > 0 {
-		score := result.Verified*100 + result.Partial*50
-		result.ScorePercent = score / result.Technical
-	}
-	return result
-}
-
 // evaluateComplianceStatus evaluates either all frameworks or the requested one.
+// The pure per-control decision and the technical score are computed by
+// compliance.EvaluateFramework; this adapter only filters the catalogue and
+// aggregates the cross-framework totals.
 func (s *APIServer) evaluateComplianceStatus(framework string) complianceStatusResponse {
 	facts := s.collectComplianceFacts()
 	response := complianceStatusResponse{
@@ -265,11 +151,11 @@ func (s *APIServer) evaluateComplianceStatus(framework string) complianceStatusR
 		ScopeBanner: complianceScopeBanner,
 	}
 	requested := strings.ToLower(strings.TrimSpace(framework))
-	for _, spec := range complianceFrameworkCatalog() {
+	for _, spec := range compliance.FrameworkCatalog() {
 		if requested != "" && requested != "all" && requested != spec.ID {
 			continue
 		}
-		result := evaluateComplianceFramework(spec, facts)
+		result := complianceResultFromInternal(compliance.EvaluateFramework(spec, facts))
 		response.Frameworks = append(response.Frameworks, result)
 		response.Totals.Verified += result.Verified
 		response.Totals.Degraded += result.Degraded

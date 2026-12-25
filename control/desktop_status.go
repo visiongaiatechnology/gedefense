@@ -42,46 +42,9 @@ const (
 	desktopStateStopped = "stopped"
 )
 
-// DesktopConfig configures the read-only status socket for desktop indicators.
-//
-// The default is deliberately the narrow one: mode 0660 with a dedicated group. A socket every local
-// user may read would widen access to incident summaries that the dashboard protects with a token -
-// so the group exists, the packaging adds the desktop user to it, and a missing group is an error
-// the operator sees in the journal instead of a silent permission downgrade.
-type DesktopConfig struct {
-	Enabled               bool
-	SocketPath            string
-	SocketMode            string
-	SocketGroup           string
-	AlertWindowSeconds    int
-	MaxConnectionsPerUser int
-	RateLimitPerMinute    int
-	RateLimitBurst        int
-}
-
 const (
-	defaultDesktopSocketPath            = "/run/gedefense/gedefense.sock"
-	defaultDesktopSocketMode            = "0660"
-	defaultDesktopSocketGroup           = "gedefense-desktop"
-	defaultDesktopAlertWindowSeconds    = 600
-	defaultDesktopMaxConnectionsPerUser = 2
-	defaultDesktopRateLimitPerMinute    = 60
-	defaultDesktopRateLimitBurst        = 10
-	desktopMaxTrackedClients            = 4096
+	desktopMaxTrackedClients = 4096
 )
-
-func defaultDesktopConfig() DesktopConfig {
-	return DesktopConfig{
-		Enabled:               true,
-		SocketPath:            defaultDesktopSocketPath,
-		SocketMode:            defaultDesktopSocketMode,
-		SocketGroup:           defaultDesktopSocketGroup,
-		AlertWindowSeconds:    defaultDesktopAlertWindowSeconds,
-		MaxConnectionsPerUser: defaultDesktopMaxConnectionsPerUser,
-		RateLimitPerMinute:    defaultDesktopRateLimitPerMinute,
-		RateLimitBurst:        defaultDesktopRateLimitBurst,
-	}
-}
 
 type desktopStatusRequest struct {
 	Version int    `json:"v"`

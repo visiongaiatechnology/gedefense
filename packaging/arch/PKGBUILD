@@ -2,15 +2,17 @@
 # Maintainer: VisionGaia Technology
 
 pkgname=gedefense
-pkgver=6.4.5
-_release=6.4.5
+pkgver=7.0.0
+_release=7.0.0
 pkgrel=1
 pkgdesc='GeDefense Linux security platform: XDP, XDR, evidence and response plane'
 arch=('x86_64')
 url='https://github.com/VisionGaiaTechnology'
 license=('AGPL-3.0-only')
 depends=('glibc' 'argon2' 'libelf' 'openssl')
-makedepends=('go>=1.23' 'rustup' 'clang' 'llvm' 'make' 'pkgconf' 'nodejs' 'python')
+# GF-009: go>=1.27 (go.mod/toolchain 1.27.5) provides -bindnow for the
+# PIE + Full-RELRO control/gateway builds.
+makedepends=('go>=1.27' 'rustup' 'clang' 'llvm' 'make' 'pkgconf' 'nodejs' 'python')
 provides=('linux-security-control-plane')
 conflicts=('gaiasentinel')
 options=('!debug' '!strip')

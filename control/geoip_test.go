@@ -232,7 +232,7 @@ func writeGeoIPVectorFixture(t *testing.T, directory, csvBody, sidecar, signatur
 // vector is accepted byte-for-byte by the Go consumer: canonical sidecar bytes,
 // Base64 Ed25519 signature over those bytes, and the SHA-256/size binding.
 func TestGeoIPCanonicalSidecarInteropVector(t *testing.T) {
-	t.Parallel()
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	vector := readGeoIPIntegrityInteropVector(t)
 	digest := sha256.Sum256([]byte(vector.CSV))
 	if hex.EncodeToString(digest[:]) != vector.CSVSHA256 || int64(len(vector.CSV)) != vector.CSVSize {

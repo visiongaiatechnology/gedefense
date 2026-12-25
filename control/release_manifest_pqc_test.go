@@ -169,6 +169,7 @@ func TestLegacyReleaseManifestClosesWithWindow(t *testing.T) {
 	if err := SignReleaseDirectory(dir, privatePath, publicPath, manifest); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(rootLegacyVerifyEnv, "1")
 	if _, err := VerifyReleaseManifest(manifest, publicPath, dir); err != nil {
 		t.Fatalf("legacy manifest rejected while the window is open: %v", err)
 	}

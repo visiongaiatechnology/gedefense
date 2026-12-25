@@ -161,7 +161,7 @@ func (e *XDREngine) recordKernelProbe(ev CoreKernelProbeEvent, now time.Time) {
 	case KernelProbeKindLowSlowOpen:
 		// S21: observe-only open event. The low-slow correlator decides when a
 		// staged read pattern becomes an incident; a single open never alerts.
-		if hit := e.lowSlow.observeOpen(ev, now); hit != nil {
+		if hit := e.lowSlow.ObserveOpen(ev, now); hit != nil {
 			e.recordLowSlowHit(*hit, now)
 		}
 		return

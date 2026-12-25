@@ -9,8 +9,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: gedefense-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # GF-006 (Welle 7): this workflow contains the supply-chain/security gates
+  # and the signed release rehearsal (release-artifacts). A newer push must
+  # never abort an in-flight gate run, so runs for the same workflow/ref
+  # serialize instead of cancelling (previously the workflow cancelled any
+  # in-flight run).
+  # Normal PR test feedback that may be superseded belongs in a separate
+  # lightweight workflow if cancellation is wanted later.
+  group: gedefense-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   # The product version is always derived from the checked-out VERSION file;
@@ -23,6 +30,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version: '1.27.5'
@@ -33,9 +42,14 @@ jobs:
         with:
           node-version: '22.16.0'
       - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install -y libargon2-1 libargon2-dev python3
+        # GF-009: checksec is pinned to the exact Ubuntu 24.04 package version
+        # (no unpinned download); scripts/checksec-gate.sh fails closed if the
+        # required PIE/Full-RELRO/NX/stripped properties are not met.
+        run: sudo apt-get update && sudo apt-get install -y libargon2-1 libargon2-dev python3 checksec=2.6.0-2
       - name: Verify pinned release toolchains
         run: bash scripts/verify-release-toolchains.sh
+      - name: Documentation link and root-layout gate
+        run: python3 scripts/check-doc-links.py
       - name: Unit, vet, frontend and static security gates
         run: make test
       - name: Race detector
@@ -48,6 +62,8 @@ jobs:
           make go gateway
           test "$(./dist/gedefense-control --version)" = "$VERSION"
           test "$(./dist/gedefense-access --version)" = "${VERSION}-access"
+      - name: "ELF hardening gate (GF-009: PIE, full RELRO, NX, stripped)"
+        run: bash scripts/checksec-gate.sh --no-build
 
   supply-chain-gate:
     runs-on: ubuntu-24.04
@@ -56,6 +72,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version: '1.27.5'
@@ -85,12 +102,33 @@ jobs:
         run: |
           make go
           bash scripts/tests/go_manifest_crosscheck.sh --control-binary "$(pwd)/dist/gedefense-control"
+      - name: Install pinned Rust toolchain (checksum-verified rustup-init)
+        env:
+          # GF-006: rustup-init 1.29.4 for x86_64-unknown-linux-gnu. The digest
+          # was verified against the upstream rustup-init.sha256 on
+          # static.rust-lang.org; the binary is downloaded from the immutable
+          # versioned archive path, checked and only then executed. No
+          # unverified download pipe; toolchain and profile are pinned, PATH
+          # is not modified.
+          RUSTUP_INIT_VERSION: "1.29.4"
+          RUSTUP_INIT_SHA256: "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+          RUST_TOOLCHAIN: "1.97.1"
+        run: |
+          set -Eeuo pipefail
+          rustup_init="$RUNNER_TEMP/rustup-init"
+          curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
+            "https://static.rust-lang.org/rustup/archive/${RUSTUP_INIT_VERSION}/x86_64-unknown-linux-gnu/rustup-init" \
+            --output "$rustup_init"
+          printf '%s  %s\n' "$RUSTUP_INIT_SHA256" "$rustup_init" | sha256sum --check --strict
+          chmod 0755 "$rustup_init"
+          "$rustup_init" -y --no-modify-path --profile minimal --default-toolchain "$RUST_TOOLCHAIN"
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          "$HOME/.cargo/bin/rustup" default "$RUST_TOOLCHAIN"
+          "$HOME/.cargo/bin/rustc" --version
+          "$HOME/.cargo/bin/cargo" --version
       - name: SCA gate (govulncheck + cargo audit; advisory DB requires network)
         run: |
-          if ! command -v cargo >/dev/null 2>&1; then
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
-            . "$HOME/.cargo/env"
-          fi
           if ! command -v cargo-audit >/dev/null 2>&1; then
             cargo install cargo-audit --locked --version 0.22.2
           fi
@@ -111,6 +149,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.4
+        with:
+          persist-credentials: false
       - name: Install native and pinned Rust dependencies
         run: sudo apt-get update && sudo apt-get install -y clang llvm libelf-dev zlib1g-dev musl-tools
       - name: Install pinned Rust toolchains
@@ -179,6 +219,8 @@ jobs:
             bootstrap: zypper --non-interactive refresh && zypper --non-interactive install bash python3 ca-certificates curl openssl polkit pkexec desktop-file-utils
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.4
+        with:
+          persist-credentials: false
       - name: Validate ${{ matrix.name }} integration contract
         env:
           IMAGE: ${{ matrix.image }}
@@ -207,6 +249,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
         with:
           go-version: '1.27.5'
@@ -223,7 +266,8 @@ jobs:
       - name: Restore executable mode on downloaded Rust artifacts
         run: chmod 0755 dist/gedefense-core dist/gedefense-core-musl dist/gedefense-cell-helper && chmod 0644 dist/gedefense-ebpf
       - name: Install release dependencies
-        run: sudo apt-get update && sudo apt-get install -y libargon2-1 libargon2-dev clang llvm libelf-dev zlib1g-dev python3
+        # GF-009: pinned checksec package version for the release-binary gate.
+        run: sudo apt-get update && sudo apt-get install -y libargon2-1 libargon2-dev clang llvm libelf-dev zlib1g-dev python3 checksec=2.6.0-2
       - name: Release toolchain security floor
         run: bash scripts/verify-release-toolchains.sh --require-security-floor
       - name: Build and cryptographically verify release artifacts (ephemeral CI rehearsal key)
@@ -237,6 +281,10 @@ jobs:
           export RELEASE_SIGNING_PUBLIC_KEY="$KEYDIR/release-public.key"
           bash ./scripts/package-artifacts.sh "$RUNNER_TEMP/release"
           cat "${{ runner.temp }}/release/RELEASE-MANIFEST.txt"
+      - name: ELF hardening gate on release binaries (GF-009)
+        # Re-verify the exact dist/ binaries produced by package-artifacts.sh
+        # (the same build path that feeds the signed release rehearsal).
+        run: bash scripts/checksec-gate.sh --no-build
       - name: Verify signed release directory offline
         run: |
           VERSION=$(tr -d '\r\n' < VERSION)

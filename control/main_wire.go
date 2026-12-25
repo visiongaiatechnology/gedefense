@@ -3,10 +3,15 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/gaiacells"
+	"github.com/visiongaiatechnology/gedefense/control/internal/integrity"
+	"github.com/visiongaiatechnology/gedefense/control/internal/parsercells"
 )
 
 // The construction and attachment phase of the control plane. main() keeps the
@@ -44,6 +49,24 @@ type controlPlane struct {
 	srv             *APIServer
 }
 
+// parserCellAirlockScanner is the root adapter that exposes only the byte-scan
+// call the Layer-3 parser-cell import path needs. It lives here (not in a new
+// root file) so the AirLock inspector stays out of internal/parsercells and this
+// already-existing SCC file absorbs the wiring; main_wire only installs it when
+// xdr.Airlock() is non-nil, so "no Airlock" remains an untyped-nil ExportScanner.
+type parserCellAirlockScanner struct{ airlock *AirlockInspector }
+
+func (s parserCellAirlockScanner) ScanExport(filename string, data []byte) (parsercells.ExportScanResult, error) {
+	if s.airlock == nil {
+		return parsercells.ExportScanResult{}, errors.New("parser cell airlock scanner is not configured")
+	}
+	result, err := s.airlock.InspectBytes(filename, data)
+	if err != nil {
+		return parsercells.ExportScanResult{}, err
+	}
+	return parsercells.ExportScanResult{IsClean: result.IsClean, Sanitized: result.Sanitized, ThreatType: result.ThreatType}, nil
+}
+
 func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon *ChameleonProfile) {
 	token, err := loadOrCreateToken(cfg.Dashboard.TokenFile)
 	if err != nil {
@@ -76,11 +99,11 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	// The persisted Fabric revision is the authority for every administrable
 	// runtime parameter. The static configuration file only seeds the first
 	// revision, exactly as documented in the control-plane plan (section 5).
-	cfg.L7 = effectiveL7Settings(settings.Get(), cfg.L7).toConfig()
+	cfg.L7 = effectiveL7Settings(settings.Get(), cfg.L7).ToConfig()
 	cfg.Defense.DPIEnabled = cfg.L7.Enabled
 	// The same rule applies to Threat Intelligence: the persisted Fabric
 	// namespace is the authority for feed definitions and bounds.
-	cfg.Feeds = effectiveThreatIntelSettings(settings.Get()).effectiveFeedConfig(cfg.Feeds)
+	cfg.Feeds = effectiveThreatIntelSettings(settings.Get()).EffectiveFeedConfig(cfg.Feeds)
 
 	state := NewState(version, cfg)
 	cells := NewGaiaCellsAdapter(cfg.Cells)
@@ -139,7 +162,15 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	if err != nil {
 		log.Fatalf("FIM storage: %v", err)
 	}
-	protectedPaths, addedSecurityRoots := securityProtectionRoots(cfg.XDR.ProtectedPaths, cfg.XDR.ProtectedSecurityRoots, securityProtectionRootLimit)
+	// The security-root preset may propose dynamic web document roots for XDR
+	// visibility. FIM must not bless a document root or runtime cache: filter the
+	// automatically added candidates, log why, and leave explicitly configured
+	// dynamic roots in place so NewFIMEngine fails closed with an actionable
+	// message instead of silently scanning less than the operator requested.
+	protectedPaths, addedSecurityRoots, skippedDynamicRoots := integrity.ResolveFIMProtectionRoots(cfg.XDR.ProtectedPaths, cfg.XDR.ProtectedSecurityRoots, securityProtectionRootLimit, securityProtectionRootCandidates)
+	for _, skippedDynamicRoot := range skippedDynamicRoots {
+		log.Print(fimDynamicRootSkipMessage(skippedDynamicRoot))
+	}
 	if len(addedSecurityRoots) > 0 {
 		log.Printf("FIM protects %d roots; %d added for attack visibility: %v", len(protectedPaths), len(addedSecurityRoots), addedSecurityRoots)
 	}
@@ -219,7 +250,7 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	cfg.Titan.Roots = titanRoots
 	titanEngine, titanErr := NewTitanEngine(cfg.Titan, TitanDeps{
 		Version: version, DataRoot: evidenceDir,
-		FIM: fim, Packages: newTitanPackageVerifier(), Context: newTitanStateContext(state),
+		FIM: newTitanIntegrityBaselineLookup(fim), Packages: newTitanPackageVerifier(), Context: newTitanStateContext(state),
 		Containment: newTitanTransactionContainment(transactions),
 		Evidence:    state.RecordEvidence, Events: state.AddEvent,
 	})
@@ -229,11 +260,6 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	if err := state.AttachTitan(titanEngine); err != nil {
 		log.Fatalf("Titan state attachment: %v", err)
 	}
-	// Automatic cell isolation runs off the same transaction engine and the same cells adapter the
-	// dashboard uses, so an isolation it performs is exactly as auditable and reversible as a manual one.
-	cellCtx, cancelCells := context.WithCancel(context.Background())
-	cellGuard := NewCellGuard(state, cfg.Cells)
-	go cellGuard.Run(cellCtx)
 	if fim.Status().Health == "QUARANTINED" {
 		state.AddEvent(Event{
 			Severity: "critical", Kind: "fim.baseline_quarantined", Source: "integrity",
@@ -322,7 +348,7 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	// short interval rather than per request or per gate evaluation.
 	kernelExposure := newKernelExposureCache(
 		func() time.Time { return time.Now().UTC() },
-		func() kernelExposureSource { return osExposureSource{root: string(filepath.Separator)} },
+		func() kernelExposureSource { return newOSExposureSource(string(filepath.Separator)) },
 	)
 	release.AttachKernelExposure(kernelExposure)
 	// The network sensors cannot see a local kernel trust failure, so the exposure is announced on the
@@ -485,11 +511,35 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	// when the namespace is disabled (it then stays completely inert); the
 	// bootstrap section only carries socket/key/staging paths and deadlines. The
 	// helper is never started from here - it is its own root unit.
-	parserCells := NewParserCellManager(cfg.ParserCells, state, settings, newParserCellKernel(core, settings), xdr.Airlock())
+	var parserCellScanner parsercells.ExportScanner
+	if airlock := xdr.Airlock(); airlock != nil {
+		parserCellScanner = parserCellAirlockScanner{airlock: airlock}
+	}
+	parserCells := parsercells.NewParserCellManager(cfg.ParserCells, parsercells.Ports{
+		State:    state,
+		Settings: settings,
+		Kernel: parsercells.NewParserCellKernel(core, settings, func() parsercells.HostFacts {
+			return parsercells.HostFacts{HasBPFLSM: DetectPlatformCapabilities("").HasBPFLSM}
+		}),
+		Airlock: parserCellScanner,
+	})
 	if err := state.AttachParserCells(parserCells); err != nil {
 		log.Fatalf("parser cell manager attachment: %v", err)
 	}
 	xdr.AttachParserCells(parserCells)
+	// Automatic cell isolation runs off the same transaction engine and the same cells adapter the
+	// dashboard uses, so an isolation it performs is exactly as auditable and reversible as a manual one.
+	// The guard is constructed only after parserCells exists: its ParserCells burn port must be wired,
+	// otherwise a parser-ephemeral cell would fall through to the legacy freeze/revoke path.
+	cellCtx, cancelCells := context.WithCancel(context.Background())
+	cellGuard := gaiacells.NewGuard(cfg.Cells, gaiacells.GuardPorts{
+		Cells:        cells,
+		Incidents:    state,
+		Transactions: state.Transactions(),
+		ParserCells:  parserCells,
+		Events:       state,
+	})
+	go cellGuard.Run(cellCtx)
 	// Project the persisted Host Security namespace onto the RASP, deception and
 	// Airlock engines before anything can observe them, so a restart genuinely
 	// activates the stored revision.
@@ -531,7 +581,7 @@ func wireControlPlane(cp *controlPlane, cfg Config, configPath string, chameleon
 	if cfg.L7.Enabled {
 		var l7Err error
 		l7Engine, l7Err = NewL7Engine(cfg.L7, xdr, release)
-		l7Engine.AttachCMS(cmsEngine)
+		attachL7CMS(l7Engine, cmsEngine)
 		if l7Err != nil {
 			log.Fatalf("l7 engine initialization: %v", l7Err)
 		}

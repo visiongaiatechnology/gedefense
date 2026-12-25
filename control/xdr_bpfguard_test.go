@@ -214,7 +214,7 @@ func TestBpfGuardOwnProcessAndHelperPredicates(t *testing.T) {
 		t.Fatalf("own process was not tolerated: %v %q", tolerated, reason)
 	}
 	coreClient := &CoreClient{}
-	coreClient.peerPID.Store(42424)
+	coreClient.SetPeerPID(42424)
 	engine.core = coreClient
 	tolerated, reason = engine.bpfGuardEventTolerated(CoreBpfGuardEvent{PID: 42424, Comm: "gedefense-core"})
 	if !tolerated || reason != "own core daemon" {

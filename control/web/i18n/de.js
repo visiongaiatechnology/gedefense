@@ -116,7 +116,6 @@ export const catalog = Object.freeze(
   "boot.platform": "Plattform",
   "boot.refresh": "Neu messen",
   "brand.powered": "powered by VisionGaiaTechnology",
-  "brand.sub": "LINUX DEFENSE // V6.4 VASILI",
   "case.status.dismissed": "Verworfen",
   "case.status.investigating": "In Untersuchung",
   "case.status.open": "Offen",
@@ -2583,6 +2582,14 @@ export const catalog = Object.freeze(
   "overview.intel.type.kernel_spyware": "Kernel-Spyware / eBPF- & LKM-Rootkit",
   "overview.intel.type.credential_theft": "Credential-Theft & Secret-Zugriff",
   "overview.intel.type.shell_c2": "Reverse Shell / Webshell / C2-Beacon",
-  "overview.intel.type.host_execution": "Host-Execution / Persistenz / Anomalie"
+  "overview.intel.type.host_execution": "Host-Execution / Persistenz / Anomalie",
+  "testMode.title": "WARNUNG: TEST-MODE AKTIV (block_without_ban)",
+  "testMode.detail": "Unterdrückte Sperren: {scope} · CIDRs: {cidrs} · Ablauf: {expires}",
+  "testMode.note": "Erkennung, Incidents und Evidence bleiben aktiv.",
+  "testMode.scope.kinetic": "Kinetic",
+  "testMode.scope.xdr": "XDR-IP",
+  "testMode.scope.none": "—",
+  "testMode.cidrsUnknown": "keine CIDR gemeldet",
+  "testMode.expiryUnknown": "unbekannt"
 }
 );

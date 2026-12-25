@@ -4,9 +4,9 @@
 .v64-view .compliance-banner {
   margin: 0 0 var(--space-md, 16px);
   padding: 12px 16px;
-  border: 1px solid rgba(118, 210, 255, 0.28);
+  border: 1px solid color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 72%, #ffffff) 28%, transparent);
   border-radius: var(--radius-md, 12px);
-  background: rgba(20, 48, 68, 0.42);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 9%, var(--bg-deep, #06050b)) 42%, transparent);
   color: var(--text-main, #e7f4ff);
   font-size: 0.82rem;
   line-height: 1.5;
@@ -84,7 +84,7 @@
   appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.04);
-  color: var(--text-dim, #a9c4d8);
+  color: var(--text-dim, var(--v7-accent));
   border-radius: 999px;
   padding: 6px 12px;
   font-size: 0.75rem;
@@ -93,8 +93,8 @@
 
 .compliance-tab[aria-pressed='true'] {
   color: var(--text-main, #f2fbff);
-  border-color: rgba(118, 210, 255, 0.55);
-  background: rgba(50, 140, 190, 0.26);
+  border-color: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 72%, #ffffff) 55%, transparent);
+  background: color-mix(in srgb, var(--v7-accent) 26%, transparent);
 }
 
 .compliance-filter select {
@@ -116,7 +116,7 @@
 }
 
 .compliance-table a {
-  color: var(--accent, #76d2ff);
+  color: var(--accent, color-mix(in srgb, var(--v7-accent) 72%, #ffffff));
   text-decoration: none;
 }
 

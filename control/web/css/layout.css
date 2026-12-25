@@ -38,8 +38,8 @@
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   display: grid; place-items: center;
-  background: radial-gradient(circle, rgba(76, 201, 255, 0.15), rgba(4, 9, 20, 0.6));
-  box-shadow: 0 0 20px rgba(76, 201, 255, 0.12);
+  background: radial-gradient(circle, color-mix(in srgb, var(--v7-accent) 15%, transparent), color-mix(in srgb, var(--bg-deep, #06050b) 68%, transparent));
+  box-shadow: 0 0 20px color-mix(in srgb, var(--v7-accent) 12%, transparent);
   flex-shrink: 0;
 }
 .brand-mark svg {
@@ -91,20 +91,20 @@
   font-size: 0.6rem;
   padding: 2px 6px;
   border-radius: 6px;
-  background: rgba(76, 201, 255, 0.12);
+  background: color-mix(in srgb, var(--v7-accent) 12%, transparent);
   color: var(--highlight-cyan);
   font-weight: 700;
 }
 .nav-item:hover {
   color: var(--text);
-  background: rgba(76, 201, 255, 0.06);
-  border-color: rgba(76, 201, 255, 0.1);
+  background: color-mix(in srgb, var(--v7-accent) 6%, transparent);
+  border-color: color-mix(in srgb, var(--v7-accent) 10%, transparent);
 }
 .nav-item:hover .nav-icon { color: var(--primary-ice); }
 .nav-item.active {
   color: var(--text);
-  border-color: rgba(76, 201, 255, 0.28);
-  background: linear-gradient(90deg, rgba(76, 201, 255, 0.15), rgba(76, 201, 255, 0.03));
+  border-color: color-mix(in srgb, var(--v7-accent) 28%, transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--v7-accent) 15%, transparent), color-mix(in srgb, var(--v7-accent) 3%, transparent));
   box-shadow: inset 3px 0 0 var(--highlight-cyan);
 }
 .nav-item.active .nav-icon { color: var(--highlight-cyan); }
@@ -139,7 +139,7 @@
   position: sticky; top: 0; z-index: 25;
   min-height: 74px;
   border-bottom: 1px solid var(--line);
-  background: rgba(4, 9, 20, 0.78);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 78%, transparent);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   display: flex; align-items: center; justify-content: space-between;
@@ -184,8 +184,8 @@
   margin-bottom: 20px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
-  background: linear-gradient(135deg, rgba(10, 24, 43, 0.9) 0%, rgba(4, 9, 20, 0.95) 100%);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(76, 201, 255, 0.12);
+  background: linear-gradient(135deg, color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 6%, var(--bg-deep, #06050b)) 90%, transparent) 0%, color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 95%, transparent) 100%);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4), inset 0 1px 0 color-mix(in srgb, var(--v7-accent) 12%, transparent);
   position: relative;
   overflow: hidden;
 }
@@ -281,9 +281,9 @@
   padding: 18px 14px 16px;
   overflow-x: hidden;
   background:
-    linear-gradient(180deg, rgba(5, 17, 31, .99), rgba(5, 18, 33, .97)),
+    linear-gradient(180deg, color-mix(in srgb, var(--v7-accent) 4%, var(--bg-deep, #06050b)), color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 5%, var(--bg-deep, #06050b)) 97%, transparent)),
     var(--surface-strong);
-  border-right-color: rgba(87, 197, 246, .14);
+  border-right-color: color-mix(in srgb, var(--v7-accent) 14%, transparent);
   box-shadow: 16px 0 40px rgba(0, 0, 0, .16);
 }
 
@@ -309,7 +309,7 @@
   height: 54px;
   display: block;
   object-fit: contain;
-  filter: drop-shadow(0 0 12px rgba(64, 188, 255, .18));
+  filter: drop-shadow(0 0 12px color-mix(in srgb, var(--v7-accent) 18%, transparent));
 }
 
 .brand-copy { min-width: 0; }
@@ -319,7 +319,7 @@
   letter-spacing: .025em !important;
 }
 .brand-sub {
-  color: #5bbfe6 !important;
+  color: var(--v7-accent) !important;
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: .55rem !important;
   font-weight: 760;
@@ -331,7 +331,7 @@
 .nav-group-title {
   padding: 10px 9px 4px;
   margin-top: 2px;
-  color: #617b91;
+  color: var(--v7-accent);
   font-size: .55rem;
   letter-spacing: .16em;
 }
@@ -341,7 +341,7 @@
   padding: 8px 10px;
   gap: 10px;
   border-radius: 9px;
-  color: #9eb4c8;
+  color: var(--v7-accent);
   font-size: .76rem;
   font-weight: 660;
 }
@@ -357,30 +357,30 @@
   width: 17px;
   height: 17px;
   flex: 0 0 17px;
-  color: #7e9db6;
+  color: var(--v7-accent);
   stroke-width: 1.75;
 }
 .nav-item:hover {
-  background: rgba(73, 183, 231, .055);
-  border-color: rgba(73, 183, 231, .10);
+  background: color-mix(in srgb, var(--v7-accent) 6%, transparent);
+  border-color: color-mix(in srgb, var(--v7-accent) 10%, transparent);
 }
 .nav-item.active {
   color: #f3f9ff;
-  background: linear-gradient(90deg, rgba(48, 176, 232, .145), rgba(23, 99, 146, .08));
-  border-color: rgba(79, 198, 246, .28);
-  box-shadow: inset 3px 0 0 #5bdbff, 0 8px 20px rgba(0, 0, 0, .12);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--v7-accent) 14%, transparent), color-mix(in srgb, var(--v7-accent) 8%, transparent));
+  border-color: color-mix(in srgb, var(--v7-accent) 28%, transparent);
+  box-shadow: inset 3px 0 0 var(--v7-accent), 0 8px 20px rgba(0, 0, 0, .12);
 }
-.nav-item.active .nav-icon-svg { color: #60dcff; }
+.nav-item.active .nav-icon-svg { color: var(--v7-accent); }
 .nav-badge-l7,
 .nav-badge {
   flex-shrink: 0;
   white-space: nowrap;
   margin-left: auto;
   padding: 2px 6px;
-  border: 1px solid rgba(87, 208, 255, .22);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 22%, transparent);
   border-radius: 999px;
-  color: #66e9ff;
-  background: rgba(69, 198, 241, .07);
+  color: color-mix(in srgb, var(--v7-accent) 72%, #ffffff);
+  background: color-mix(in srgb, var(--v7-accent) 7%, transparent);
   font: 700 .55rem/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
@@ -395,9 +395,9 @@
   gap: 9px;
   padding: 10px;
   margin-bottom: 9px;
-  border: 1px solid rgba(77, 189, 237, .14);
+  border: 1px solid color-mix(in srgb, var(--v7-accent) 14%, transparent);
   border-radius: 11px;
-  background: rgba(4, 13, 25, .48);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 48%, transparent);
 }
 .sidebar-status-card b {
   display: block;
@@ -413,12 +413,12 @@
 .powered-line { margin-top: 7px; padding-left: 3px; }
 .vgt-credit { padding-left: 3px; }
 
-.main-column { background: rgba(1, 7, 15, .08); }
+.main-column { background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 8%, transparent); }
 .topbar {
   min-height: 72px;
   padding: 12px clamp(22px, 3.2vw, 46px);
-  background: rgba(3, 10, 21, .86);
-  border-bottom-color: rgba(88, 198, 242, .12);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 3%, var(--bg-deep, #06050b)) 86%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--v7-accent) 12%, transparent);
   box-shadow: 0 12px 30px rgba(0, 0, 0, .12);
 }
 .topbar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
@@ -458,6 +458,42 @@
 .connection-copy span { color: #c5a5ae; font-size: .68rem; }
 .connection-banner .button { padding: 6px 11px; font-size: .7rem; }
 
+/* Test-mode warning: informational, never modal and never focus-stealing. It pins
+   below the sticky topbar so it stays visible for as long as the test mode is
+   active; the workspace remains fully usable while it is shown. */
+.test-mode-banner {
+  position: sticky;
+  top: 72px;
+  z-index: 24;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 11px clamp(22px, 3.2vw, 46px);
+  border-bottom: 1px solid rgba(244, 199, 106, .48);
+  border-left: 4px solid var(--amber);
+  background: linear-gradient(90deg, rgba(64, 45, 8, .97), rgba(36, 26, 7, .94));
+  box-shadow: 0 14px 30px rgba(0, 0, 0, .18);
+}
+/* The connection warning is the more urgent state. While it is visible it keeps
+   the sticky slot below the topbar and the test-mode banner participates in
+   normal flow above it, so the two banners never paint over each other. */
+.test-mode-banner:has(+ #connectionBanner:not([hidden])) { position: static; }
+.test-mode-banner[hidden] { display: none !important; }
+.test-mode-indicator {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 14px rgba(246, 200, 95, .75);
+}
+.test-mode-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.test-mode-copy strong { color: #ffe7b0; font-size: .8rem; letter-spacing: .04em; }
+.test-mode-copy .test-mode-detail { color: #f7e7c2; font-size: .74rem; overflow-wrap: anywhere; }
+.test-mode-copy .test-mode-note { color: #c9b487; font-size: .68rem; }
+
 /* Workspace */
 .workspace {
   width: min(1480px, calc(100% - 48px));
@@ -465,7 +501,7 @@
 }
 .view { animation-duration: .16s; }
 .eyebrow {
-  color: #64dfff;
+  color: var(--v7-accent);
   font: 780 .56rem/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
   letter-spacing: .17em;
 }
@@ -474,14 +510,14 @@
 .view-context-actions { display: flex; align-items: center; gap: 10px; }
 .nav, aside, .sidebar, .side-nav, .app-nav {
   scrollbar-width: thin;
-  scrollbar-color: rgba(120, 190, 255, .4) transparent;
+  scrollbar-color: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 72%, #ffffff) 40%, transparent) transparent;
   overscroll-behavior: contain;
 }
 .nav::-webkit-scrollbar, aside::-webkit-scrollbar, .sidebar::-webkit-scrollbar,
 .side-nav::-webkit-scrollbar, .app-nav::-webkit-scrollbar { width: 8px; }
 .nav::-webkit-scrollbar-thumb, aside::-webkit-scrollbar-thumb, .sidebar::-webkit-scrollbar-thumb,
 .side-nav::-webkit-scrollbar-thumb, .app-nav::-webkit-scrollbar-thumb {
-  background: rgba(120, 190, 255, .35);
+  background: color-mix(in srgb, color-mix(in srgb, var(--v7-accent) 72%, #ffffff) 35%, transparent);
   border-radius: 8px;
 }
 
@@ -491,7 +527,7 @@
    The stamp is deliberately quiet. */
 .ui-build {
   margin-left: .45rem;
-  color: rgba(150, 178, 200, .55);
+  color: color-mix(in srgb, var(--v7-accent) 55%, transparent);
   font-size: .62rem;
   letter-spacing: .05em;
   font-weight: 500;
@@ -505,12 +541,12 @@
 
 .nav-item-titan {
   border-color: rgba(231, 189, 87, .18);
-  background: linear-gradient(100deg, rgba(231, 189, 87, .07), rgba(91, 212, 255, .03));
+  background: linear-gradient(100deg, rgba(231, 189, 87, .07), color-mix(in srgb, var(--v7-accent) 3%, transparent));
 }
 .nav-item-titan .nav-icon-svg { color: var(--gold); }
 .nav-item-titan.active {
   border-color: rgba(231, 189, 87, .42);
-  background: linear-gradient(100deg, rgba(231, 189, 87, .13), rgba(91, 212, 255, .05));
+  background: linear-gradient(100deg, rgba(231, 189, 87, .13), color-mix(in srgb, var(--v7-accent) 5%, transparent));
 }
 .nav-badge-titan {
   flex-shrink: 0;

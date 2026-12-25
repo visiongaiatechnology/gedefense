@@ -23,7 +23,7 @@ type Config struct {
 	// RootDir is the release base directory (default DefaultRootDir).
 	RootDir string
 	// PinnedReleasePublicKey is the release trust anchor. Defaults to the
-	// production release key from RELEASE-KEYS.md; the updater never accepts a
+	// production release key from docs/security/RELEASE-KEYS.md; the updater never accepts a
 	// caller-chosen key per verification call.
 	PinnedReleasePublicKey ed25519.PublicKey
 	// PinnedReleaseOverlapPublicKey is the optional rotation overlap anchor. It is

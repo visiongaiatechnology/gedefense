@@ -14,9 +14,7 @@ import (
 
 func withPanelMaintenanceProbe(t *testing.T, reason string, exempt bool) {
 	t.Helper()
-	previous := panelMaintenanceProbe
-	panelMaintenanceProbe = func(int) (string, bool) { return reason, exempt }
-	t.Cleanup(func() { panelMaintenanceProbe = previous })
+	t.Cleanup(setPanelMaintenanceProbeForTest(func(int) (string, bool) { return reason, exempt }))
 }
 
 func panelProcFixture(unit string, euid uint32, comm, exe string) maintenanceProc {
@@ -85,9 +83,7 @@ func TestPanelRenameStormReleasesButEntropyStillKills(t *testing.T) {
 	withPanelMaintenanceProbe(t, "verified panel maintenance process 4242 (python3.12, unit=btpanel.service)", true)
 	withMaintenanceProbe(t, "", false)
 	withCoreSystemdProbe(t, "", false)
-	previousExe := ransomProcExeHook
-	ransomProcExeHook = func(int) (string, error) { return "", errors.New("ptrace denied") }
-	t.Cleanup(func() { ransomProcExeHook = previousExe })
+	t.Cleanup(setRansomProcExeHookForTest(func(int) (string, error) { return "", errors.New("ptrace denied") }))
 	previousTicks := ransomStartTicksHook
 	ransomStartTicksHook = func(int) (uint64, error) { return 9911, nil }
 	t.Cleanup(func() { ransomStartTicksHook = previousTicks })

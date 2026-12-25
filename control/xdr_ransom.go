@@ -16,6 +16,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -37,24 +38,6 @@ type ransomCore interface {
 	RansomSet(enabled bool) error
 	RansomEvents() ([]CoreRansomEvent, uint64, error)
 	RansomStatus() (CoreRansomStatus, error)
-}
-
-// RansomSensorStatus is the honest operator projection of the kernel sensor. It
-// distinguishes "no capability" from "disarmed by the core", "armed but the LSM
-// hook is not attached" and an active sensor.
-type RansomSensorStatus struct {
-	State         string     `json:"state"` // active | disarmed | degraded | unavailable
-	Capability    string     `json:"capability"`
-	Armed         bool       `json:"armed"`
-	Attached      bool       `json:"attached"`
-	Emitted       uint64     `json:"emitted"`
-	Drops         uint64     `json:"drops"`
-	StopsOK       uint64     `json:"stops_ok"`
-	StopsFailed   uint64     `json:"stops_failed"`
-	StopsSkipped  uint64     `json:"stops_skipped"`
-	TrackFailures uint64     `json:"track_failures"`
-	Reason        string     `json:"reason,omitempty"`
-	SampledAt     *time.Time `json:"sampled_at,omitempty"`
 }
 
 func ransomRuleForReason(reason string) (string, int) {
@@ -200,6 +183,20 @@ func (e *XDREngine) handleRansomEvents(events []CoreRansomEvent, now time.Time, 
 		case escalationAllowed && e.ransomCore != nil:
 			startTicks, ticksErr := ransomStartTicksHook(event.TGID)
 			if ticksErr != nil {
+				// If the triggering short-lived child (e.g. rm) already exited before
+				// control drained the freeze, verify the surviving group leader before
+				// leaving the whole process group frozen in STAT=T.
+				if errors.Is(ticksErr, os.ErrNotExist) && event.PGID > 1 {
+					leaderEvent := event
+					leaderEvent.TGID = event.PGID
+					if leaderReason, ok := e.ransomMaintenanceExempt(leaderEvent); ok {
+						if resumeErr := e.ransomCore.ResumeGroup(event.PGID, ruleID); resumeErr == nil {
+							action = "resume"
+							outcome = "freeze released: short-lived trigger exited and group leader matched " + leaderReason
+							break
+						}
+					}
+				}
 				outcome = "freeze retained; the control plane could not resolve the frozen TGID start-time identity, so no tree kill was attempted: " + ticksErr.Error()
 			} else {
 				killed, killErr := e.ransomCore.KillTree(event.TGID, startTicks, ruleID)
@@ -372,7 +369,7 @@ func (e *XDREngine) ransomMaintenanceExempt(event CoreRansomEvent) (string, bool
 	// is initialized; before that (and in synthetic tests) the verified
 	// maintenance chain is the only exemption source.
 	if e.settings != nil {
-		if exe, err := ransomProcExeHook(event.TGID); err == nil && exe != "" {
+		if exe, err := ransomProcExePath(event.TGID); err == nil && exe != "" {
 			if e.allowedProcess(exe) {
 				return "operator allow_processes: " + filepath.Clean(exe), true
 			}
@@ -382,16 +379,16 @@ func (e *XDREngine) ransomMaintenanceExempt(event CoreRansomEvent) (string, bool
 	// panel, or system maintenance chains. Entropy-burst and memfd-exec
 	// ransomware signals remain armed even on verified maintenance chains.
 	if event.Reason == RansomReasonRenameStorm {
-		if reason, ok := coreSystemdServiceProbe(event.TGID); ok {
+		if reason, ok := verifiedCoreSystemdService(event.TGID); ok {
 			return reason, true
 		}
 		// P0 (2026-12-09): verified hosting-panel maintenance chains are also
 		// rename-storm-only. The proof is cgroup unit + root euid + immutable
 		// panel script/binary; a bare interpreter task name never qualifies.
-		if reason, ok := panelMaintenanceProbe(event.TGID); ok {
+		if reason, ok := verifiedPanelMaintenanceChain(event.TGID); ok {
 			return reason, true
 		}
-		if reason, ok := ransomMaintenanceProbe(event.TGID); ok {
+		if reason, ok := verifiedMaintenanceChain(event.TGID); ok {
 			return reason, true
 		}
 	}

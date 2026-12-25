@@ -266,12 +266,10 @@ func TestTLSBehaviorTrackerEvictsInConstantRingOrder(t *testing.T) {
 	eng.InspectHandshake("203.0.113.32", pkt, now.Add(time.Second))
 	eng.InspectHandshake("203.0.113.33", pkt, now.Add(2*time.Second))
 
-	eng.mu.RLock()
-	defer eng.mu.RUnlock()
-	if len(eng.behavior) != 2 {
-		t.Fatalf("expected bounded tracker size 2, got %d", len(eng.behavior))
+	if got := eng.BehaviorLenForTest(); got != 2 {
+		t.Fatalf("expected bounded tracker size 2, got %d", got)
 	}
-	if _, exists := eng.behavior["203.0.113.31"]; exists {
+	if eng.HasBehaviorForTest("203.0.113.31") {
 		t.Fatal("expected first ring slot to be evicted when bounded tracker is full")
 	}
 }
@@ -440,7 +438,7 @@ func TestL7EnabledCoverageSensorIsRequired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	service.publishStatus(true)
+	service.PublishStatusForTest(true)
 	cov, ok := state.SensorCoverage("l7_application")
 	if !ok {
 		t.Fatal("expected L7 sensor coverage")
@@ -463,7 +461,7 @@ func TestL7EnabledCoverageSensorIsRequired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	required.publishStatus(true)
+	required.PublishStatusForTest(true)
 	strict, _ := state.SensorCoverage("l7_application")
 	if !strict.Required {
 		t.Fatal("coverage_required=required must make the L7 sensor mandatory")
@@ -475,9 +473,9 @@ func TestTLSSignalCanOnlyResolveToNetworkResponse(t *testing.T) {
 	cfg := defaultConfig().Kinetic
 	cfg.EnforcementMode = "block"
 	eng := NewKineticEngine(cfg, nil, NewKineticRuleRegistry(), nil)
-	events := eng.IngestTLSFindings("203.0.113.57", TLSClientHelloSummary{SNI: "example.com", JA3Hash: "00000000000000000000000000000000"}, []L7Finding{{
+	events := eng.IngestTLSFindings("203.0.113.57", kineticTLSHello(TLSClientHelloSummary{SNI: "example.com", JA3Hash: "00000000000000000000000000000000"}), kineticSignalFindings([]L7Finding{{
 		RuleID: "TLS.JA3.MALICIOUS", Score: 150, Confidence: 100, Summary: "fixture",
-	}}, time.Now().UTC())
+	}}), time.Now().UTC())
 	if len(events) != 1 {
 		t.Fatalf("expected one TLS event, got %d", len(events))
 	}

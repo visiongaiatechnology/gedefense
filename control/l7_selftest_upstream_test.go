@@ -20,7 +20,7 @@ func selfTestService(t *testing.T, upstream string) *L7Service {
 	cfg.L7.InlineUpstream = upstream
 	cfg.L7.InlineSocket = filepath.Join(t.TempDir(), "edge.sock")
 	cfg.L7.Socket = filepath.Join(t.TempDir(), "inspect.sock")
-	return &L7Service{cfg: cfg.L7, state: NewState("test", cfg)}
+	return newL7ServiceForTest(cfg.L7, NewState("test", cfg))
 }
 
 // freeLoopbackPort returns a loopback address that was bound and then released, so the
@@ -51,7 +51,7 @@ func TestSelfTestReportsAnUnreachableUpstream(t *testing.T) {
 	t.Parallel()
 	service := selfTestService(t, "http://"+freeLoopbackPort(t))
 
-	result := service.probeInlineUpstream(context.Background(), L7SelfTestResult{
+	result := service.ProbeInlineUpstreamForTest(context.Background(), L7SelfTestResult{
 		Ran: true, Outcome: L7SelfTestPass, Path: "inline",
 		Detail: "the inline edge inspected the request",
 	})
@@ -94,7 +94,7 @@ func TestSelfTestKeepsPassWhenTheUpstreamAnswers(t *testing.T) {
 	}()
 
 	service := selfTestService(t, "http://"+listener.Addr().String())
-	result := service.probeInlineUpstream(context.Background(), L7SelfTestResult{
+	result := service.ProbeInlineUpstreamForTest(context.Background(), L7SelfTestResult{
 		Ran: true, Outcome: L7SelfTestPass, Path: "inline",
 	})
 
@@ -120,7 +120,7 @@ func TestUpstreamProbeDoesNotMaskABrokenInspection(t *testing.T) {
 		Ran: true, Outcome: L7SelfTestFail, Path: "inline",
 		Detail: "the endpoint answered but no inspection counter moved",
 	}
-	result := service.probeInlineUpstream(context.Background(), original)
+	result := service.ProbeInlineUpstreamForTest(context.Background(), original)
 
 	if result.Outcome != L7SelfTestFail {
 		t.Fatalf("a failed inspection was reclassified as %q", result.Outcome)
@@ -140,7 +140,7 @@ func TestUpstreamProbeRejectsAnUnusableValue(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{"", "   ", "not a url", "http://10.0.0.1:8080", "http://127.0.0.1"} {
 		service := selfTestService(t, raw)
-		result := service.probeInlineUpstream(context.Background(), L7SelfTestResult{
+		result := service.ProbeInlineUpstreamForTest(context.Background(), L7SelfTestResult{
 			Ran: true, Outcome: L7SelfTestPass, Path: "inline",
 		})
 		if result.UpstreamReachable {
@@ -170,7 +170,7 @@ func TestUpstreamProbeIsBounded(t *testing.T) {
 
 	service := selfTestService(t, "http://"+listener.Addr().String())
 	start := time.Now()
-	result := service.probeInlineUpstream(context.Background(), L7SelfTestResult{
+	result := service.ProbeInlineUpstreamForTest(context.Background(), L7SelfTestResult{
 		Ran: true, Outcome: L7SelfTestPass, Path: "inline",
 	})
 	if elapsed := time.Since(start); elapsed > l7SelfTestTimeout {
@@ -187,7 +187,7 @@ func TestUpstreamProbeNamesTheTargetItChecked(t *testing.T) {
 	t.Parallel()
 	target := freeLoopbackPort(t)
 	service := selfTestService(t, "http://"+target)
-	result := service.probeInlineUpstream(context.Background(), L7SelfTestResult{
+	result := service.ProbeInlineUpstreamForTest(context.Background(), L7SelfTestResult{
 		Ran: true, Outcome: L7SelfTestPass, Path: "inline",
 	})
 	if result.Upstream != "http://"+target {

@@ -208,7 +208,7 @@ func TestWitnessSettingsPersistCloneAndRejectLooseConfiguration(t *testing.T) {
 		t.Fatal("cloneRuntimeSettings aliased the witness namespace")
 	}
 	// A reload authenticates the same document and keeps the namespace.
-	reloaded, err := NewSettingsStore(store.path, keyPath, defaultConfigWithNoStorage())
+	reloaded, err := NewSettingsStore(store.Path(), keyPath, defaultConfigWithNoStorage())
 	if err != nil {
 		t.Fatalf("reload: %v", err)
 	}

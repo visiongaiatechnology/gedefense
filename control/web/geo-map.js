@@ -53,12 +53,18 @@ export const GEO_MAP_LIMITS = Object.freeze({
 // strength. A country with a single hit would then look as alarming as a country
 // under sustained attack, and a country with no traffic at all would be
 // indistinguishable from one with a little.
-const HEAT_COLD = [18, 52, 78];
+function liveAccent(fallback = '#a78bfa') {
+  try {
+    const v = getComputedStyle(document.documentElement).getPropertyValue('--v7-accent').trim();
+    return v || fallback;
+  } catch { return fallback; }
+}
+const HEAT_COLD = [24, 20, 42];
 const HEAT_HOT = [255, 96, 124];
-const REGION_BASE_FILL = '#0d2537';
-const REGION_STROKE = 'rgba(82, 199, 255, .18)';
+const REGION_BASE_FILL = '#131021';
+const REGION_STROKE = 'rgba(255, 255, 255, .10)';
 
-const TRACKED_FILL = '#5bd4ff';
+const TRACKED_FILL = liveAccent('#a78bfa');
 const SUSPICIOUS_FILL = '#f4c76a';
 const BLOCKED_FILL = '#ff6482';
 // The origin marker is deliberately a different shape and colour from a source: it is
@@ -321,7 +327,7 @@ function applyOriginLines(map, ordered) {
       from: name,
       to: ORIGIN_NAME,
       style: {
-        stroke: isBlocked(entry.source) ? 'rgba(255, 100, 130, .55)' : 'rgba(91, 212, 255, .38)',
+        stroke: isBlocked(entry.source) ? 'rgba(255, 100, 130, .55)' : liveAccent('#a78bfa'),
         strokeWidth: isBlocked(entry.source) ? 1.3 : 1
       }
     });

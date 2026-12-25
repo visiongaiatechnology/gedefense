@@ -1,6 +1,6 @@
 # GeDefense Linux 6.3.0 — Security Model, Cryptography & Known Limitations
 
-> **Reference Policies:** [`../SECURITY.md`](../SECURITY.md) · [`../CRYPTOGRAPHY.md`](../CRYPTOGRAPHY.md) · [`../THREAT-MODEL.md`](../THREAT-MODEL.md) · [`../RELEASE-KEYS.md`](../RELEASE-KEYS.md)
+> **Reference Policies:** [`../SECURITY.md`](../SECURITY.md) · [`security/CRYPTOGRAPHY.md`](security/CRYPTOGRAPHY.md) · [`security/THREAT-MODEL.md`](security/THREAT-MODEL.md) · [`security/RELEASE-KEYS.md`](security/RELEASE-KEYS.md)
 
 ---
 
@@ -45,3 +45,4 @@ GeDefense enforces strict privilege separation so a parser flaw, web payload, or
    - **AstraeaOS Gaia Cells Daemon:** Expected externally on AstraeaOS hosts (graceful `runtime_not_installed` fallback on standard Linux).
    - **WordPress Bridge Alpha Notice:** See [`../SECURITY.md`](../SECURITY.md) — preview bridge must not be exposed to untrusted multi-tenant admin surfaces without strict review.
 6. **External Release Infrastructure Items:** Public-CA code signing (OS trust store), RFC 3161 timestamps, CRL/OCSP endpoints, and externally anchored network anti-rollback channels remain documented external items outside the self-contained repository release key (`RELEASE-MANIFEST.txt`).
+7. **FIM Root Scope:** FIM baselines cover stable system, binary, configuration and code roots only. Web document roots (`/var/www`, `/var/www/html`, `/usr/share/nginx/html`, `/srv/www`), runtime state (`/run`, `/dev/shm`, `/var/cache`, `/var/tmp`, `/var/log`) and dynamic segments (`uploads`, `cache`, `upgrade`, `sessions`) are refused. The automatic security-root preset still feeds XDR, but dynamically added web candidates are filtered before FIM initialization (`FIM skipped dynamic web root ...`); explicitly configured dynamic roots make `gedefense-control` fail closed at startup. Non-root entries that vanish during a walk are skipped; missing roots, permission problems and other traversal errors fail closed with root, concrete path and cause. The baseline file and its MACs are never edited by hand: cleaning roots requires a fresh authenticated baseline, and release rebaselines never change the root set. See [`CONFIGURATION.md`](CONFIGURATION.md#5-file-integrity-monitoring-fim-stable-roots-baseline-and-traversal-errors).

@@ -83,37 +83,6 @@ var giefCorrelationRanks = map[string]int{
 	giefCorrelationObserved: 2,
 }
 
-// GIEFEnvelope is the versioned finding envelope attached to XDR incidents.
-//
-// The pre-existing exported fields are a stable JSON contract. `SBC` is an
-// additive, omitempty extension carrying the time-weighted fusion context that
-// existed for the same entity *before* this finding was observed.
-type GIEFEnvelope struct {
-	Version            string         `json:"version"`
-	Capability         GIEFCapability `json:"capability"`
-	CorrelationQuality string         `json:"correlation_quality"`
-	SBCFamily          string         `json:"sbc_family"`
-	Stages             []string       `json:"stages,omitempty"`
-	EvidenceHashes     []string       `json:"evidence_hashes,omitempty"`
-	Explanations       []string       `json:"explanations,omitempty"`
-	Blindspots         []string       `json:"blindspots,omitempty"`
-	SBC                *SBCContext    `json:"sbc,omitempty"`
-}
-
-// GIEFCapability is the GIEF v1.0 capability block of one finding.
-//
-// Degraded is true when the platform's XDR state is degraded or when the
-// observation channel this finding depends on is not available (e.g. a
-// BPF-LSM-derived finding on a kernel without an active BPF LSM). Reason names
-// the concrete condition in bounded, secret-free text; it is never a generic
-// "degraded" claim.
-type GIEFCapability struct {
-	Level      string `json:"level"`
-	Visibility string `json:"visibility"`
-	Degraded   bool   `json:"degraded"`
-	Reason     string `json:"reason,omitempty"`
-}
-
 // GIEFStats is the bounded counter projection of the envelope builder.
 type GIEFStats struct {
 	// Envelopes is the number of envelopes built since start.

@@ -3,11 +3,202 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/l7"
+	statecore "github.com/visiongaiatechnology/gedefense/control/internal/state"
 )
+
+// -------------------------------------------------- Layer-3 host adapters (W4)
+
+type l7AirlockAdapter struct {
+	inner *AirlockInspector
+}
+
+func newL7AirlockAdapter(inner *AirlockInspector) l7.AirlockInspector {
+	if inner == nil {
+		return nil
+	}
+	return l7AirlockAdapter{inner: inner}
+}
+
+func (a l7AirlockAdapter) InspectBytes(filename string, data []byte) (*l7.AirlockResult, error) {
+	if a.inner == nil {
+		return nil, nil
+	}
+	res, err := a.inner.InspectBytes(filename, data)
+	if res == nil {
+		return nil, err
+	}
+	return &l7.AirlockResult{ThreatType: res.ThreatType, RiskScore: res.RiskScore, SHA256: res.SHA256}, err
+}
+
+func (a l7AirlockAdapter) InspectRequestBody(contentType string, body []byte) (*l7.AirlockResult, error) {
+	if a.inner == nil {
+		return nil, nil
+	}
+	res, err := a.inner.InspectRequestBody(contentType, body)
+	if res == nil {
+		return nil, err
+	}
+	return &l7.AirlockResult{ThreatType: res.ThreatType, RiskScore: res.RiskScore, SHA256: res.SHA256}, err
+}
+
+type l7CMSAdapter struct {
+	inner *CMSEngine
+}
+
+func (a l7CMSAdapter) ObserveRequest(req l7.NormalizedRequest) {
+	if a.inner != nil {
+		a.inner.ObserveRequest(req)
+	}
+}
+
+func (a l7CMSAdapter) ObserveResponse(host string, headers http.Header, bodyPrefix []byte) {
+	if a.inner != nil {
+		a.inner.ObserveResponse(host, headers, bodyPrefix)
+	}
+}
+
+func (a l7CMSAdapter) Trusted(remoteIP, host string, now time.Time) bool {
+	return a.inner != nil && a.inner.Trusted(remoteIP, host, now)
+}
+
+func (a l7CMSAdapter) ShouldRelax(req l7.NormalizedRequest) bool {
+	return a.inner != nil && a.inner.ShouldRelax(req)
+}
+
+func (a l7CMSAdapter) RelaxedClientBudget(host string) (int, int) {
+	if a.inner == nil {
+		return 0, 0
+	}
+	return a.inner.RelaxedClientBudget(host)
+}
+
+func (a l7CMSAdapter) TrustedEditorSurface(req l7.NormalizedRequest) bool {
+	return a.inner != nil && cmsTrustedEditorSurface(req)
+}
+
+func attachL7CMS(engine *L7Engine, cms *CMSEngine) {
+	if engine == nil {
+		return
+	}
+	if cms == nil {
+		engine.AttachCMS(nil)
+		return
+	}
+	engine.AttachCMS(l7CMSAdapter{inner: cms})
+}
+
+type l7XDRAdapter struct {
+	inner *XDREngine
+}
+
+func (a l7XDRAdapter) Airlock() l7.AirlockInspector {
+	if a.inner == nil {
+		return nil
+	}
+	return newL7AirlockAdapter(a.inner.Airlock())
+}
+
+func (a l7XDRAdapter) RecordL7Inspection(req l7.NormalizedRequest, response l7.L7InspectionResponse) {
+	if a.inner != nil {
+		a.inner.RecordL7Inspection(req, response)
+	}
+}
+
+func (a l7XDRAdapter) RecordL7ResponseInspection(req l7.NormalizedRequest, statusCode int, findings []l7.L7Finding) {
+	if a.inner != nil {
+		a.inner.RecordL7ResponseInspection(req, statusCode, findings)
+	}
+}
+
+type l7StateHostAdapter struct {
+	state *State
+}
+
+func newL7StateHostAdapter(state *State) l7.StateHost {
+	if state == nil {
+		return nil
+	}
+	return l7StateHostAdapter{state: state}
+}
+
+func (a l7StateHostAdapter) AddEvent(event statecore.Event) {
+	if a.state != nil {
+		a.state.AddEvent(event)
+	}
+}
+
+func (a l7StateHostAdapter) SetSensorCoverage(cov l7.SensorCoverage) {
+	if a.state != nil {
+		a.state.SetSensorCoverage(fromL7SensorCoverage(cov))
+	}
+}
+
+func (a l7StateHostAdapter) SnapshotL7() statecore.L7Status {
+	if a.state == nil {
+		return statecore.L7Status{}
+	}
+	return a.state.Snapshot().L7
+}
+
+func (a l7StateHostAdapter) UpdateL7Status(fn func(*statecore.L7Status)) {
+	if a.state != nil {
+		a.state.UpdateL7Status(fn)
+	}
+}
+
+func fromL7SensorCoverage(cov l7.SensorCoverage) SensorCoverage {
+	return SensorCoverage{
+		Name: cov.Name, Layer: statecore.DefenseLayer(cov.Layer), Status: statecore.SensorCoverageStatus(cov.Status),
+		Required: cov.Required, SelfTest: cov.SelfTest,
+		CoverageReason: cov.CoverageReason, LastOK: cov.LastOK, LastError: cov.LastError,
+	}
+}
+
+func deriveL7SensorCoverage(status L7Status, healthy bool) SensorCoverage {
+	return fromL7SensorCoverage(l7.DeriveL7SensorCoverage(status, healthy))
+}
+
+func syncL7StatusFromLive(state *State, engine *L7Engine) {
+	l7.SyncStatusFromLive(newL7StateHostAdapter(state), engine)
+}
+
+func isSensitiveSSRFHost(host string) bool {
+	return l7.IsSensitiveSSRFHostWith(host, ClassifyEgressDestination)
+}
+
+func NewL7Engine(cfg L7Config, xdr *XDREngine, release *ReleaseController) (*L7Engine, error) {
+	deps := l7.EngineDeps{
+		EgressClassifier: ClassifyEgressDestination,
+		SelfCronMatcher:  l7WordPressSelfCronRequest,
+		IsScriptableExt: func(ext string) bool {
+			_, ok := scriptCapableExtensions[ext]
+			return ok
+		},
+	}
+	if xdr != nil {
+		deps.XDR = l7XDRAdapter{inner: xdr}
+	}
+	if release != nil {
+		deps.ReleaseStatus = release.Status
+	}
+	return l7.NewL7Engine(cfg, deps)
+}
+
+func NewL7Service(cfg L7Config, engine *L7Engine, state *State) (*L7Service, error) {
+	return l7.NewL7Service(cfg, engine, newL7StateHostAdapter(state))
+}
+
+func NewL7EdgeService(cfg L7Config, engine *L7Engine, state *State) (*L7EdgeService, error) {
+	return l7.NewL7EdgeService(cfg, engine, newL7StateHostAdapter(state))
+}
 
 // Guided web-server integration.
 //
@@ -189,20 +380,21 @@ func validateIntegrationUpstream(value string) (scheme, authority string, port i
 // BuildIntegrationPlan produces the artefacts for this host. It returns a plan with
 // Generated=false and a reason instead of an error when the inputs are unusable, so a
 // caller always receives something displayable.
-func (s *L7Service) BuildIntegrationPlan(request IntegrationRequest) IntegrationPlan {
+func buildL7IntegrationPlan(s *L7Service, request IntegrationRequest) IntegrationPlan {
 	plan := IntegrationPlan{Surface: discoverWebSurface()}
+	cfg := s.Config()
 
-	if s == nil || !s.cfg.Enabled {
+	if s == nil || !cfg.Enabled {
 		plan.Reason = "L7 is disabled by configuration, so there is nothing to integrate"
 		return plan
 	}
 
-	inlineSocket, err := validateIntegrationPath("inline socket", s.cfg.InlineSocket)
+	inlineSocket, err := validateIntegrationPath("inline socket", cfg.InlineSocket)
 	if err != nil {
 		plan.Reason = "the inline socket path is not usable for a generated configuration: " + err.Error()
 		return plan
 	}
-	producerSocket, err := validateIntegrationPath("inspection socket", s.cfg.Socket)
+	producerSocket, err := validateIntegrationPath("inspection socket", cfg.Socket)
 	if err != nil {
 		plan.Reason = "the inspection socket path is not usable for a generated configuration: " + err.Error()
 		return plan
@@ -210,7 +402,7 @@ func (s *L7Service) BuildIntegrationPlan(request IntegrationRequest) Integration
 
 	upstreamValue := strings.TrimSpace(request.Upstream)
 	if upstreamValue == "" {
-		upstreamValue = s.cfg.InlineUpstream
+		upstreamValue = cfg.InlineUpstream
 	}
 	_, upstreamAuthority, upstreamPort, err := validateIntegrationUpstream(upstreamValue)
 	if err != nil {
@@ -262,7 +454,7 @@ func (s *L7Service) BuildIntegrationPlan(request IntegrationRequest) Integration
 		buildProducerSnippet(producerSocket),
 	}
 
-	if !s.cfg.InlineEnabled {
+	if !cfg.InlineEnabled {
 		plan.Warnings = append(plan.Warnings,
 			"inline_enabled is false, so the generated inline snippets would point at a socket nobody is listening on. Enable the inline edge and restart before applying them.")
 	}

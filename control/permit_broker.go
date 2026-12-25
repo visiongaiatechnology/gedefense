@@ -29,16 +29,6 @@ import (
 
 const permitMaintenanceInterval = 30 * time.Second
 
-// PermitDecision is the broker's bounded decision record. It is attached to
-// XDRIncident.Permit for findings a permit downgraded, and is informational
-// only: the suppression itself is already applied to the decision/action.
-type PermitDecision struct {
-	PermitID   string `json:"permit_id,omitempty"`
-	TrustLevel string `json:"trust_level"`
-	Scope      string `json:"scope,omitempty"`
-	Reason     string `json:"reason,omitempty"`
-}
-
 // PermitBroker is the central trust registry.
 type PermitBroker struct {
 	mu sync.Mutex

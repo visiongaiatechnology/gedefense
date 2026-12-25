@@ -542,12 +542,12 @@ func TestRBACNonceReplayConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			if cache.claim("shared-nonce-0001", now.Add(time.Minute), now) {
+			if cache.Claim("shared-nonce-0001", now.Add(time.Minute), now) {
 				won.Lock()
 				winners++
 				won.Unlock()
 			}
-			_ = cache.claim("unique-"+string(rune('a'+idx)), now.Add(time.Minute), now)
+			_ = cache.Claim("unique-"+string(rune('a'+idx)), now.Add(time.Minute), now)
 		}(i)
 	}
 	wg.Wait()
@@ -682,31 +682,29 @@ func TestRBACLockoutBoundedAndReported(t *testing.T) {
 	// The lockout table itself is bounded: a flood of distinct sources evicts old
 	// entries instead of growing without limit.
 	guard := newAttemptLockout(authLockoutFailureLimit, authLockoutFailureWindow, authLockoutDuration, func() time.Time { return time.Now() })
-	guard.maxEntries = 4
+	guard.SetMaxEntriesForTest(4)
 	for i := 0; i < 32; i++ {
-		guard.fail("source-" + strings.Repeat("x", i%8) + string(rune('a'+i%26)))
+		guard.Fail("source-" + strings.Repeat("x", i%8) + string(rune('a'+i%26)))
 	}
-	guard.mu.Lock()
-	size := len(guard.entries)
-	guard.mu.Unlock()
-	if size > guard.maxEntries {
-		t.Fatalf("the lockout table grew past its bound: %d > %d", size, guard.maxEntries)
+	size := guard.EntriesLenForTest()
+	if size > 4 {
+		t.Fatalf("the lockout table grew past its bound: %d > %d", size, 4)
 	}
 	// A lockout expires on its own.
 	current := time.Now()
-	guard.now = func() time.Time { return current }
-	guard.maxEntries = authLockoutMaxEntries
+	guard.SetNowForTest(func() time.Time { return current })
+	guard.SetMaxEntriesForTest(authLockoutMaxEntries)
 	for attempt := 0; attempt < authLockoutFailureLimit; attempt++ {
-		guard.fail("expiring-source")
+		guard.Fail("expiring-source")
 	}
-	if locked, _ := guard.locked("expiring-source"); !locked {
+	if locked, _ := guard.Locked("expiring-source"); !locked {
 		t.Fatal("the guard did not lock the source at the threshold")
 	}
 	current = current.Add(authLockoutDuration + time.Second)
-	if locked, _ := guard.locked("expiring-source"); locked {
+	if locked, _ := guard.Locked("expiring-source"); locked {
 		t.Fatal("the lockout did not expire")
 	}
-	guard.success("expiring-source")
+	guard.Success("expiring-source")
 }
 
 // TestRBACRolesEndpointReportsHonestAvailability proves the discovery surface is

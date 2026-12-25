@@ -274,10 +274,10 @@ func TestStyxPolicyPlanMapping(t *testing.T) {
 	if len(plan.Allow) != 2 || plan.Allow[0].PortHi != 65535 || plan.Allow[1].PortLo != 443 || plan.Allow[1].ProtoMask != 1 {
 		t.Fatalf("allow plan mapping is wrong: %+v", plan.Allow)
 	}
-	if plan.fingerprint() == "" {
+	if plan.Fingerprint() == "" {
 		t.Fatal("plan fingerprint is empty")
 	}
-	if other := styxPolicyTestPlan(t, styxDisabledSettings(styxPolicyTestSettings())); other.fingerprint() == plan.fingerprint() {
+	if other := styxPolicyTestPlan(t, styxDisabledSettings(styxPolicyTestSettings())); other.Fingerprint() == plan.Fingerprint() {
 		t.Fatal("different plans share one fingerprint")
 	}
 

@@ -209,7 +209,7 @@ func (s *APIServer) startCaseSweep() {
 				continue
 			}
 			policy := engine.policySnapshot()
-			status := engine.Status(policy.listMaxLimit)
+			status := engine.Status(policy.ListMaxLimit)
 			now := time.Now().UTC()
 			for _, record := range status.Cases {
 				if !autoCloseCandidate(record, now, policy) {
@@ -220,7 +220,7 @@ func (s *APIServer) startCaseSweep() {
 				}
 				if s.state != nil {
 					s.state.AddEvent(Event{Severity: "info", Kind: "case.auto_closed", Source: "forensics",
-						Message: fmt.Sprintf("Case %s was closed automatically after %d hours without activity", record.ID, policy.autoCloseHours)})
+						Message: fmt.Sprintf("Case %s was closed automatically after %d hours without activity", record.ID, policy.AutoCloseHours)})
 				}
 			}
 		}
@@ -315,9 +315,16 @@ func (s *APIServer) evaluateHardeningPosture() {
 	if s.settings != nil {
 		settings = effectiveHardeningSettings(s.settings.Get()).Posture
 	}
-	report := s.hardening.Collect(s.state.Snapshot(), s.bootTrust.Collect())
+	snapshot := s.state.Snapshot()
+	report := s.hardening.Collect(HardeningPostureInputs{
+		FIMEnabled:      snapshot.FIM.Enabled,
+		FIMHealth:       snapshot.FIM.Health,
+		EvidenceEnabled: snapshot.Evidence.Enabled,
+		EvidenceHealthy: snapshot.Evidence.Healthy,
+		EvidenceError:   snapshot.Evidence.Error,
+	}, s.bootTrust.Collect())
 	report.Checks = append(report.Checks, packageIntegrityPostureCheck(s.packages.Status()))
-	posture := summarizeHardening(report.CollectedAt, report.Checks, settings.thresholds())
+	posture := summarizeHardening(report.CollectedAt, report.Checks, settings.Thresholds())
 	findings := assessHardeningPosture(posture, settings)
 
 	s.hardeningMu.Lock()

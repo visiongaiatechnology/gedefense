@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -46,85 +45,9 @@ type permitBrokerBinding struct {
 	PQCSigner *runtimePQCSigner
 }
 
-// ensurePrivateStoreDir validates (and, for a first run, creates) the state
-// directory that holds the broker stores.
-func ensurePrivateStoreDir(dir string) error {
-	if dir == "" || !filepath.IsAbs(dir) {
-		return errors.New("permit store directory is invalid")
-	}
-	info, err := os.Lstat(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return fmt.Errorf("permit store directory: %w", err)
-		}
-		info, err = os.Lstat(dir)
-	}
-	if err != nil {
-		return fmt.Errorf("permit store directory: %w", err)
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("permit store directory must be a non-symlink directory")
-	}
-	if info.Mode().Perm()&0o002 != 0 {
-		return errors.New("permit store directory must not be world-writable")
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok {
-		return errors.New("permit store directory ownership is unavailable")
-	}
-	if stat.Uid != 0 && stat.Uid != uint32(os.Geteuid()) {
-		return errors.New("permit store directory is owned by an unrelated account")
-	}
-	return nil
-}
-
-// writePrivateFileAtomic writes data to path with mode 0600, fsyncing the file
-// and the containing directory. The previous file is replaced only by the
-// final rename, so a crash can never expose a half-written store.
-func writePrivateFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := ensurePrivateStoreDir(dir); err != nil {
-		return err
-	}
-	temporary, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-")
-	if err != nil {
-		return fmt.Errorf("permit store temporary file: %w", err)
-	}
-	temporaryName := temporary.Name()
-	cleanup := func() {
-		_ = temporary.Close()
-		_ = os.Remove(temporaryName)
-	}
-	if err := temporary.Chmod(0o600); err != nil {
-		cleanup()
-		return fmt.Errorf("permit store mode: %w", err)
-	}
-	if _, err := temporary.Write(data); err != nil {
-		cleanup()
-		return fmt.Errorf("permit store write: %w", err)
-	}
-	if err := temporary.Sync(); err != nil {
-		cleanup()
-		return fmt.Errorf("permit store fsync: %w", err)
-	}
-	if err := temporary.Close(); err != nil {
-		_ = os.Remove(temporaryName)
-		return fmt.Errorf("permit store close: %w", err)
-	}
-	if err := os.Rename(temporaryName, path); err != nil {
-		_ = os.Remove(temporaryName)
-		return fmt.Errorf("permit store replace: %w", err)
-	}
-	directory, err := os.Open(dir)
-	if err != nil {
-		return fmt.Errorf("permit store directory fsync: %w", err)
-	}
-	defer directory.Close()
-	if err := directory.Sync(); err != nil {
-		return fmt.Errorf("permit store directory fsync: %w", err)
-	}
-	return nil
-}
+// ensurePrivateStoreDir and writePrivateFileAtomic moved to Layer-2b
+// control/internal/policy (permit_store_crypto.go); the historical names are
+// forwarded by permit_store_validate.go.
 
 // bindPermitStore binds the broker to its store and loads the current document.
 func (b *PermitBroker) bindPermitStore(binding permitBrokerBinding) error {

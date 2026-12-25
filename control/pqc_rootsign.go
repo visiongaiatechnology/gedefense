@@ -100,16 +100,15 @@ var (
 )
 
 // rootLegacyVerifyEnabled reports whether legacy Ed25519 artifacts are still
-// accepted. The default is enabled so an upgrade keeps every old artifact
-// verifiable; the documented window close sets GEDEFENSE_PQC_LEGACY_VERIFY=0.
-// Unrecognized values keep the safe (enabled) default; they are never silently
-// interpreted as "disabled".
+// accepted. In V7.0.0 the default is closed (fail-closed); only explicit
+// opt-in values ("1", "true", "on", "yes", "enabled") re-open it for migration
+// or regression testing.
 func rootLegacyVerifyEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(rootLegacyVerifyEnv))) {
-	case "0", "false", "off", "no", "disabled":
-		return false
-	default:
+	case "1", "true", "on", "yes", "enabled":
 		return true
+	default:
+		return false
 	}
 }
 

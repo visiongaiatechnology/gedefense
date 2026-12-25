@@ -191,7 +191,7 @@ func TestCoreClientSpeaksVGT4AndReportsVGT3Peer(t *testing.T) {
 			requestSeen <- errors.New("core client MAC is not 128 hex characters")
 			return
 		}
-		if fields[4] != coreIPCMAC(client.key, fields[:4]...) {
+		if fields[4] != coreIPCMAC(client.Key(), fields[:4]...) {
 			requestSeen <- errors.New("core client MAC does not verify under VGT4")
 			return
 		}

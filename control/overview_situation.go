@@ -434,7 +434,7 @@ func buildOverviewSituation(in situationInput) OverviewSituationResponse {
 	}
 	if unmitigatedCrit > 0 {
 		level, statusCode = "red", "critical_unmitigated"
-		addReason("critical", "unmitigated_crit", strconv.Itoa(unmitigatedCrit)+" unmitigated critical incident(s) in the last 24h.")
+		addReason("critical", "unmitigated_crit", strconv.Itoa(unmitigatedCrit)+" unmitigated critical incident(s) in the last 15m.")
 	}
 	if phase == "enforce" && !snap.CoreConnected {
 		level, statusCode = "red", "core_offline_in_enforce"

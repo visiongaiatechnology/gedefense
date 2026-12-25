@@ -220,7 +220,7 @@ func TestApplyToKernelAdditionsBeforeDeletionsAndRollback(t *testing.T) {
 							status = "ERR"
 						}
 						payload := base64.RawURLEncoding.EncodeToString([]byte("ok"))
-						mac := coreIPCMAC(client.key, responseTag, fields[2], status, payload)
+						mac := coreIPCMAC(client.Key(), responseTag, fields[2], status, payload)
 						_, _ = c.Write([]byte(strings.Join([]string{responseTag, fields[2], status, payload, mac}, " ") + "\n"))
 					}
 				}
@@ -437,7 +437,7 @@ func TestApplyToKernelDeletionFailureRollsBackAndDoesNotPublishGeneration(t *tes
 				}
 				encoded := base64.RawURLEncoding.EncodeToString([]byte(message))
 				responseTag := coreProtocol + "R"
-				mac := coreIPCMAC(client.key, responseTag, fields[2], status, encoded)
+				mac := coreIPCMAC(client.Key(), responseTag, fields[2], status, encoded)
 				_, _ = c.Write([]byte(strings.Join([]string{responseTag, fields[2], status, encoded, mac}, " ") + "\n"))
 			}(conn)
 		}

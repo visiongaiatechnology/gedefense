@@ -103,4 +103,34 @@ func TestBuildOverviewSituationTrafficLights(t *testing.T) {
 		t.Fatalf("expected green calm_mitigated (100%% coverage) after >60m cooldown, got %s (%s, coverage=%d%%)",
 			subsided.Level, subsided.StatusCode, subsided.Metrics.CoveragePercent)
 	}
+
+	// Mitigated critical incidents (egress-drop, contain, quarantine, taint) must not raise red unmitigated_crit.
+	mitigatedSnap := baseSnap
+	mitigatedSnap.Incidents = []XDRIncident{
+		{ID: "lowslow-1", Time: now.Add(-5 * time.Minute), Severity: "critical", Decision: "alert", Action: "egress-drop"},
+		{ID: "contain-1", Time: now.Add(-4 * time.Minute), Severity: "critical", Decision: "contain", Action: "none"},
+		{ID: "quar-1", Time: now.Add(-3 * time.Minute), Severity: "critical", Decision: "alert", Action: "quarantine"},
+		{ID: "taint-1", Time: now.Add(-2 * time.Minute), Severity: "critical", Decision: "alert", Action: "taint"},
+		{ID: "freeze-1", Time: now.Add(-1 * time.Minute), Severity: "critical", Decision: "freeze", Action: "none"},
+	}
+	mitigated := buildOverviewSituation(situationInput{
+		Now: now, Snap: mitigatedSnap,
+		TLSCapture: "active", ExposureServers: 2, StyxState: "active", StyxFlows: 5,
+	})
+	if mitigated.Level == "red" {
+		t.Fatalf("expected mitigated critical incidents not to trigger red unmitigated_crit, got %s (%s: %s)", mitigated.Level, mitigated.StatusCode, mitigated.Summary)
+	}
+
+	// Truly unmitigated critical incident in the active 15m window -> RED with accurate 15m label.
+	unmitSnap := baseSnap
+	unmitSnap.Incidents = []XDRIncident{
+		{ID: "raw-crit-1", Time: now.Add(-5 * time.Minute), Severity: "critical", Decision: "alert", Action: "none"},
+	}
+	unmit := buildOverviewSituation(situationInput{
+		Now: now, Snap: unmitSnap,
+		TLSCapture: "active", ExposureServers: 2, StyxState: "active", StyxFlows: 5,
+	})
+	if unmit.Level != "red" || unmit.StatusCode != "critical_unmitigated" || unmit.Summary != "1 unmitigated critical incident(s) in the last 15m." {
+		t.Fatalf("expected red 15m unmitigated_crit, got %s (%s: %s)", unmit.Level, unmit.StatusCode, unmit.Summary)
+	}
 }

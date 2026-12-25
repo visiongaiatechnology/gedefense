@@ -7,6 +7,9 @@ import (
 	"log"
 	"path/filepath"
 	"time"
+
+	"github.com/visiongaiatechnology/gedefense/control/internal/kinetic"
+	"github.com/visiongaiatechnology/gedefense/control/internal/witness"
 )
 
 // The start phase of the control plane: background loops and the attach
@@ -215,8 +218,22 @@ func (cp *controlPlane) startRuntime() {
 	if lockdownStorageErr != nil {
 		log.Fatalf("lockdown state encryption: %v", lockdownStorageErr)
 	}
+	// All ports are available before startRuntime: wireControlPlane attached the
+	// cells, evidence, transaction, parser-cell and guard dependencies. Optional
+	// ports are nil-checked so "absent" stays an untyped nil (never a typed nil).
+	lockdownPorts := LockdownPorts{State: state}
+	if cells != nil {
+		lockdownPorts.Cells = cells
+	}
+	if transactions != nil {
+		lockdownPorts.Transactions = transactions
+	}
+	if manager := state.ParserCells(); manager != nil {
+		lockdownPorts.ParserCells = manager
+	}
 	lockdownEngine, lockdownErr := NewLockdownEngine(LockdownEngineConfig{
-		Storage: lockdownStorage, Settings: settings, State: state, Core: core, CellGuard: cellGuard,
+		Storage: lockdownStorage, Settings: settings, Core: core, CellConfiner: cellGuardConfiner{guard: cellGuard},
+		Ports: lockdownPorts,
 	})
 	if lockdownErr != nil {
 		log.Fatalf("lockdown engine: %v", lockdownErr)
@@ -237,13 +254,13 @@ func (cp *controlPlane) startRuntime() {
 	if witnessStorageErr != nil {
 		log.Fatalf("witness state encryption: %v", witnessStorageErr)
 	}
-	witnessEngine, witnessErr := NewWitnessEngine(WitnessEngineConfig{
+	witnessEngine, witnessErr := witness.NewWitnessEngine(witness.WitnessEngineConfig{
 		NodeID: cfg.Node.Name, Ledger: evidence, Settings: settings, State: state,
 		Storage:     witnessStorage,
 		OutboxPath:  filepath.Join(evidenceDir, "witness", "outbox.enc"),
 		AckPath:     filepath.Join(evidenceDir, "witness", "ack.enc"),
-		BootTrust:   func() BootTrustReport { return srv.bootTrust.Collect() },
-		SensorState: state.XDRSensorState,
+		BootTrust:   func() witness.BootTrustReport { return witnessBootTrustReport(srv.bootTrust.Collect()) },
+		SensorState: state,
 		Lockdown:    lockdownEngine,
 	})
 	if witnessErr != nil {
@@ -264,13 +281,13 @@ func (cp *controlPlane) startRuntime() {
 	srv.AttachFIM(fim)
 	if l7Service != nil && l7Engine != nil {
 		l7Service.SetTLSFindingSink(func(clientIP string, summary TLSClientHelloSummary, findings []L7Finding, now time.Time) {
-			generated := srv.kinetic.IngestTLSFindings(clientIP, summary, findings, now)
+			generated := srv.kinetic.IngestTLSFindings(clientIP, kineticTLSHello(summary), kineticSignalFindings(findings), now)
 			srv.handleKineticDecisions(generated)
 		})
 	}
 	if l7Engine != nil {
 		l7Engine.SetHTTPBlockSink(func(clientIP, method, path string, score int, findings []L7Finding, now time.Time) {
-			generated := srv.kinetic.IngestL7HTTPBlock(clientIP, method, path, score, findings, now)
+			generated := srv.kinetic.IngestL7HTTPBlock(clientIP, method, path, score, kineticSignalFindings(findings), now)
 			srv.handleKineticDecisions(generated)
 		})
 	}
@@ -289,4 +306,44 @@ func (cp *controlPlane) startRuntime() {
 	cp.srv = srv
 	cp.stopTelemetry = stopTelemetry
 	cp.stopWorkers = stopWorkers
+}
+
+// witnessBootTrustReport maps the broad root boot-trust report onto the narrow
+// Layer-3 posture view: only Status and each item's ID/State/Digest cross the
+// boundary. Summary, Source and Evidence prose never enter internal/witness
+// (the parity contract is pinned by TestWitnessBootPostureParity).
+func witnessBootTrustReport(report BootTrustReport) witness.BootTrustReport {
+	items := make([]witness.BootTrustEvidence, 0, len(report.Items))
+	for _, item := range report.Items {
+		items = append(items, witness.BootTrustEvidence{ID: item.ID, State: item.State, Digest: item.Digest})
+	}
+	return witness.BootTrustReport{Status: report.Status, Items: items}
+}
+
+// kineticTLSHello maps the broad root TLS ClientHello summary onto the narrow
+// engine-local projection: only SNI and JA3Hash cross the Layer-3 boundary.
+func kineticTLSHello(summary TLSClientHelloSummary) kinetic.TLSHelloSummary {
+	return kinetic.TLSHelloSummary{SNI: summary.SNI, JA3Hash: summary.JA3Hash}
+}
+
+// kineticSignalFindings maps root L7 findings onto the engine-local signal
+// projection, keeping every field Kinetic reads 1:1 (nil stays nil).
+func kineticSignalFindings(findings []L7Finding) []kinetic.SignalFinding {
+	if findings == nil {
+		return nil
+	}
+	out := make([]kinetic.SignalFinding, len(findings))
+	for i, finding := range findings {
+		out[i] = kinetic.SignalFinding{
+			RuleID:          finding.RuleID,
+			Score:           finding.Score,
+			Confidence:      finding.Confidence,
+			Location:        finding.Location,
+			EvidenceSHA256:  finding.EvidenceSHA256,
+			FingerprintType: finding.FingerprintType,
+			Fingerprint:     finding.Fingerprint,
+			Summary:         finding.Summary,
+		}
+	}
+	return out
 }

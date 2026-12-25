@@ -1,12 +1,12 @@
 // STATUS: DIAMANT VGT SUPREME
 package main
 
-// POINT 1 / P1-T5 parser and XDR-integration tests: the §3.3 text wire, the
-// §3.2 reject matrix, all-or-nothing batches, the bounded history/overflow
-// contract and the kernel-decision -> evidence -> incident path of §7.4.
+// POINT 1 / P1-T5 XDR-integration tests: bounded history/overflow contract and
+// the kernel-decision -> evidence -> incident path of §7.4. The §3.3 wire
+// parser tests moved into internal/titan/exec/events_test.go in Wave 4 /
+// Titan S3.
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,12 +47,6 @@ func titanExecBatch(records ...[]string) string {
 		parts = append(parts, titanExecJoin(record))
 	}
 	return "0|" + strings.Join(parts, ",")
-}
-
-func titanExecRecordWith(mutate func(fields []string)) string {
-	fields := titanExecValidRecord()
-	mutate(fields)
-	return "0|" + titanExecJoin(fields)
 }
 
 // titanExecTestSettingsStore persists one revision with the TitanExec namespace
@@ -111,153 +105,6 @@ func countTitanExecEvents(events []Event, kind string) int {
 		}
 	}
 	return count
-}
-
-// ------------------------------------------------------------------ parser
-
-func TestParseCoreTitanExecEventsAcceptsValidWire(t *testing.T) {
-	t.Parallel()
-	events, dropped, err := parseCoreTitanExecEvents(titanExecBatch(titanExecValidRecord(), titanExecMmapAuditRecord()))
-	if err != nil || dropped != 0 || len(events) != 2 {
-		t.Fatalf("valid wire rejected: events=%d dropped=%d err=%v", len(events), dropped, err)
-	}
-	first := events[0]
-	if first.CgroupID != 12345 || first.TsNS != 1700000000000000000 || first.Dev != 64768 ||
-		first.InodeMode != 33188 || first.Ino != 4242 || first.Generation != 7 ||
-		first.PID != 321 || first.TGID != 321 || first.UID != 1000 || first.GID != 1000 ||
-		first.Prot != 0 || first.FFlags != 0 || first.Hook != titanExecHookBprm ||
-		first.Action != titanExecActionAudit || first.Reason != 0 || first.Comm != "bash" {
-		t.Fatalf("decoded record does not match the wire: %+v", first)
-	}
-	second := events[1]
-	if second.Hook != titanExecHookMmap || second.Action != titanExecActionAudit || second.Prot != 5 ||
-		second.Reason != titanExecReasonWX || second.Comm != "" {
-		t.Fatalf("decoded mmap record does not match the wire: %+v", second)
-	}
-	if droppedOnly, dropped, err := parseCoreTitanExecEvents("3|"); err != nil || len(droppedOnly) != 0 || dropped != 3 {
-		t.Fatalf("loss-only batch rejected: events=%d dropped=%d err=%v", len(droppedOnly), dropped, err)
-	}
-	if events, dropped, err := parseCoreTitanExecEvents("empty"); err != nil || len(events) != 0 || dropped != 0 {
-		t.Fatalf("empty batch rejected: %v", err)
-	}
-}
-
-func TestParseCoreTitanExecEventsAcceptsIdentityExceptions(t *testing.T) {
-	t.Parallel()
-	readFailure := titanExecValidRecord()
-	readFailure[2], readFailure[4], readFailure[14] = "0", "0", "7" // dev, ino, reason READ_FAILURE
-	if _, dropped, err := parseCoreTitanExecEvents("0|" + titanExecJoin(readFailure)); err != nil || dropped != 0 {
-		t.Fatalf("read-failure audit identity exception rejected: %v", err)
-	}
-	anonymous := titanExecMmapAuditRecord()
-	anonymous[2], anonymous[4] = "0", "0" // no file, no inode
-	anonymous[14] = "6"                   // ANON_NO_JIT
-	if _, _, err := parseCoreTitanExecEvents("0|" + titanExecJoin(anonymous)); err != nil {
-		t.Fatalf("anonymous executable mmap identity exception rejected: %v", err)
-	}
-}
-
-func TestParseCoreTitanExecEventsAcceptsRawKernelComm(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name string
-		hex  string
-		want string
-	}{
-		{"non-UTF8 bytes", "fffe4142", "??AB"},
-		{"control byte", "410a42", "A?B"},
-		{"trailing NUL padding", "41420000", "AB"},
-		{"space is printable", "57656220436f6e74656e74", "Web Content"},
-		{"printable UTF-8", "c3a4", "ä"},
-	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			record := titanExecValidRecord()
-			record[15] = testCase.hex
-			events, dropped, err := parseCoreTitanExecEvents("0|" + titanExecJoin(record))
-			if err != nil || dropped != 0 || len(events) != 1 {
-				t.Fatalf("raw kernel comm rejected: events=%d dropped=%d err=%v", len(events), dropped, err)
-			}
-			if got := events[0].Comm; got != testCase.want {
-				t.Fatalf("comm sanitised to %q, want %q", got, testCase.want)
-			}
-		})
-	}
-}
-
-func TestParseCoreTitanExecEventsRejectsHostileBatches(t *testing.T) {
-	t.Parallel()
-	nineRecords := make([]string, 0, 9)
-	for index := 0; index < 9; index++ {
-		record := titanExecValidRecord()
-		record[6] = "100" + string(rune('0'+index))
-		nineRecords = append(nineRecords, titanExecJoin(record))
-	}
-	hugeComm := strings.Repeat("61", 17)
-	cases := []struct {
-		name    string
-		payload string
-	}{
-		{"empty payload", ""},
-		{"oversized payload", strings.Repeat("A", titanExecMaxEventsPayloadBytes+1)},
-		{"missing separator", "0"},
-		{"empty dropped counter", "|" + titanExecJoin(titanExecValidRecord())},
-		{"non-decimal dropped counter", "x|" + titanExecJoin(titanExecValidRecord())},
-		{"negative dropped counter", "-1|" + titanExecJoin(titanExecValidRecord())},
-		{"leading-zero dropped counter", "01|" + titanExecJoin(titanExecValidRecord())},
-		{"empty batch with zero drops", "0|"},
-		{"trailing whitespace", "empty "},
-		{"embedded NUL", "empty\x00"},
-		{"nine records", "0|" + strings.Join(nineRecords, ",")},
-		{"fifteen fields", "0|" + titanExecJoin(titanExecValidRecord()[:15])},
-		{"seventeen fields", "0|" + titanExecJoin(append(titanExecValidRecord(), "1"))},
-		{"non-decimal field", titanExecRecordWith(func(fields []string) { fields[0] = "1x" })},
-		{"leading-zero field", titanExecRecordWith(func(fields []string) { fields[2] = "064768" })},
-		{"out-of-range dev", titanExecRecordWith(func(fields []string) { fields[2] = "4294967296" })},
-		{"invalid hook", titanExecRecordWith(func(fields []string) { fields[12] = "3" })},
-		{"invalid action", titanExecRecordWith(func(fields []string) { fields[13] = "3" })},
-		{"reason out of range", titanExecRecordWith(func(fields []string) { fields[14] = fmt.Sprintf("%d", titanExecReasonMax+1) })},
-		{"zero pid", titanExecRecordWith(func(fields []string) { fields[6] = "0" })},
-		{"zero timestamp", titanExecRecordWith(func(fields []string) { fields[1] = "0" })},
-		{"mmap without protection", "0|" + titanExecJoin(func() []string {
-			record := titanExecMmapAuditRecord()
-			record[10] = "0"
-			return record
-		}())},
-		{"deny without ground", titanExecRecordWith(func(fields []string) { fields[13] = "2"; fields[14] = "0" })},
-		{"deny as read failure", titanExecRecordWith(func(fields []string) { fields[13] = "2"; fields[14] = "7" })},
-		{"half-null identity", titanExecRecordWith(func(fields []string) { fields[2] = "0" })},
-		{"null identity outside exceptions", titanExecRecordWith(func(fields []string) {
-			fields[2], fields[4], fields[14] = "0", "0", "2"
-		})},
-		{"non-zero comm padding", titanExecRecordWith(func(fields []string) { fields[15] = "410042" })},
-		{"odd comm hex", titanExecRecordWith(func(fields []string) { fields[15] = "abc" })},
-		{"non-hex comm", titanExecRecordWith(func(fields []string) { fields[15] = "zz" })},
-		{"oversized comm", titanExecRecordWith(func(fields []string) { fields[15] = hugeComm })},
-	}
-	for _, testCase := range cases {
-		t.Run(testCase.name, func(t *testing.T) {
-			events, dropped, err := parseCoreTitanExecEvents(testCase.payload)
-			if err == nil {
-				t.Fatalf("hostile batch accepted: %q", testCase.payload)
-			}
-			if events != nil || dropped != 0 {
-				t.Fatalf("rejected batch returned partial state: events=%d dropped=%d", len(events), dropped)
-			}
-		})
-	}
-}
-
-func TestParseCoreTitanExecEventsIsAllOrNothing(t *testing.T) {
-	t.Parallel()
-	valid := titanExecValidRecord()
-	invalid := titanExecValidRecord()
-	invalid[6] = "0" // pid zero
-	payload := "7|" + titanExecJoin(valid) + "," + titanExecJoin(invalid)
-	events, dropped, err := parseCoreTitanExecEvents(payload)
-	if err == nil || events != nil || dropped != 0 {
-		t.Fatalf("mixed batch did not reject atomically: events=%d dropped=%d err=%v", len(events), dropped, err)
-	}
 }
 
 // ------------------------------------------------------------ XDR integration

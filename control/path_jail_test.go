@@ -263,8 +263,10 @@ func TestIdentifiersAreNotSecretLength(t *testing.T) {
 		t.Fatalf("identifier width changed to %d characters", len(id))
 	}
 	// The documented boundary is stated where the value is produced, so a reader
-	// of the code sees it without having to find this test.
-	declaration := moduleSource(t, "state.go")
+	// of the code sees it without having to find this test. Since Welle 2C the
+	// identifier and its contract live in Layer 2c (internal/state/id.go); the
+	// root randomID wrapper only delegates.
+	declaration := moduleSource(t, "internal/state/id.go")
 	for _, required := range []string{
 		"Entropy boundary", "not secrets", "must never become one", "128",
 	} {

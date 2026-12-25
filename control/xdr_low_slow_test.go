@@ -77,7 +77,7 @@ func TestLowSlowDetectorIgnoresSingleReadAndSmallNonLoopbackFlow(t *testing.T) {
 	second.TsNS = 2002
 	second.Detail = "clipboard"
 	engine.consumeKernelProbeEvents([]CoreKernelProbeEvent{second}, nil, now.Add(300*time.Millisecond))
-	hit := engine.lowSlow.observeFlows([]CoreStyxFlowEvent{
+	hit := engine.lowSlow.ObserveFlows([]CoreStyxFlowEvent{
 		{PID: 5151, DstIP: []byte{203, 0, 113, 5}, TxBytes: 512, Packets: 2, Proto: 6},
 	}, now.Add(400*time.Millisecond))
 	if hit != nil {
@@ -99,7 +99,7 @@ func TestLowSlowDetectorCorrelatesSmallLoopbackBeacon(t *testing.T) {
 	if got := len(engine.state.Snapshot().Incidents); got != 0 {
 		t.Fatalf("two opens alone produced %d incidents", got)
 	}
-	hit := engine.lowSlow.observeFlows([]CoreStyxFlowEvent{
+	hit := engine.lowSlow.ObserveFlows([]CoreStyxFlowEvent{
 		{PID: 6161, DstIP: []byte{127, 0, 0, 1}, TxBytes: 600, Packets: 2, Proto: 6},
 	}, now.Add(time.Second))
 	if hit == nil || hit.Flows != 1 {

@@ -309,31 +309,31 @@ func TestImportTokensBindToReviewedContent(t *testing.T) {
 	second.Integrity = &other
 
 	diff := []FabricSettingDiff{{Key: "integrity.chronos.max_files"}}
-	entryA, err := store.remember(first, diff, base.Revision, now)
+	entryA, err := store.Remember(first, diff, base.Revision, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	entryB, err := store.remember(second, diff, base.Revision, now)
+	entryB, err := store.Remember(second, diff, base.Revision, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if entryA.token == entryB.token {
+	if entryA.Token == entryB.Token {
 		t.Fatal("two different reviewed revisions produced the same import token")
 	}
 
 	// Claiming is single use and returns the reviewed revision itself.
-	claimed, err := store.claim(entryA.token, base.Revision, now)
+	claimed, err := store.Claim(entryA.Token, base.Revision, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if claimed.candidate.Integrity.Chronos.MaxFiles != 1111 {
-		t.Fatalf("the claim returned a different revision: %d", claimed.candidate.Integrity.Chronos.MaxFiles)
+	if claimed.Candidate.Integrity.Chronos.MaxFiles != 1111 {
+		t.Fatalf("the claim returned a different revision: %d", claimed.Candidate.Integrity.Chronos.MaxFiles)
 	}
-	if _, err := store.claim(entryA.token, base.Revision, now); err == nil {
+	if _, err := store.Claim(entryA.Token, base.Revision, now); err == nil {
 		t.Fatal("an import token was claimable twice")
 	}
 	// A claim past its expiry is refused.
-	if _, err := store.claim(entryB.token, base.Revision, now.Add(importPreviewTTL+time.Minute)); err == nil {
+	if _, err := store.Claim(entryB.Token, base.Revision, now.Add(importPreviewTTL+time.Minute)); err == nil {
 		t.Fatal("an expired import token was accepted")
 	}
 }
