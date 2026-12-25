@@ -346,7 +346,6 @@ func TestTufFeedBoundaryCapabilityUnavailableIsHonest(t *testing.T) {
 }
 
 func TestTufFeedBoundaryEnvelopeSchemaIsBounded(t *testing.T) {
-	t.Parallel()
 	env := newTufIntegrationEnv(t)
 	if !strings.Contains(tufEnvelopeSchema, "vgt-gedefense-tuf-manifest") {
 		t.Fatalf("envelope schema token changed: %q", tufEnvelopeSchema)

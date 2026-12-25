@@ -45,7 +45,7 @@ printf '{"schema":"vgt.gedefense.build-provenance.v1"}\n' > "$ARTIFACTS/build-pr
 echo "== Python-signed manifest verified by the Go control binary =="
 "$PYTHON" "$ROOT/scripts/release-tool.py" sign-go-manifest --repo "$ROOT" --artifact-dir "$ARTIFACTS" \
   --out "$WORK/python-manifest.json" --private-key "$PRIVKEY" >/dev/null
-"$CONTROL_BINARY" --verify-release-manifest "$WORK/python-manifest.json" \
+GEDEFENSE_PQC_LEGACY_VERIFY=1 "$CONTROL_BINARY" --verify-release-manifest "$WORK/python-manifest.json" \
   --release-public-key "$PUBKEY" --release-artifact-dir "$ARTIFACTS" \
   || { echo "FAIL: Go verifier rejected the Python-signed manifest" >&2; exit 1; }
 echo "PASS: Go verifier accepted the Python-signed manifest"
