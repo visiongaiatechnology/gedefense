@@ -223,12 +223,12 @@ check_qt6_abi_drift() {
     local drift=0
     if command -v pacman >/dev/null 2>&1; then
         local base_ver pkg pkg_ver
-        base_ver=$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | cut -d- -f1 | cut -d. -f1-2 || true)
+        base_ver=$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)
         if [[ -n $base_ver ]]; then
             for pkg in qt6-svg qt6-tools qt6-declarative qt6-wayland; do
-                pkg_ver=$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' | cut -d- -f1 | cut -d. -f1-2 || true)
+                pkg_ver=$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)
                 if [[ -n $pkg_ver && $pkg_ver != "$base_ver" ]]; then
-                    printf '[GeDefense desktop] WARNUNG: Qt6-ABI-Drift erkannt: qt6-base=%s vs %s=%s (Partial Upgrade pruefen: pacman -Syu!)\n' "$base_ver" "$pkg" "$pkg_ver" >&2
+                    printf '[GeDefense desktop] WARNUNG: Qt6-ABI-Drift erkannt: qt6-base=%s vs %s=%s (Qt_6_PRIVATE_API bricht auch bei Patch-Versionen! Partial Upgrade pruefen: pacman -Syu)\n' "$base_ver" "$pkg" "$pkg_ver" >&2
                     drift=1
                 fi
             done

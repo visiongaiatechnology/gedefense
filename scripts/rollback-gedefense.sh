@@ -53,12 +53,12 @@ check_abi(){
   local failures=0
   if command -v pacman >/dev/null 2>&1; then
     local qt6_base pkg ver
-    qt6_base=$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | cut -d- -f1 | cut -d. -f1-2 || true)
+    qt6_base=$(pacman -Q qt6-base 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)
     if [[ -n $qt6_base ]]; then
       for pkg in qt6-svg qt6-tools qt6-declarative qt6-wayland; do
-        ver=$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' | cut -d- -f1 | cut -d. -f1-2 || true)
+        ver=$(pacman -Q "$pkg" 2>/dev/null | awk '{print $2}' | cut -d- -f1 || true)
         if [[ -n $ver && $ver != "$qt6_base" ]]; then
-          warn "Qt6 minor-version skew detected: qt6-base=${qt6_base} vs ${pkg}=${ver} (run 'sudo pacman -Syu')"
+          warn "Qt6 ABI version skew detected: qt6-base=${qt6_base} vs ${pkg}=${ver} (Qt_6_PRIVATE_API breaks on patch mismatches; run 'sudo pacman -Syu')"
           failures=$((failures + 1))
         fi
       done
@@ -76,7 +76,7 @@ check_abi(){
     done
   fi
   if (( failures == 0 )); then
-    log "Qt6/Systemlib ABI check PASS (no missing libraries or Qt6 minor skew detected)."
+    log "Qt6/Systemlib ABI check PASS (no missing libraries or Qt6 version skew detected)."
     return 0
   fi
   warn "Qt6/Systemlib ABI check detected ${failures} issue(s); remediate before rebooting."
@@ -101,7 +101,7 @@ usage(){
   cat <<'USAGE'
 Usage: rollback-gedefense.sh [--snapshot | --check-abi | --rollback]
   --snapshot   Capture current pacman package versions before install/upgrade
-  --check-abi  Verify Qt6 minor-version consistency and ldd shared libraries
+  --check-abi  Verify full Qt6 upstream version consistency (incl. patch) and ldd shared libraries
   --rollback   Stop active units cleanly and switch /opt/vgt/gedefense/current -> previous
 USAGE
 }
